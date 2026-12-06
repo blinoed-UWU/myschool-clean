@@ -17,13 +17,13 @@ data class Profile(
     @SerializedName("last_name")
     val lastName: String,
     @SerializedName("middle_name")
-    val middleName: String,
+    val middleName: String?,
     @SerializedName("phone")
-    val phone: String,
+    val phone: String?,
     @SerializedName("sex")
-    val sex: String,
+    val sex: String?,
     @SerializedName("snils")
-    val snils: String,
+    val snils: String?,
     @SerializedName("type")
     val type: String,
     @SerializedName("user_id")

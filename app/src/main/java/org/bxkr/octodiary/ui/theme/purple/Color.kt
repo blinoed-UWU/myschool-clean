@@ -63,4 +63,4 @@ val md_theme_dark_surfaceVariant = Color(0xFF4C444D)
 val md_theme_dark_onSurfaceVariant = Color(0xFFCEC3CE)
 
 
-val seed = Color(0xFF931FC)
+val seed = Color(0xFF9600D4)

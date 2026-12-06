@@ -68,10 +68,13 @@ interface DSchoolAPI {
         @Header("X-Mes-Subsystem") mesSubsystem: String = MESAPIConfig.FAMILYMP
     ): Call<String>
 
-    @GET("/api/persondata/mobile/persons/{personId}")
+    @GET("api/persondata/mobile/persons/{personId}")
     fun personData(
         @Header("authorization") authHeader: String,
         @Header("auth-token") accessToken: String,
-        @Path("personId") personId: String
+        @Path("personId") personId: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") mesSubsystem: String = MESAPIConfig.FAMILYMP,
+        @Header("client-type") clientType: String = MESAPIConfig.DIARY_MOBILE
     ): Call<PersonData>
 }

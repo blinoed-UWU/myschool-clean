@@ -13,8 +13,11 @@
 #}
 
 -keepclassmembers class org.bxkr.octodiary.DataService {
-    public *;
+    <fields>;
+    <methods>;
 }
+-keep class org.bxkr.octodiary.DataService
+-keep class org.bxkr.octodiary.updater.** { *; }
 
 # Uncomment this to preserve the line number information for
 # debugging stack traces.

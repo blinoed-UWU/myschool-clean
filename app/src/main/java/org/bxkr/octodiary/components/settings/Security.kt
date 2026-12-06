@@ -26,7 +26,7 @@ fun Security() {
     val activity = LocalActivity.current
     var setPin by remember { mutableStateOf(false) }
     val pinEnabled =
-        remember { mutableStateOf(activity.mainPrefs.get<Boolean>("has_pin")!!) }
+        remember { mutableStateOf(activity.mainPrefs.get<Boolean>("has_pin") ?: false) }
     SwitchPreference(
         title = stringResource(id = R.string.use_pin),
         listenState = pinEnabled
@@ -59,10 +59,7 @@ fun Security() {
             setPin = false
         }
 
-        if (
-            initialPin.value.size == 4 &&
-            secondPin.value.size == 4
-        ) {
+        if (initialPin.value.size == 4 && secondPin.value.size == 4) {
             if (initialPin.value == secondPin.value) {
                 LocalContext.current.mainPrefs.save(
                     "has_pin" to true,

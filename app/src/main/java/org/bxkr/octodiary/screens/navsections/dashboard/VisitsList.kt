@@ -1,68 +1,94 @@
 package org.bxkr.octodiary.screens.navsections.dashboard
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.formatToHumanDay
-import org.bxkr.octodiary.parseFromDay
+import org.bxkr.octodiary.parseFromDayOrNull
+import org.bxkr.octodiary.ui.cosmic.KineticLetterText
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.ui.cosmic.OrganicAppear
+import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 
 @Composable
 fun VisitsList() {
-    LazyColumn(
+    val glow = LocalAmoledGlow.current
+    Column(
         Modifier
-            .padding(8.dp)
             .fillMaxWidth()
+            .padding(16.dp)
     ) {
-        items(DataService.visits.payload) {
-            // MES sets "-" for visit time if there was no visit on that day
-            if (it.visits[0].run { inX != "-" && out != "-" }) {
-                OutlinedCard(Modifier.padding(bottom = 8.dp)) {
-
-                    it.visits.forEachIndexed { index, visit ->
-                        Row(Modifier.padding(8.dp)) {
-                            Text(
-                                it.date.parseFromDay().formatToHumanDay(),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .alpha(
-                                        if (index == 0) 1f else 0f
+        KineticLetterText(
+            text = stringResource(R.string.visits_history_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            itemsIndexed(DataService.visits.payload) { idx, day ->
+                if (day.visits.isNotEmpty() && day.visits.any { v -> v.inX != "-" }) {
+                    OrganicAppear(visible = true, index = idx.coerceAtMost(8)) {
+                        LiquidGlassCard(
+                            shape = RoundedCornerShape(18.dp),
+                            accentGlow = glow.secondaryGlow,
+                            contentPadding = PaddingValues(12.dp)
+                        ) {
+                            day.visits.forEachIndexed { index, visit ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (index == 0) {
+                                            day.date.parseFromDayOrNull()?.formatToHumanDay() ?: day.date
+                                        } else "",
+                                        fontWeight = FontWeight.Bold,
+                                        color = glow.secondaryGlow,
+                                        style = MaterialTheme.typography.bodyMedium
                                     )
-                            )
-                            Text(
-                                visit.inX,
-                                modifier = Modifier.padding(end = 4.dp)
-                            )
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowForward,
-                                stringResource(id = R.string.to),
-                                modifier = Modifier.padding(end = 4.dp)
-                            )
-                            Text(
-                                visit.out,
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .fillMaxWidth()
-                            )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(visit.inX, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.ArrowForward,
+                                            stringResource(id = R.string.to),
+                                            tint = glow.waterSurface,
+                                            modifier = Modifier
+                                                .padding(horizontal = 8.dp)
+                                                .size(16.dp)
+                                        )
+                                        Text(visit.out, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
                         }
-
                     }
                 }
             }

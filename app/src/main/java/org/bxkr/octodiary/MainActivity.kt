@@ -11,34 +11,49 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,8 +61,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -56,34 +69,45 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.bxkr.octodiary.audio.CosmicSound
+import org.bxkr.octodiary.audio.OrganicSoundEngine
+import org.bxkr.octodiary.audio.rememberSoundPlayer
+import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
+import org.bxkr.octodiary.ui.cosmic.KineticLetterText
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassSurface
+import org.bxkr.octodiary.ui.cosmic.OrganicAppear
+import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import androidx.core.app.ActivityCompat
 import androidx.core.graphics.scale
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.MutableLiveData
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -94,22 +118,29 @@ import kotlinx.coroutines.flow.onEach
 import okhttp3.MediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
-import org.bxkr.octodiary.components.DebugMenu
-import org.bxkr.octodiary.components.MigrationDialog
+import org.bxkr.octodiary.components.AuthWebViewDialog
+import org.bxkr.octodiary.components.AuthWebViewRequest
 import org.bxkr.octodiary.components.ProfileChooser
 import org.bxkr.octodiary.components.SettingsDialog
 import org.bxkr.octodiary.components.TokenLogin
+import org.bxkr.octodiary.components.UpdateDialog
 import org.bxkr.octodiary.components.settings.About
+import org.bxkr.octodiary.network.MySchoolLoginService
+import org.bxkr.octodiary.screens.AuthCallbackPayload
 import org.bxkr.octodiary.screens.CallbackScreen
 import org.bxkr.octodiary.screens.CallbackType
 import org.bxkr.octodiary.screens.LoginScreen
 import org.bxkr.octodiary.screens.NavScreen
+import org.bxkr.octodiary.screens.navsections.daybook.AddPersonalEventDialog
 import org.bxkr.octodiary.screens.navsections.daybook.DayChooser
+import org.bxkr.octodiary.screens.navsections.profile.avatarLoadingLive
 import org.bxkr.octodiary.screens.navsections.profile.avatarTriggerLive
 import org.bxkr.octodiary.ui.theme.CustomColorScheme
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
+import org.bxkr.octodiary.updater.AppUpdater
 import java.io.ByteArrayOutputStream
-import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 val modalBottomSheetStateLive = MutableLiveData(false)
 val modalBottomSheetContentLive = MutableLiveData<@Composable () -> Unit> {}
@@ -122,76 +153,97 @@ val screenLive = MutableLiveData<Screen>()
 val modalDialogStateLive = MutableLiveData(false)
 val modalDialogContentLive = MutableLiveData<@Composable () -> Unit> {}
 val modalDialogCloseListenerLive = MutableLiveData<() -> Unit> {}
-val reloadEverythingLive = MutableLiveData {}
-val darkThemeLive = MutableLiveData<Boolean>(null)
+val darkThemeLive = MutableLiveData<Boolean?>(null)
 val colorSchemeLive = MutableLiveData(-1)
 val launchUrlLive = MutableLiveData<Uri?>(null)
 val launchPickerLive = MutableLiveData<() -> Unit>({})
 val webViewDialogLive = MutableLiveData<(@Composable () -> Unit)?>(null)
+val authWebViewRequestLive = MutableLiveData<AuthWebViewRequest?>(null)
+val pendingCallbackLive = MutableLiveData<AuthCallbackPayload?>(null)
+val requestNotificationPermissionLive = MutableLiveData<() -> Unit>({})
+
 val LocalActivity = staticCompositionLocalOf<FragmentActivity> {
     error("No LocalActivity provided!")
 }
 
 class MainActivity : FragmentActivity() {
     private fun createNotificationChannel() {
-        val name = getString(R.string.data_update_channel_name)
-        val importance = NotificationManager.IMPORTANCE_DEFAULT
-        val channel = NotificationChannel("data_update", name, importance)
-        val notificationManager: NotificationManager =
-            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.createNotificationChannel(channel)
+        runCatching {
+            val name = getString(R.string.data_update_channel_name)
+            val importance = NotificationManager.IMPORTANCE_DEFAULT
+            val channel = NotificationChannel("data_update", name, importance)
+            val notificationManager =
+                getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            notificationManager.createNotificationChannel(channel)
+        }
     }
 
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OrganicSoundEngine.init(this)
         createNotificationChannel()
-        if (ActivityCompat.checkSelfPermission(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(
                 this,
                 Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(
-                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                1
-            )
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+        requestNotificationPermissionLive.postValue {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            }
+        }
+
         val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            uri ?: return@registerForActivityResult
-            val cursor = contentResolver.query(uri, null, null, null)
-            val result: String =
-                if (cursor == null) { // Source is Dropbox or other similar local file path
-                    uri.path!!
-                } else {
-                    cursor.moveToFirst()
-                    val idx = cursor.getColumnIndex(MediaStore.Images.ImageColumns.DATA)
-                    val string = cursor.getString(idx)
-                    cursor.close()
-                    string
+            if (uri == null) {
+                avatarLoadingLive.postValue(false)
+                return@registerForActivityResult
+            }
+            val bitmap = runCatching {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
                 }
-            val file = File(result)
-            val bitmap = BitmapFactory.decodeFile(file.path)
+            }.getOrNull()
+
+            if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) {
+                avatarLoadingLive.postValue(false)
+                Toast.makeText(this, getString(R.string.error_occurred), Toast.LENGTH_SHORT).show()
+                return@registerForActivityResult
+            }
+
+            val maxDim = max(bitmap.width, bitmap.height)
+            val scaleFactor = 200f / maxDim.toFloat()
+            val targetW = max(1, (bitmap.width * scaleFactor).roundToInt())
+            val targetH = max(1, (bitmap.height * scaleFactor).roundToInt())
+
             val byteOutputStream = ByteArrayOutputStream()
-            bitmap.run {
-                if (height > width) {
-                    scale(200, height / (width / 200))
-                } else if (width > height) {
-                    scale(width / (height / 200), 200)
-                } else scale(200, 200)
-            }.compress(Bitmap.CompressFormat.PNG, 100, byteOutputStream)
+            bitmap.scale(targetW, targetH).compress(Bitmap.CompressFormat.PNG, 100, byteOutputStream)
+            val fileName = resolveFileName(uri) ?: "avatar.png"
             val requestFile = RequestBody.create(
-                MediaType.parse("multipart/form-data"),
+                MediaType.parse("image/png"),
                 byteOutputStream.toByteArray()
             )
-            val part = MultipartBody.Part.createFormData("file", file.name, requestFile)
+            val part = MultipartBody.Part.createFormData("file", fileName, requestFile)
 
             val upload = {
                 DataService.secondaryApi.uploadAvatar(
                     "Bearer ${DataService.token}",
                     DataService.profile.children[DataService.currentProfile].contingentGuid,
                     part
-                ).baseEnqueueOrNull {
+                ).baseEnqueueOrNull(
+                    errorFunction = { _, _, _ ->
+                        avatarLoadingLive.postValue(false)
+                        Toast.makeText(this, getString(R.string.error_occurred), Toast.LENGTH_SHORT).show()
+                    },
+                    noConnectionFunction = { _, _ ->
+                        avatarLoadingLive.postValue(false)
+                        Toast.makeText(this, getString(R.string.check_connection), Toast.LENGTH_SHORT).show()
+                    }
+                ) {
                     DataService.updateAvatars {
+                        avatarLoadingLive.postValue(false)
                         modalDialogStateLive.postValue(false)
                         avatarTriggerLive.postValue(avatarTriggerLive.value?.not() ?: true)
                     }
@@ -204,40 +256,70 @@ class MainActivity : FragmentActivity() {
                         "Bearer $token",
                         profile.children[currentProfile].contingentGuid,
                         avatars.first().id.toString()
-                    ).baseEnqueueOrNull {
+                    ).baseEnqueueOrNull(
+                        errorFunction = { _, _, _ -> upload() },
+                        noConnectionFunction = { _, _ ->
+                            avatarLoadingLive.postValue(false)
+                            Toast.makeText(this@MainActivity, getString(R.string.check_connection), Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
                         upload()
                     }
-                } else upload()
+                } else {
+                    upload()
+                }
             }
         }
         launchPickerLive.postValue {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
-        enableEdgeToEdge()
+        runCatching { enableEdgeToEdge() }
         setContent {
-            colorSchemeLive.value = mainPrefs.get("theme") ?: -1
-            darkThemeLive.value = mainPrefs.get("is_dark_theme") ?: isSystemInDarkTheme()
-            val colorScheme by colorSchemeLive.observeAsState(-1)
-            val darkTheme by darkThemeLive.observeAsState(isSystemInDarkTheme())
-            /**
-             * When `colorScheme == -1`, it uses dynamic colors **if available**.
-             * If not, it uses default (yellow).
-             **/
-            AnimatedContent(targetState = darkTheme to colorScheme, label = "theme_anim") {
-                val currentScheme = when {
-                    it.second == -1 -> CustomColorScheme.Yellow
-                    else -> CustomColorScheme.values()[it.second]
-                }
-                OctoDiaryTheme(
-                    it.first,
-                    colorScheme == -1,
-                    currentScheme.lightColorScheme,
-                    currentScheme.darkColorScheme
-                ) {
+            val sysDark = isSystemInDarkTheme()
+            LaunchedEffect(Unit) {
+                colorSchemeLive.value = mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
+                darkThemeLive.value = mainPrefs.get("is_dark_theme") ?: sysDark
+            }
+            val colorSchemeIndex by colorSchemeLive.observeAsState(
+                mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
+            )
+            val darkThemeState by darkThemeLive.observeAsState(
+                mainPrefs.get("is_dark_theme") ?: sysDark
+            )
+            val isDark = darkThemeState ?: sysDark
+            val currentScheme = when {
+                colorSchemeIndex == -1 -> CustomColorScheme.Monochrome
+                colorSchemeIndex in CustomColorScheme.values().indices -> CustomColorScheme.values()[colorSchemeIndex]
+                else -> CustomColorScheme.Monochrome
+            }
+            OctoDiaryTheme(
+                darkTheme = true,
+                dynamicColor = false,
+                lightScheme = currentScheme.lightColorScheme,
+                darkScheme = currentScheme.darkColorScheme,
+                glowPalette = currentScheme.glowPalette
+            ) {
+                CosmicWaterBackdrop {
                     MyApp(modifier = Modifier.fillMaxSize())
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        OrganicSoundEngine.release()
+        super.onDestroy()
+    }
+
+    private fun resolveFileName(uri: Uri): String? {
+        return runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx) else null
+                } else null
+            }
+        }.getOrNull()
     }
 
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -245,188 +327,232 @@ class MainActivity : FragmentActivity() {
     private fun MyApp(
         modifier: Modifier = Modifier,
     ) {
-        var title by rememberSaveable { mutableIntStateOf(R.string.app_name) }
-        screenLive.value = if (authPrefs.get<Boolean>("auth") == true) {
-            Screen.MainNav
-        } else Screen.Login
-        val pinFinished = remember { mutableStateOf(false) }
-        val currentScreen = screenLive.observeAsState()
-        val showBottomSheet by modalBottomSheetStateLive.observeAsState()
-        var hideBottomSheet by remember { mutableStateOf(false) } // lol
-        val bottomSheetContent by modalBottomSheetContentLive.observeAsState()
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val snackbarHostState = snackbarHostStateLive.value!!
-        navControllerLive.value = rememberNavController()
-        val navController = navControllerLive.observeAsState()
-        val surfaceColor = MaterialTheme.colorScheme.surface
-        val elevatedColor = MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp)
-        var topAppBarColor by remember { mutableStateOf(surfaceColor) }
-        val contentDependentAction = contentDependentActionLive.observeAsState()
-        val showDialog = modalDialogStateLive.observeAsState()
-        val dialogContent = modalDialogContentLive.observeAsState()
-        val showFilter = showFilterLive.observeAsState(false)
-        val launchUrl = launchUrlLive.observeAsState()
-        val webViewDialog by webViewDialogLive.observeAsState()
-        if (authPrefs.get<String>("access_token") != null) {
-            if ((mainPrefs.get<Int>("version") ?: 25) <= 25) {
-                modalDialogCloseListenerLive.value = {
-                    mainPrefs.save("version" to BuildConfig.VERSION_CODE)
-                    logOut("Migration from version 25")
+        LaunchedEffect(Unit) {
+            if (screenLive.value == null) {
+                screenLive.value = if (authPrefs.get<Boolean>("auth") == true) {
+                    Screen.MainNav
+                } else {
+                    Screen.Login
                 }
-                modalDialogContentLive.value = {
-                    MigrationDialog { modalDialogCloseListenerLive.value?.invoke() }
-                }
-                modalDialogStateLive.value = true
-            } else if ((mainPrefs.get<Int>("version") ?: 31) <= 31) {
-                logOut("Migration from version 31")
-            } else if (mainPrefs.get<Int>("version") != BuildConfig.VERSION_CODE) {
+            }
+            if (mainPrefs.get<Int>("version") != BuildConfig.VERSION_CODE) {
                 mainPrefs.save("version" to BuildConfig.VERSION_CODE)
             }
-        } else if (mainPrefs.get<Int>("version") != BuildConfig.VERSION_CODE) {
-            mainPrefs.save("version" to BuildConfig.VERSION_CODE)
+            AppUpdater.checkOnceOnStartup()
         }
 
-        if (launchUrl.value != null) {
-            val tabIntent = CustomTabsIntent.Builder().build()
-            tabIntent.launchUrl(LocalContext.current, launchUrl.value!!)
+        val pinFinished = remember { mutableStateOf(false) }
+        val currentScreen by screenLive.observeAsState(
+            if (authPrefs.get<Boolean>("auth") == true) Screen.MainNav else Screen.Login
+        )
+        val showBottomSheet by modalBottomSheetStateLive.observeAsState(false)
+        val bottomSheetContent by modalBottomSheetContentLive.observeAsState()
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val snackbarHostState = remember { snackbarHostStateLive.value ?: SnackbarHostState() }
+        val navController = rememberNavController()
+        val soundPlayer = rememberSoundPlayer()
+        val glow = LocalAmoledGlow.current
+        LaunchedEffect(navController) {
+            navControllerLive.value = navController
+        }
+
+        val contentDependentAction by contentDependentActionLive.observeAsState()
+        val showDialog by modalDialogStateLive.observeAsState(false)
+        val dialogContent by modalDialogContentLive.observeAsState()
+        val showFilter by showFilterLive.observeAsState(false)
+        val launchUrl by launchUrlLive.observeAsState()
+        val webViewDialog by webViewDialogLive.observeAsState()
+        val authWebViewRequest by authWebViewRequestLive.observeAsState()
+        val pendingCallback by pendingCallbackLive.observeAsState()
+
+        val context = LocalContext.current
+        LaunchedEffect(launchUrl) {
+            val uri = launchUrl ?: return@LaunchedEffect
+            runCatching {
+                CustomTabsIntent.Builder().build().launchUrl(context, uri)
+            }.onFailure {
+                context.openUri(uri.toString())
+            }
             launchUrlLive.postValue(null)
-        }
-
-        SideEffect {
-            navController.value?.addOnDestinationChangedListener { _, destination, _ ->
-                topAppBarColor =
-                    (if (destination.route == NavSection.Daybook.route) elevatedColor else surfaceColor)
-            }
-        }
-
-        val intentData = intent.dataString
-        intent.setData(null)
-        if (intentData != null) {
-            if (authPrefs.get<Boolean>("auth") == true) {
-                LaunchedEffect(Unit) {
-                    snackbarHostState.showSnackbar(getString(R.string.already_auth))
-                }
-            } else {
-                screenLive.value = Screen.Callback
-            }
         }
 
         var localLoadedState by remember { mutableStateOf(false) }
         var settingsShown by remember { mutableStateOf(false) }
-        LaunchedEffect(rememberCoroutineScope()) {
+        LaunchedEffect(Unit) {
             snapshotFlow { DataService.loadedEverything.value }.onEach { localLoadedState = it }
                 .launchIn(this)
         }
 
-        LaunchedEffect(webViewDialog) {
-            hideBottomSheet = webViewDialog != null
+        val navBackStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = navBackStackEntry?.destination?.route
+        val titleRes = when (currentScreen) {
+            Screen.Login, Screen.Callback -> R.string.log_in
+            Screen.MainNav -> {
+                if (localLoadedState) {
+                    NavSection.values().firstOrNull { it.route == currentRoute }?.title
+                        ?: R.string.app_name
+                } else {
+                    R.string.app_name
+                }
+            }
+            else -> R.string.app_name
         }
+
         CompositionLocalProvider(LocalActivity provides this) {
             Box {
-                Scaffold(modifier, topBar = {
-                    Column {
+                Scaffold(
+                    modifier = modifier,
+                    containerColor = Color.Transparent,
+                    contentColor = Color.White,
+                    topBar = {
                         TopAppBar(
                             title = {
-                                AnimatedContent(targetState = title, label = "title_anim") {
-                                    if ((currentScreen.value == Screen.MainNav && localLoadedState) || currentScreen.value != Screen.MainNav) {
-                                        Text(stringResource(it))
-                                    } else {
-                                        Text(stringResource(R.string.app_name))
-                                    }
-                                }
-                            }, actions = {
-                                if (BuildConfig.DEBUG || mainPrefs.get<Boolean>("force_debug") == true) {
-                                    DebugMenu(this@MainActivity)
-                                }
-                                if (localLoadedState && currentScreen.value == Screen.MainNav) {
-                                    val currentRoute =
-                                        navController.value!!.currentBackStackEntryAsState().value?.destination?.route
-                                    AnimatedVisibility(currentRoute == NavSection.Profile.route) {
-                                        Row(Modifier) {
-                                            IconButton(onClick = {
-                                                modalDialogContentLive.value = { ProfileChooser() }
-                                                modalDialogStateLive.postValue(true)
-                                            }) {
+                                KineticLetterText(
+                                    text = stringResource(titleRes),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    triggerKey = titleRes
+                                )
+                            },
+                            actions = {
+                                if (localLoadedState && currentScreen == Screen.MainNav) {
+                                    OrganicAppear(currentRoute == NavSection.Profile.route, index = 0) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            LiquidGlassIconButton(
+                                                sound = CosmicSound.SoftTap,
+                                                onClick = {
+                                                    modalDialogContentLive.value = { ProfileChooser() }
+                                                    modalDialogStateLive.postValue(true)
+                                                }
+                                            ) {
                                                 Icon(
                                                     Icons.Rounded.Groups,
-                                                    stringResource(id = R.string.choose_context_profile)
+                                                    stringResource(id = R.string.choose_context_profile),
+                                                    Modifier.size(20.dp)
                                                 )
                                             }
-                                            IconButton(onClick = { settingsShown = true }) {
+                                            LiquidGlassIconButton(
+                                                sound = CosmicSound.CosmicChime,
+                                                onClick = { settingsShown = true }
+                                            ) {
                                                 Icon(
                                                     Icons.Rounded.Settings,
-                                                    stringResource(id = R.string.settings)
+                                                    stringResource(id = R.string.settings),
+                                                    Modifier.size(20.dp)
                                                 )
                                             }
                                         }
                                     }
-                                    AnimatedVisibility(currentRoute == NavSection.Daybook.route) {
-                                        Row {
-                                            IconButton(onClick = {
-                                                modalDialogContentLive.value = { DayChooser() }
-                                                modalDialogStateLive.postValue(true)
-                                            }) {
+                                    OrganicAppear(currentRoute == NavSection.Daybook.route, index = 1) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            LiquidGlassIconButton(
+                                                sound = CosmicSound.WaterDrop,
+                                                accentGlow = glow.waterSurface,
+                                                onClick = {
+                                                    modalDialogContentLive.value = { AddPersonalEventDialog() }
+                                                    modalDialogStateLive.postValue(true)
+                                                }
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Add,
+                                                    stringResource(id = R.string.add_personal_event),
+                                                    Modifier.size(20.dp)
+                                                )
+                                            }
+                                            LiquidGlassIconButton(
+                                                sound = CosmicSound.SoftTap,
+                                                onClick = {
+                                                    modalDialogContentLive.value = { DayChooser() }
+                                                    modalDialogStateLive.postValue(true)
+                                                }
+                                            ) {
                                                 Icon(
                                                     Icons.Rounded.CalendarMonth,
-                                                    stringResource(id = R.string.by_date)
+                                                    stringResource(id = R.string.by_date),
+                                                    Modifier.size(20.dp)
                                                 )
                                             }
                                         }
                                     }
-                                    AnimatedVisibility(showFilter.value) {
-                                        var expanded by remember {
-                                            mutableStateOf(false)
-                                        }
-                                        Box(contentAlignment = Alignment.Center) {
-                                            val icon =
-                                                contentDependentActionIconLive.observeAsState(Icons.Rounded.FilterAlt)
-                                            IconButton(onClick = { expanded = !expanded }) {
+                                    OrganicAppear(showFilter, index = 2) {
+                                        var expanded by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier.padding(start = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            val icon by contentDependentActionIconLive.observeAsState(Icons.Rounded.FilterAlt)
+                                            LiquidGlassIconButton(
+                                                sound = CosmicSound.SoftTap,
+                                                onClick = { expanded = !expanded }
+                                            ) {
                                                 AnimatedContent(
-                                                    targetState = icon.value,
+                                                    targetState = icon,
                                                     label = "action_icon_anim"
                                                 ) {
-                                                    Icon(it, "action")
+                                                    Icon(it, "action", Modifier.size(20.dp))
                                                 }
                                             }
-                                            DropdownMenu(expanded, { expanded = false }) {
-                                                contentDependentAction.value?.invoke()
+                                            DropdownMenu(
+                                                expanded = expanded,
+                                                onDismissRequest = { expanded = false },
+                                                modifier = Modifier.background(Color(0xF00B111C))
+                                            ) {
+                                                contentDependentAction?.invoke()
                                             }
-
                                         }
                                     }
-                                } else if (currentScreen.value == Screen.Login) {
+                                    Spacer(Modifier.size(8.dp))
+                                } else if (currentScreen == Screen.Login) {
                                     var expanded by remember { mutableStateOf(false) }
                                     var showAboutDialog by remember { mutableStateOf(false) }
-                                    IconButton(onClick = { expanded = !expanded }) {
-                                        Icon(
-                                            Icons.Rounded.MoreVert,
-                                            stringResource(R.string.menu)
-                                        )
-                                    }
-                                    DropdownMenu(expanded, { expanded = false }) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.log_in_by_token)) },
-                                            onClick = {
-                                                modalDialogContentLive.value = { TokenLogin() }
-                                                modalDialogStateLive.postValue(true)
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.about)) },
-                                            onClick = { showAboutDialog = true })
+                                    Box(Modifier.padding(end = 8.dp)) {
+                                        LiquidGlassIconButton(onClick = { expanded = !expanded }) {
+                                            Icon(
+                                                Icons.Rounded.MoreVert,
+                                                stringResource(R.string.menu),
+                                                Modifier.size(20.dp)
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = expanded,
+                                            onDismissRequest = { expanded = false },
+                                            modifier = Modifier.background(Color(0xF00B111C))
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.log_in_by_token)) },
+                                                onClick = {
+                                                    expanded = false
+                                                    modalDialogContentLive.value = { TokenLogin() }
+                                                    modalDialogStateLive.postValue(true)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Проверить обновления") },
+                                                onClick = {
+                                                    expanded = false
+                                                    AppUpdater.checkForUpdates(manual = true)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.about)) },
+                                                onClick = {
+                                                    expanded = false
+                                                    showAboutDialog = true
+                                                }
+                                            )
+                                        }
                                     }
                                     AnimatedVisibility(showAboutDialog) {
                                         Dialog(
                                             onDismissRequest = { showAboutDialog = false },
-                                            properties = DialogProperties(
-                                                usePlatformDefaultWidth = false
-                                            )
+                                            properties = DialogProperties(usePlatformDefaultWidth = false)
                                         ) {
-                                            Surface(Modifier.fillMaxSize()) {
+                                            CosmicWaterBackdrop {
                                                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                                                    IconButton(
+                                                    LiquidGlassIconButton(
                                                         onClick = { showAboutDialog = false },
-                                                        Modifier.padding(8.dp)
+                                                        modifier = Modifier.padding(14.dp)
                                                     ) {
                                                         Icon(
                                                             Icons.AutoMirrored.Rounded.ArrowBack,
@@ -439,98 +565,170 @@ class MainActivity : FragmentActivity() {
                                         }
                                     }
                                 }
-                            }, colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = topAppBarColor
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent,
+                                titleContentColor = Color.White,
+                                actionIconContentColor = Color.White
                             )
                         )
-                    }
-                }, snackbarHost = { SnackbarHost(hostState = snackbarHostState) }, bottomBar = {
-                    if ((currentScreen.value != Screen.MainNav) || !localLoadedState) return@Scaffold
-                    NavigationBar {
-                        val navBackStackEntry by navController.value!!.currentBackStackEntryAsState()
+                    },
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    bottomBar = {
+                        if (currentScreen != Screen.MainNav || !localLoadedState) return@Scaffold
                         val currentDestination = navBackStackEntry?.destination
-                        NavSection.values().forEach {
-                            val selected =
-                                currentDestination?.hierarchy?.any { destination -> destination.route == it.route } == true
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    if (it == NavSection.Homeworks) {
-                                        showFilterLive.postValue(true)
-                                    } else {
-                                        showFilterLive.postValue(false)
-                                    }
-                                    navController.value!!.navigate(it.route) {
-                                        popUpTo(navController.value!!.graph.findStartDestination().id) {
-                                            saveState = true
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LiquidGlassSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = CircleShape
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    NavSection.values().forEach { section ->
+                                        val selected =
+                                            currentDestination?.hierarchy?.any { destination -> destination.route == section.route } == true
+                                        val scale by animateFloatAsState(
+                                            targetValue = if (selected) 1.06f else 0.94f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            ),
+                                            label = "nav_dock_item"
+                                        )
+                                        val itemSound = when (section) {
+                                            NavSection.Daybook -> CosmicSound.WaterDrop
+                                            NavSection.Homeworks -> CosmicSound.StarChime
+                                            NavSection.Marks -> CosmicSound.PlanetWhoosh
+                                            else -> CosmicSound.SoftTap
                                         }
-                                        launchSingleTop = true
-                                        restoreState = true
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .graphicsLayer {
+                                                    scaleX = scale
+                                                    scaleY = scale
+                                                }
+                                                .clip(CircleShape)
+                                                .then(
+                                                    if (selected) {
+                                                        Modifier
+                                                            .background(
+                                                                Brush.verticalGradient(
+                                                                    colors = listOf(
+                                                                        glow.primaryGlow.copy(alpha = 0.28f),
+                                                                        glow.waterSurface.copy(alpha = 0.12f)
+                                                                    )
+                                                                )
+                                                            )
+                                                            .border(
+                                                                1.dp,
+                                                                Brush.linearGradient(
+                                                                    colors = listOf(
+                                                                        Color.White.copy(alpha = 0.55f),
+                                                                        glow.primaryGlow.copy(alpha = 0.45f)
+                                                                    )
+                                                                ),
+                                                                CircleShape
+                                                            )
+                                                    } else Modifier
+                                                )
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) {
+                                                    soundPlayer.play(itemSound)
+                                                    showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
+                                                    navController.navigate(section.route) {
+                                                        popUpTo(navController.graph.findStartDestination().id) {
+                                                            saveState = true
+                                                        }
+                                                        launchSingleTop = true
+                                                        restoreState = true
+                                                    }
+                                                }
+                                                .padding(vertical = 7.dp, horizontal = 2.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = section.icon,
+                                                contentDescription = stringResource(id = section.title),
+                                                tint = if (selected) Color.White else Color.White.copy(alpha = 0.58f),
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = stringResource(id = section.title),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                ),
+                                                color = if (selected) glow.primaryGlow else Color.White.copy(alpha = 0.55f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
-                                },
-                                icon = {
-                                    Icon(it.icon, stringResource(id = it.title))
-                                },
-                                label = {
-                                    Text(
-                                        stringResource(id = it.title),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                })
-                        }
-                    }
-                }) { padding ->
-                    Surface {
-                        title = when (currentScreen.value!!) {
-                            Screen.Login -> {
-                                LoginScreen(Modifier.padding(padding))
-                                R.string.log_in
-                            }
-
-                            Screen.Callback -> {
-                                val uri = Uri.parse(intentData)
-                                val callbackType =
-                                    CallbackType.values().firstOrNull { it.host == uri.host }
-                                val code = uri.getQueryParameter("code")
-                                val subsystem = uri.getQueryParameter("system")?.toIntOrNull()
-                                if (code != null && callbackType != null) {
-                                    CallbackScreen(code, callbackType, subsystem)
-                                } else {
-                                    screenLive.postValue(Screen.Login)
                                 }
-                                R.string.log_in
-                            }
-
-                            Screen.MainNav -> {
-                                NavScreen(Modifier.padding(padding), pinFinished)
-                                val navBackStackEntry by navController.value!!.currentBackStackEntryAsState()
-                                val currentRoute = navBackStackEntry?.destination?.route
-                                NavSection.values().firstOrNull { it.route == currentRoute }?.title
-                                    ?: R.string.app_name
                             }
                         }
                     }
-                    if (showBottomSheet == true && !hideBottomSheet) {
+                ) { padding ->
+                    Surface(color = Color.Transparent) {
+                        when (currentScreen) {
+                            Screen.Login -> LoginScreen(Modifier.padding(padding))
+                            Screen.Callback -> {
+                                val cb = pendingCallback
+                                if (cb != null) {
+                                    CallbackScreen(cb.code, cb.state, cb.type, cb.diary)
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        LiquidGlassIconButton(onClick = { screenLive.value = Screen.Login }) {
+                                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
+                                        }
+                                    }
+                                }
+                            }
+                            Screen.MainNav -> NavScreen(Modifier.padding(padding), pinFinished)
+                            else -> LoginScreen(Modifier.padding(padding))
+                        }
+                    }
+
+                    if (showBottomSheet && webViewDialog == null) {
                         ModalBottomSheet(
                             onDismissRequest = { modalBottomSheetStateLive.postValue(false) },
-                            sheetState = sheetState
+                            sheetState = sheetState,
+                            containerColor = Color(0xF2080D16),
+                            contentColor = Color.White
                         ) {
                             bottomSheetContent?.invoke()
                         }
                     }
-                    if (showDialog.value == true) {
+                    if (showDialog) {
                         Dialog(onDismissRequest = {
                             modalDialogStateLive.postValue(false)
                             modalDialogCloseListenerLive.value?.invoke()
                             modalDialogCloseListenerLive.value = {}
                         }) {
-                            Card(
-                                Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.extraLarge,
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+                            LiquidGlassSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(28.dp)
                             ) {
-                                dialogContent.value?.invoke()
+                                dialogContent?.invoke()
                             }
                         }
                     }
@@ -541,16 +739,39 @@ class MainActivity : FragmentActivity() {
                 if (webViewDialog != null) {
                     webViewDialog?.invoke()
                 }
+                val activeAuthRequest = authWebViewRequest
+                if (activeAuthRequest != null) {
+                    AuthWebViewDialog(
+                        request = activeAuthRequest,
+                        onAuthCode = { code, state, type, diary ->
+                            Handler(Looper.getMainLooper()).post {
+                                pendingCallbackLive.value = AuthCallbackPayload(code, state, type, diary)
+                                authWebViewRequestLive.value = null
+                                screenLive.value = Screen.Callback
+                            }
+                        },
+                        onDirectToken = { directToken, diary ->
+                            Handler(Looper.getMainLooper()).post {
+                                authWebViewRequestLive.value = null
+                                MySchoolLoginService.saveDirectTokenAndOpen(
+                                    context = this@MainActivity,
+                                    token = directToken,
+                                    diary = diary
+                                )
+                            }
+                        },
+                        onDismiss = {
+                            authWebViewRequestLive.postValue(null)
+                        }
+                    )
+                }
+                UpdateDialog()
             }
         }
     }
 
-    @Preview(
-        name = "Not Night", locale = "ru"
-    )
-    @Preview(
-        name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, locale = "ru"
-    )
+    @Preview(name = "Not Night", locale = "ru")
+    @Preview(name = "Night", uiMode = Configuration.UI_MODE_NIGHT_YES, locale = "ru")
     @Composable
     fun AppPreview() {
         OctoDiaryTheme {

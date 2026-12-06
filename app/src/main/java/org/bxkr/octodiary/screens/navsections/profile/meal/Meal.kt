@@ -91,14 +91,20 @@ private fun Meal() {
         PrimaryTabRow(currentScreen.ordinal) {
             Tab(
                 selected = currentScreen == MealScreens.CurrentMenu,
-                onClick = { currentScreen = MealScreens.CurrentMenu },
+                onClick = {
+                    currentScreen = MealScreens.CurrentMenu
+                    isMainScreen = true
+                },
                 modifier = Modifier.clip(MaterialTheme.shapes.medium),
                 text = { Text(stringResource(R.string.meal_dining_menu)) },
                 icon = { Icon(Icons.Rounded.SetMeal, null) }
             )
             Tab(
                 selected = currentScreen == MealScreens.DiningHistory,
-                onClick = { currentScreen = MealScreens.DiningHistory },
+                onClick = {
+                    currentScreen = MealScreens.DiningHistory
+                    isMainScreen = true
+                },
                 modifier = Modifier.clip(MaterialTheme.shapes.medium),
                 text = { Text(stringResource(R.string.food_history)) },
                 icon = { Icon(Icons.Rounded.History, null) }

@@ -1,0 +1,245 @@
+package org.bxkr.octodiary
+
+import org.bxkr.octodiary.models.localevents.LocalEventsStore
+import org.bxkr.octodiary.models.localevents.PersonalEvent
+import org.bxkr.octodiary.models.marklistdate.Mark
+import org.bxkr.octodiary.screens.navsections.daybook.computeBreakInfo
+import org.bxkr.octodiary.screens.navsections.daybook.computeDropletLayout
+import org.bxkr.octodiary.screens.navsections.daybook.computeLessonProgress
+import org.bxkr.octodiary.screens.navsections.daybook.formatRemainingBreakShort
+import org.bxkr.octodiary.screens.navsections.homeworks.ComplexityTier
+import org.bxkr.octodiary.screens.navsections.homeworks.analyzeHomeworkComplexity
+import org.bxkr.octodiary.screens.navsections.homeworks.computeStarConstellation
+import org.bxkr.octodiary.screens.navsections.marks.buildSolarSystemClusters
+import org.bxkr.octodiary.screens.navsections.marks.calculateMarkAverage
+import org.bxkr.octodiary.screens.navsections.marks.parseMarksInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class CoreLogicTest {
+
+    @Test
+    fun decodeJwtPayloadMap_handlesNestedObjectsAndPadding() {
+        val payloadJson = """{"sub":"123","exp":4102444800,"roles":["student"],"meta":{"school":"МБОУ"}}"""
+        val segment = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(payloadJson.toByteArray(Charsets.UTF_8))
+
+        val map = decodeJwtPayloadMap(segment)
+        assertNotNull(map)
+        assertEquals("123", map!!["sub"])
+        assertEquals(4102444800L, (map["exp"] as Number).toLong())
+        assertTrue(map["roles"] is String)
+        assertTrue(map["meta"] is String)
+    }
+
+    @Test
+    fun isJwtExpired_checksFutureAndPastTokens() {
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val header = encoder.encodeToString("""{"alg":"none"}""".toByteArray())
+        val pastPayload = encoder.encodeToString("""{"exp":946684800}""".toByteArray())
+        val futurePayload = encoder.encodeToString("""{"exp":4102444800}""".toByteArray())
+
+        assertEquals(true, "$header.$pastPayload.sig".isJwtExpired())
+        assertEquals(false, "$header.$futurePayload.sig".isJwtExpired())
+        assertNull("malformed_token".isJwtExpired())
+    }
+
+    @Test
+    fun dateParsersAndRangeChecks_workSafelyWithoutExceptions() {
+        val day = "2026-09-14".parseFromDayOrNull()
+        assertNotNull(day)
+        assertNull("not-a-date".parseFromDayOrNull())
+
+        val iso = "2026-09-14T15:30:00+03:00".parseLongDateOrNull()
+        assertNotNull(iso)
+        assertNull("garbage".parseLongDateOrNull())
+
+        val startDay = "2026-09-14".parseFromDayOrNull()!!.time
+        val endDay = "2026-09-16".parseFromDayOrNull()!!.time
+        val insideSameEndDayEvening = "2026-09-16T22:15:00+03:00".parseLongDateOrNull()!!
+        val outsideAfter = "2026-09-17T08:00:00+03:00".parseLongDateOrNull()!!
+
+        assertTrue(insideSameEndDayEvening.isDateBetween(listOf(startDay, endDay)))
+        assertFalse(outsideAfter.isDateBetween(listOf(startDay, endDay)))
+        assertFalse(insideSameEndDayEvening.isDateBetween(listOf(startDay)))
+    }
+
+    @Test
+    fun fullName_omitsNullAndBlankMiddleNames() {
+        assertEquals("Иванов Иван", fullName("Иванов", "Иван", null))
+        assertEquals("Иванов Иван", fullName("Иванов", "Иван", "  "))
+        assertEquals("Иванов Иван Иванович", fullName("Иванов", "Иван", "Иванович"))
+    }
+
+    @Test
+    fun markCalculator_parsesWeightedMarksAndComputesAverage() {
+        val marks = parseMarksInput("5^2 4 invalid 3^1 200")
+        assertEquals(3, marks.size)
+        assertEquals("5", marks[0].value)
+        assertEquals(2, marks[0].weight)
+        assertEquals(4.25, calculateMarkAverage(marks)!!, 0.001)
+        assertNull(calculateMarkAverage(emptyList()))
+    }
+
+    @Test
+    fun localEventsStore_roundTripsAndConvertsToScheduleEvent() {
+        val event = PersonalEvent(
+            id = "evt-1",
+            title = "Олимпиада",
+            date = "2026-10-12",
+            startTime = "10:00",
+            endTime = "12:00",
+            place = "Каб. 305",
+            description = "Взять калькулятор"
+        )
+        val json = LocalEventsStore.toJson(listOf(event))
+        val parsed = LocalEventsStore.parseList(json)
+        assertEquals(1, parsed.size)
+        assertEquals("Олимпиада", parsed[0].title)
+        assertEquals("2026-10-12T10:00:00+03:00", parsed[0].toScheduleEvent().startAt)
+        assertEquals("EVENTS", parsed[0].toScheduleEvent().source)
+        assertTrue(LocalEventsStore.parseList("broken-json").isEmpty())
+    }
+
+    @Test
+    fun dropletEngine_computesProgressBreakAndBoundedNodes() {
+        val nodes = computeDropletLayout(count = 6, seed = 42L)
+        assertEquals(6, nodes.size)
+        assertTrue(nodes.all { it.normalizedX in 0.22f..0.78f })
+
+        assertEquals(0f, computeLessonProgress(1000L, 2000L, 500L), 0.0001f)
+        assertEquals(0.5f, computeLessonProgress(1000L, 2000L, 1500L), 0.0001f)
+        assertEquals(1f, computeLessonProgress(1000L, 2000L, 2500L), 0.0001f)
+
+        val brk = computeBreakInfo(
+            prevFinishMillis = 600_000L,
+            nextStartMillis = 1_500_000L,
+            nowMillis = 900_000L
+        )
+        assertNotNull(brk)
+        assertEquals(15, brk!!.durationMinutes)
+        assertTrue(brk.isActive)
+        assertEquals(600L, brk.remainingSeconds)
+        assertEquals("10м 0с", formatRemainingBreakShort(brk.remainingSeconds))
+    }
+
+    @Test
+    fun homeworkComplexity_detectsNumericAndLengthDifficulty() {
+        val easy = analyzeHomeworkComplexity(text = "Стр. 12", materialsCount = 0)
+        assertEquals(ComplexityTier.Easy, easy.tier)
+        assertEquals(1, easy.numberCount)
+
+        val numbersHeavy = analyzeHomeworkComplexity(
+            text = "Решить номера 231 233 4665 5656 565 343 из учебника",
+            materialsCount = 1
+        )
+        assertTrue(numbersHeavy.numberCount == 6)
+        assertTrue(numbersHeavy.tier == ComplexityTier.Hard || numbersHeavy.tier == ComplexityTier.Cosmic)
+
+        val essayCosmic = analyzeHomeworkComplexity(
+            text = "Написать большое сочинение и подготовить презентацию по главам 10-15, разобрать упражнения 231 233 4665 5656 565 343 и оформить конспект в тетради.",
+            materialsCount = 2
+        )
+        assertEquals(ComplexityTier.Cosmic, essayCosmic.tier)
+    }
+
+    @Test
+    fun starConstellation_placesStarsWithinBounds() {
+        val stars = computeStarConstellation(count = 7, seed = 101L)
+        assertEquals(7, stars.size)
+        assertTrue(stars.all { it.normalizedX in 0.22f..0.78f })
+    }
+
+    @Test
+    fun solarSystemClusters_mergesMultipleMarksPerSubjectOntoOnePlanet() {
+        val marks = listOf(
+            sampleMark(id = 1L, subjectId = 10L, subjectName = "Алгебра", value = "5", updated = "2026-09-14T10:00:00"),
+            sampleMark(id = 2L, subjectId = 10L, subjectName = "Алгебра", value = "4", updated = "2026-09-15T11:00:00"),
+            sampleMark(id = 3L, subjectId = 20L, subjectName = "Физика", value = "5", updated = "2026-09-14T09:00:00"),
+        )
+        val clusters = buildSolarSystemClusters(marks, seed = 999L)
+        assertEquals(2, clusters.size)
+        val algebra = clusters.first { it.subjectId == 10L }
+        val physics = clusters.first { it.subjectId == 20L }
+        assertEquals(2, algebra.marks.size)
+        assertEquals(1, physics.marks.size)
+        assertTrue(algebra.planet != physics.planet)
+    }
+
+    @Test
+    fun versionComparator_detectsNewerReleasesAccurately() {
+        assertTrue(org.bxkr.octodiary.updater.VersionComparator.isNewer("v3.1.1", "3.1.0"))
+        assertTrue(org.bxkr.octodiary.updater.VersionComparator.isNewer("v4.0.0", "3.9.9"))
+        assertFalse(org.bxkr.octodiary.updater.VersionComparator.isNewer("v3.1.0", "3.1.0"))
+        assertFalse(org.bxkr.octodiary.updater.VersionComparator.isNewer("v3.0.9", "3.1.0"))
+        assertFalse(org.bxkr.octodiary.updater.VersionComparator.isNewer("invalid", "3.1.0"))
+    }
+
+    @Test
+    fun jwtValidation_rejectsNonJwtRefreshResponses() {
+        val header = "eyJhbGciOiJub25lIn0"
+        val payload = "eyJzdWIiOiIxMjM0NTY3ODkwMTIzNDU2Nzg5MCIsImV4cCI6NDEwMjQ0NDgwMH0"
+        val validJwt = "$header.$payload.sig_part_12345"
+
+        assertTrue(isLikelyJwt(validJwt))
+        assertFalse(isLikelyJwt("<html>502 Bad Gateway</html>"))
+        assertFalse(isLikelyJwt("short.tok.en"))
+        assertEquals(validJwt, DataService.parseRefreshedToken("""{"token":"$validJwt"}"""))
+        assertNull(DataService.parseRefreshedToken("""{"error":"unauthorized"}"""))
+    }
+
+    @Test
+    fun updaterJsonParser_extractsApkReleaseInfo() {
+        val sampleJson = """
+            {
+              "tag_name": "v3.2.0",
+              "name": "MySchool Clean 3.2.0",
+              "body": "Исправлен вход и ускорен интерфейс",
+              "html_url": "https://github.com/blinoed-UWU/myschool-clean/releases/tag/v3.2.0",
+              "assets": [
+                {
+                  "name": "myschool-clean-3.2.0.apk",
+                  "size": 10485760,
+                  "browser_download_url": "https://github.com/blinoed-UWU/myschool-clean/releases/download/v3.2.0/myschool-clean-3.2.0.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = org.bxkr.octodiary.updater.AppUpdater.parseReleaseJson(sampleJson)
+        assertNotNull(parsed)
+        assertEquals("3.2.0", parsed!!.versionName)
+        assertEquals(10485760L, parsed.apkSizeBytes)
+        assertTrue(parsed.apkDownloadUrl.endsWith(".apk"))
+    }
+
+    private fun sampleMark(
+        id: Long,
+        subjectId: Long,
+        subjectName: String,
+        value: String,
+        updated: String,
+    ) = Mark(
+        comment = "",
+        commentExists = false,
+        controlFormName = "Работа",
+        createdAt = updated,
+        criteria = null,
+        lessonDate = "2026-09-14",
+        id = id,
+        isExam = false,
+        isPoint = false,
+        originalGradeSystemType = "5",
+        pointDate = null,
+        subjectId = subjectId,
+        subjectName = subjectName,
+        updatedAt = updated,
+        value = value,
+        values = null,
+        weight = 1,
+    )
+}

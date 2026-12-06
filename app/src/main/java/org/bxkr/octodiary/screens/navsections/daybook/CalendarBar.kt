@@ -1,11 +1,9 @@
 package org.bxkr.octodiary.screens.navsections.daybook
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CornerSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.surfaceColorAtElevation
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,43 +20,49 @@ import org.bxkr.octodiary.demoScheduleDate
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.mainPrefs
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassSurface
 import java.util.Calendar
 import java.util.Date
 
 @Composable
 fun CalendarBar() {
-    val isDemo = LocalContext.current.isDemo
+    val context = LocalContext.current
+    val isDemo = context.isDemo
     val daySelected = daySelectedLive.observeAsState(if (!isDemo) Date() else demoScheduleDate)
     val weekStartsAlwaysMonday =
-        LocalContext.current.mainPrefs.get(CommonPrefs.weekStartsAlwaysMonday.prefKey) ?: false
+        context.mainPrefs.get(CommonPrefs.weekStartsAlwaysMonday.prefKey) ?: false
 
     var calendar by remember {
         mutableStateOf(
             Calendar.getInstance().apply {
                 time = daySelected.value
+                if (weekStartsAlwaysMonday) firstDayOfWeek = Calendar.MONDAY
             }
         )
     }
-    LaunchedEffect(daySelected.value) {
+    LaunchedEffect(daySelected.value, weekStartsAlwaysMonday) {
         val day = daySelected.value
-        calendar = Calendar.getInstance().apply { time = day }
-        if (weekStartsAlwaysMonday)
-            calendar.setFirstDayOfWeek(Calendar.MONDAY)
+        calendar = Calendar.getInstance().apply {
+            time = day
+            if (weekStartsAlwaysMonday) firstDayOfWeek = Calendar.MONDAY
+        }
     }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.background(
-            MaterialTheme.colorScheme.surfaceColorAtElevation(1.dp),
-            MaterialTheme.shapes.medium.copy(
-                topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp)
-            )
-        )
+    LiquidGlassSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(22.dp)
     ) {
-        CalendarRow(
-            date = calendar,
-            daySelected,
-            { daySelectedLive.postValue(it) },
-            Modifier
-                .padding(bottom = 16.dp)
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            CalendarRow(
+                date = calendar,
+                daySelected = daySelected,
+                onDaySelect = { daySelectedLive.postValue(it) },
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+        }
     }
 }

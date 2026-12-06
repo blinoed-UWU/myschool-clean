@@ -157,8 +157,10 @@ private fun DayContent(day: Day) {
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            (transaction.sum.toFloat() / 100.toFloat()).roundToInt()
-                                .toString() + " ₽",
+                            stringResource(
+                                R.string.balance_t,
+                                (transaction.sum.toFloat() / 100f).roundToInt().toString()
+                            ),
                             Modifier
                                 .padding(start = 8.dp)
                                 .alpha(.8f)
@@ -200,7 +202,10 @@ private fun DayContent(day: Day) {
 
                                                 if (dish.price != null && dish.price > 0) {
                                                     Text(
-                                                        (dish.price / 100.00).toString() + " ₽",
+                                                        stringResource(
+                                                            R.string.balance_t,
+                                                            (dish.price / 100.0).toString()
+                                                        ),
                                                         modifier = Modifier
                                                             .padding(
                                                                 start = 8.dp

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,9 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.R
@@ -37,20 +38,26 @@ import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.modalDialogStateLive
 import org.bxkr.octodiary.save
 import org.bxkr.octodiary.screenLive
+import org.bxkr.octodiary.ui.cosmic.KineticLetterText
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.widget.StatusWidget.Companion.setUpdateFor
 import java.util.Date
 
 @Composable
 fun TokenLogin() {
-    Column(Modifier.padding(16.dp)) {
-        Text(
-            stringResource(id = R.string.log_in_by_token),
-            Modifier.padding(bottom = 4.dp),
-            style = MaterialTheme.typography.titleLarge
+    Column(Modifier.padding(20.dp)) {
+        KineticLetterText(
+            text = stringResource(id = R.string.log_in_by_token),
+            modifier = Modifier.padding(bottom = 4.dp),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
         )
         Text(
-            stringResource(R.string.token_auth_warning), Modifier.alpha(.8f),
-            style = MaterialTheme.typography.bodyLarge
+            stringResource(R.string.token_auth_warning),
+            Modifier.alpha(.75f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White
         )
         Spacer(Modifier.height(16.dp))
         var tokenValue by remember { mutableStateOf("") }
@@ -74,37 +81,44 @@ fun TokenLogin() {
         )
         if (tokenValue.isNotBlank()) {
             Spacer(Modifier.height(16.dp))
-            val payload = tokenValue.jwtPayload
-            if (payload != null && payload.containsKey("iss") && payload.containsKey("exp")) {
-                val issuer = when (payload.get("iss")!!) {
+            val payload = tokenValue.trim().jwtPayload
+            val iss = payload?.get("iss")?.toString()
+            val expSeconds = when (val expVal = payload?.get("exp")) {
+                is Number -> expVal.toLong()
+                is String -> expVal.toLongOrNull()
+                else -> null
+            }
+            if (payload != null && !iss.isNullOrBlank() && expSeconds != null) {
+                val issuer = when (iss) {
                     "https://school.mos.ru" -> Diary.MES
                     "https://authedu.mosreg.ru" -> Diary.MySchool
                     else -> null
                 }
-                val expirationDate =
-                    payload.get("exp")!!.toLong().let { Date(it * 1000) }.formatToLongHumanDate()
-                Column {
+                val expirationDate = Date(expSeconds * 1000L).formatToLongHumanDate()
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         stringResource(
                             R.string.token_description,
-                            issuer?.let { stringResource(it.title) } ?: payload.get("iss")!!,
+                            issuer?.let { stringResource(it.title) } ?: iss,
                             expirationDate
-                        )
+                        ),
+                        color = Color.White
                     )
                     if (issuer != null) {
                         val context = LocalContext.current
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            Button(onClick = {
-                                context.logInByToken(tokenValue.trim(), issuer)
-                                modalDialogStateLive.postValue(false)
-                            }) {
-                                Text(stringResource(R.string.log_in))
-                            }
+                            LiquidGlassButton(
+                                text = stringResource(R.string.log_in),
+                                onClick = {
+                                    context.logInByToken(tokenValue.trim(), issuer)
+                                    modalDialogStateLive.postValue(false)
+                                }
+                            )
                         }
                     }
                 }
             } else {
-                Text(stringResource(R.string.invalid_token))
+                Text(stringResource(R.string.invalid_token), color = MaterialTheme.colorScheme.error)
             }
         }
     }

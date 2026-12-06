@@ -19,13 +19,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.formatToLongHumanDay
 import org.bxkr.octodiary.formatToWeekday
-import org.bxkr.octodiary.models.homeworks.Homework
+import org.bxkr.octodiary.models.homeworks2.Homework
 import org.bxkr.octodiary.parseFromDay
 
 @Composable
-fun HomeworkDay(homeworks: List<org.bxkr.octodiary.models.homeworks2.Homework>) {
-    val enabledSubjects = enabledSubjectsLive.observeAsState()
-    AnimatedVisibility(visible = homeworks.any { it.subjectId in enabledSubjects.value!! }) {
+fun HomeworkDay(homeworks: List<Homework>) {
+    if (homeworks.isEmpty()) return
+    val enabledSubjects = enabledSubjectsLive.observeAsState(emptyList())
+    val enabled = enabledSubjects.value.orEmpty()
+    AnimatedVisibility(visible = homeworks.any { it.subjectId in enabled }) {
         Column(Modifier.padding(bottom = 16.dp)) {
             val date = homeworks[0].date.parseFromDay()
             Row {
@@ -40,29 +42,28 @@ fun HomeworkDay(homeworks: List<org.bxkr.octodiary.models.homeworks2.Homework>) 
                     style = MaterialTheme.typography.titleSmall
                 )
             }
-            val subjectSplitHomeworks =
-                remember {
-                    homeworks.fold(mutableListOf<MutableList<org.bxkr.octodiary.models.homeworks2.Homework>>()) { sum, it ->
-                        if (sum.isEmpty() || sum.last().first().subjectId != it.subjectId) {
-                            sum.add(mutableListOf(it))
-                        } else {
-                            sum.last().add(it)
-                        }
-                        sum
+            val subjectSplitHomeworks = remember(homeworks) {
+                homeworks.fold(mutableListOf<MutableList<Homework>>()) { sum, it ->
+                    if (sum.isEmpty() || sum.last().first().subjectId != it.subjectId) {
+                        sum.add(mutableListOf(it))
+                    } else {
+                        sum.last().add(it)
                     }
+                    sum
                 }
+            }
             Column(
                 Modifier.clip(MaterialTheme.shapes.large),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                subjectSplitHomeworks.forEach {
+                subjectSplitHomeworks.forEach { subjectHomeworks ->
                     Card(
                         Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraSmall,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                     ) {
-                        AnimatedVisibility(visible = it.first().subjectId in enabledSubjects.value!!) {
-                            HomeworkSubject(homeworks = it)
+                        AnimatedVisibility(visible = subjectHomeworks.first().subjectId in enabled) {
+                            HomeworkSubject(homeworks = subjectHomeworks)
                         }
                     }
                 }

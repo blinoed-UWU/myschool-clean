@@ -10,7 +10,7 @@ data class LessonResponse(
     @SerializedName("begin_utc")
     val beginUtc: Int,
     @SerializedName("building_name")
-    val buildingName: String,
+    val buildingName: String?,
     @SerializedName("comment")
     val comment: Any?,
     @SerializedName("control")
@@ -62,9 +62,9 @@ data class LessonResponse(
     @SerializedName("remote_lesson")
     val remoteLesson: Any?,
     @SerializedName("room_name")
-    val roomName: String,
+    val roomName: String?,
     @SerializedName("room_number")
-    val roomNumber: String,
+    val roomNumber: String?,
     @SerializedName("subject_id")
     val subjectId: Long,
     @SerializedName("subject_name")

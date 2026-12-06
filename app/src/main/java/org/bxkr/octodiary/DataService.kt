@@ -3,12 +3,15 @@ package org.bxkr.octodiary
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import com.google.gson.Gson
+import com.google.gson.JsonObject
 import okhttp3.ResponseBody
 import org.bxkr.octodiary.components.settings.CommonPrefs
 import org.bxkr.octodiary.models.avatar.Avatar
 import org.bxkr.octodiary.models.classmembers.ClassMember
 import org.bxkr.octodiary.models.classmembers.OctoClassMembers
 import org.bxkr.octodiary.models.classranking.RankingMember
+import org.bxkr.octodiary.models.curriculum.ParallelCurriculum
+import org.bxkr.octodiary.models.curriculum.SubjectListItem
 import org.bxkr.octodiary.models.daysbalanceinfo.DaysBalanceInfo
 import org.bxkr.octodiary.models.events.Event
 import org.bxkr.octodiary.models.govexams.GovExamsResponse
@@ -18,6 +21,8 @@ import org.bxkr.octodiary.models.marklistdate.MarkListDate
 import org.bxkr.octodiary.models.marklistsubject.MarkListSubjectItem
 import org.bxkr.octodiary.models.mealbalance.MealBalance
 import org.bxkr.octodiary.models.mealsmenucomplexes.MealsMenuComplexes
+import org.bxkr.octodiary.models.notifications.NotificationItem
+import org.bxkr.octodiary.models.periods.PeriodScheduleItem
 import org.bxkr.octodiary.models.persondata.PersonData
 import org.bxkr.octodiary.models.profile.ProfileResponse
 import org.bxkr.octodiary.models.profilesid.ProfilesId
@@ -27,7 +32,7 @@ import org.bxkr.octodiary.models.sessionuser.SessionUser
 import org.bxkr.octodiary.models.subjectranking.SubjectRanking
 import org.bxkr.octodiary.models.visits.VisitsResponse
 import org.bxkr.octodiary.network.MESLoginService.refreshToken
-import org.bxkr.octodiary.network.NetworkService.externalApi
+import org.bxkr.octodiary.network.NetworkService
 import org.bxkr.octodiary.network.interfaces.DSchoolAPI
 import org.bxkr.octodiary.network.interfaces.MainSchoolAPI
 import org.bxkr.octodiary.network.interfaces.SchoolSessionAPI
@@ -50,18 +55,18 @@ object DataService {
     lateinit var sessionUser: SessionUser
     var hasSessionUser = false
 
-    lateinit var eventCalendar: List<Event>
+    var eventCalendar: List<Event> = emptyList()
     var hasEventCalendar = false
 
-    lateinit var eventsRange: List<Long>
+    var eventsRange: List<Long> = emptyList()
 
-    lateinit var ranking: List<RankingMember>
+    var ranking: List<RankingMember> = emptyList()
     var hasRanking = false
 
-    lateinit var classMembers: List<ClassMember>
+    var classMembers: List<ClassMember> = emptyList()
     var hasClassMembers = false
 
-    lateinit var subjectRanking: List<SubjectRanking>
+    var subjectRanking: List<SubjectRanking> = emptyList()
     var hasSubjectRanking = false
 
     lateinit var profile: ProfileResponse
@@ -73,10 +78,10 @@ object DataService {
     lateinit var marksDate: MarkListDate
     var hasMarksDate = false
 
-    lateinit var marksSubject: List<MarkListSubjectItem>
+    var marksSubject: List<MarkListSubjectItem> = emptyList()
     var hasMarksSubject = false
 
-    lateinit var homeworks: List<org.bxkr.octodiary.models.homeworks2.Homework>
+    var homeworks: List<org.bxkr.octodiary.models.homeworks2.Homework> = emptyList()
     var hasHomeworks = false
 
     lateinit var mealBalance: MealBalance
@@ -98,20 +103,29 @@ object DataService {
     lateinit var govExams: GovExamsResponse
     var hasGovExams = false
 
-    lateinit var avatars: List<Avatar>
+    var avatars: List<Avatar> = emptyList()
     var hasAvatars = false
 
-    var contractId: Long? = null
+    // Extended MySchool / Gosuslugi features (graceful fallback if unavailable)
+    var notifications: List<NotificationItem> = emptyList()
+    var hasNotifications = false
 
-    // ADD_NEW_FIELD_HERE
-    // Don't forget to add demo cache data in res/raw folder, preferably with MES flavor
+    var subjectsList: List<SubjectListItem> = emptyList()
+    var hasSubjectsList = false
+
+    var parallelCurriculum: ParallelCurriculum? = null
+    var hasParallelCurriculum = false
+
+    var periodsSchedules: List<PeriodScheduleItem> = emptyList()
+    var hasPeriodsSchedules = false
+
+    var contractId: Long? = null
 
     val states
         get() =
             listOfNotNull(
                 ::hasUserId,
                 ::hasSessionUser,
-                ::hasEventCalendar,
                 ::hasEventCalendar,
                 ::hasRanking,
                 ::hasClassMembers,
@@ -127,7 +141,11 @@ object DataService {
                 ::hasMealsMenuComplexes.takeIf { subsystem == Diary.MES },
                 ::hasSubjectRanking,
                 ::hasGovExams,
-                ::hasAvatars
+                ::hasAvatars,
+                ::hasNotifications,
+                ::hasSubjectsList,
+                ::hasParallelCurriculum,
+                ::hasPeriodsSchedules
             )
 
     val fields
@@ -177,6 +195,7 @@ object DataService {
     ).mapKeys { it.key.name }
 
     val loadedEverything = mutableStateOf(false)
+    val loadError = mutableStateOf<String?>(null)
 
     var tokenExpirationHandler: (() -> Unit)? = null
 
@@ -186,12 +205,57 @@ object DataService {
 
     var currentProfile = 0
 
+    fun reset() {
+        loadingStarted = false
+        loadedEverything.value = false
+        loadError.value = null
+        hasUserId = false
+        hasSessionUser = false
+        hasEventCalendar = false
+        hasRanking = false
+        hasClassMembers = false
+        hasSubjectRanking = false
+        hasProfile = false
+        hasVisits = false
+        hasMarksDate = false
+        hasMarksSubject = false
+        hasHomeworks = false
+        hasMealBalance = false
+        hasSchoolInfo = false
+        hasPersonData = false
+        hasDaysBalanceInfo = false
+        daysBalanceInfoCompleted = false
+        hasMealsMenuComplexes = false
+        hasGovExams = false
+        hasAvatars = false
+        hasNotifications = false
+        hasSubjectsList = false
+        hasParallelCurriculum = false
+        hasPeriodsSchedules = false
+        notifications = emptyList()
+        subjectsList = emptyList()
+        parallelCurriculum = null
+        periodsSchedules = emptyList()
+        contractId = null
+        currentProfile = 0
+    }
+
+    private fun currentRoleHeader(): String {
+        val type = if (hasProfile) profile.profile.type.lowercase() else ""
+        return if (type.contains("parent") || type.contains("representative")) {
+            NetworkService.MESRole.PARENT
+        } else {
+            NetworkService.MESRole.STUDENT
+        }
+    }
+
     fun updateUserId(onUpdated: () -> Unit) {
         assert(this::token.isInitialized)
         dSchoolApi.profilesId(token)
             .baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) { body ->
-                if (body.size == 0) {
-                    tokenExpirationHandler?.invoke()
+                if (body.isEmpty()) {
+                    loadingStarted = false
+                    loadError.value = "Не найден профиль ученика для этой учётной записи (пустой ответ acl/profile_info)."
                 } else {
                     userId = body
                     hasUserId = true
@@ -230,11 +294,12 @@ object DataService {
         endDate.set(Calendar.DAY_OF_WEEK, ((cal.firstDayOfWeek + 6 - 1) % 7 + 1))
 
         secondaryApi.events(
-            "Bearer $token",
+            authHeader = "Bearer $token",
             personIds = profile.children[currentProfile].contingentGuid,
             beginDate = startDate.time.formatToDay(),
             endDate = endDate.time.formatToDay(),
-            expandFields = "homework,marks"
+            expandFields = "homework,marks",
+            mesRole = currentRoleHeader()
         ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) { body ->
             eventCalendar = body.response
             eventsRange = listOf(startDate.time.time, endDate.time.time)
@@ -246,6 +311,7 @@ object DataService {
     fun getEventWeek(
         date: Date,
         weekStartsAlwaysMonday: Boolean = false,
+        onError: ((String) -> Unit)? = null,
         listener: (events: List<Event>, range: List<Long>) -> Unit
     ) {
         assert(this::token.isInitialized)
@@ -261,12 +327,28 @@ object DataService {
         endDate.set(Calendar.DAY_OF_WEEK, (cal.firstDayOfWeek + 6 - 1) % 7 + 1)
 
         secondaryApi.events(
-            "Bearer $token",
+            authHeader = "Bearer $token",
             personIds = profile.children[currentProfile].contingentGuid,
             beginDate = startDate.time.formatToDay(),
             endDate = endDate.time.formatToDay(),
-            expandFields = "homework,marks"
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) { body ->
+            expandFields = "homework,marks",
+            mesRole = currentRoleHeader()
+        ).baseEnqueue(
+            errorFunction = { errorBody, httpCode, className ->
+                if (onError != null) {
+                    onError("HTTP $httpCode")
+                } else {
+                    baseErrorFunction(errorBody, httpCode, className)
+                }
+            },
+            noConnectionFunction = { t, className ->
+                if (onError != null) {
+                    onError(t.localizedMessage ?: "Ошибка сети")
+                } else {
+                    baseInternalExceptionFunction(t, className)
+                }
+            }
+        ) { body ->
             listener(body.response, listOf(startDate.time.time, endDate.time.time))
         }
     }
@@ -278,7 +360,10 @@ object DataService {
             token,
             markId = markId,
             studentId = profile.children[currentProfile].studentId
-        ).baseEnqueue(errorListenerForMessage(errorListener)) { listener(it) }
+        ).baseEnqueue(
+            errorFunction = errorListenerForMessage(errorListener),
+            noConnectionFunction = { t, _ -> errorListener(t.localizedMessage ?: "Ошибка сети") }
+        ) { listener(it) }
     }
 
     fun updateRanking(onUpdated: () -> Unit) {
@@ -288,66 +373,67 @@ object DataService {
         var rankingFinished = false
         var classMembersFinished = false
 
-        // Ranking request:
         secondaryApi.classRanking(
             token,
             personId = profile.children[currentProfile].contingentGuid,
             date = Date().formatToDay()
-        ).baseEnqueue({ errorBody: ResponseBody, httpCode: Int, className: String? ->
-            val errorText = errorBody.string()
-
-            if (errorText.contains("Рейтинг не доступен.")) {
-                ranking = emptyList()
-                hasRanking = true
-                rankingFinished = true
-                if (classMembersFinished) onUpdated()
-            } else {
-                baseErrorFunction(errorBody, httpCode, className)
-            }
-        }, ::baseInternalExceptionFunction) {
+        ).baseEnqueue({ _, _, _ ->
+            // Graceful fallback if ranking is unavailable in this school/class
+            ranking = emptyList()
+            hasRanking = true
+            rankingFinished = true
+            if (classMembersFinished) onUpdated()
+        }, { _, _ ->
+            ranking = emptyList()
+            hasRanking = true
+            rankingFinished = true
+            if (classMembersFinished) onUpdated()
+        }) {
             ranking = it
             hasRanking = true
             rankingFinished = true
             if (classMembersFinished) onUpdated()
         }
 
-        // Class members request for matching names:
-//        dSchoolApi.classMembers(
-//            token,
-//            profile.children[currentProfile].studentId,
-//            profile.children[currentProfile].classUnitId
-//        ).baseEnqueue({ _, _, _ ->
-        classMembers = emptyList()
-        hasClassMembers = true
-        classMembersFinished = true
-        if (rankingFinished) onUpdated()
-//        }, ::baseInternalExceptionFunction) {
-//            classMembers = it
-//            hasClassMembers = true
-//            classMembersFinished = true
-//            if (rankingFinished) onUpdated()
-//        }
+        // Class members request for matching names (graceful fallback on failure)
+        val child = profile.children[currentProfile]
+        dSchoolApi.classMembers(
+            accessToken = token,
+            studentId = child.studentId,
+            classUnitId = child.classUnitId
+        ).baseEnqueue({ _, _, _ ->
+            classMembers = emptyList()
+            hasClassMembers = true
+            classMembersFinished = true
+            if (rankingFinished) onUpdated()
+        }, { _, _ ->
+            classMembers = emptyList()
+            hasClassMembers = true
+            classMembersFinished = true
+            if (rankingFinished) onUpdated()
+        }) {
+            classMembers = it
+            hasClassMembers = true
+            classMembersFinished = true
+            if (rankingFinished) onUpdated()
+        }
     }
 
     fun updateCustomClassMembers(onUpdated: () -> Unit) {
         require(this::token.isInitialized)
 
         mainSchoolApi.pullUserSettingsRaw(token, "od_class_members_assignments")
-            .baseEnqueue({ _, _, _ -> onUpdated() }, ::baseInternalExceptionFunction) { unparsed ->
+            .baseEnqueue({ _, _, _ -> onUpdated() }, { _, _ -> onUpdated() }) { unparsed ->
                 val parsed = unparsed.fromJson<OctoClassMembers>()
-                if (parsed != null) parsed.assignments.let { assignments ->
-                    if (assignments != null) {
-                        val assignmentsStudentIds =
-                            assignments.map { assignment -> assignment.studentId }
-                        val newClassMembers = classMembers.map {
-                            if (it.studentId in assignmentsStudentIds) {
-                                it.copy(personId = assignments.first { assignment -> assignment.studentId == it.studentId }.personId)
-                            } else it
-                        }
-                        classMembers = newClassMembers
+                val assignments = parsed?.assignments
+                if (assignments != null) {
+                    val assignmentsMap = assignments.associateBy { it.studentId }
+                    classMembers = classMembers.map { member ->
+                        val assigned = assignmentsMap[member.studentId]
+                        if (assigned != null) member.copy(personId = assigned.personId) else member
                     }
-                    onUpdated()
-                } else onUpdated()
+                }
+                onUpdated()
             }
     }
 
@@ -359,16 +445,14 @@ object DataService {
             token,
             profile.children[currentProfile].contingentGuid,
             Date().formatToDay()
-        ).baseEnqueue({ errorBody: ResponseBody, httpCode: Int, className: String? ->
-            val errorText = errorBody.string()
-
-            if (errorText.contains("Рейтинг не доступен.")) {
-                subjectRanking = emptyList()
-                hasSubjectRanking = true
-                onUpdated()
-            } else {
-                baseErrorFunction(errorBody, httpCode, className)
-            }
+        ).baseEnqueue({ _, _, _ ->
+            subjectRanking = emptyList()
+            hasSubjectRanking = true
+            onUpdated()
+        }, { _, _ ->
+            subjectRanking = emptyList()
+            hasSubjectRanking = true
+            onUpdated()
         }) {
             subjectRanking = it
             hasSubjectRanking = true
@@ -381,28 +465,41 @@ object DataService {
 
         mainSchoolApi.profile(token)
             .baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
-                profile = it
-                hasProfile = true
-                onUpdated()
+                if (it.children.isEmpty()) {
+                    loadError.value = "В профиле не найдены привязанные ученики"
+                    loadingStarted = false
+                } else {
+                    profile = it
+                    if (currentProfile !in profile.children.indices) currentProfile = 0
+                    hasProfile = true
+                    onUpdated()
+                }
             }
     }
 
     fun updateVisits(onUpdated: () -> Unit) {
         assert(this::token.isInitialized)
         assert(this::profile.isInitialized)
-        assert(subsystem == Diary.MES)
 
         val localContractId = contractId
-        if (localContractId != null)
+        if (localContractId != null) {
             mainSchoolApi.visits(
                 token,
                 localContractId,
                 fromDate = Calendar.getInstance().apply {
                     time = Date()
-                    set(Calendar.DAY_OF_YEAR, get(Calendar.DAY_OF_YEAR) - 61)
+                    add(Calendar.DAY_OF_YEAR, -61)
                 }.time.formatToDay(),
                 toDate = Date().formatToDay()
-            ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) { visitsResponse ->
+            ).baseEnqueue({ _, _, _ ->
+                visits = VisitsResponse(emptyList())
+                hasVisits = true
+                onUpdated()
+            }, { _, _ ->
+                visits = VisitsResponse(emptyList())
+                hasVisits = true
+                onUpdated()
+            }) { visitsResponse ->
                 visits = VisitsResponse(
                     payload = visitsResponse.payload.sortedByDescending {
                         it.date.parseFromDay().toInstant().toEpochMilli()
@@ -411,6 +508,11 @@ object DataService {
                 hasVisits = true
                 onUpdated()
             }
+        } else {
+            visits = VisitsResponse(emptyList())
+            hasVisits = true
+            onUpdated()
+        }
     }
 
     fun updateMarksDate(onUpdated: () -> Unit) {
@@ -421,7 +523,7 @@ object DataService {
             token,
             studentId = profile.children[currentProfile].studentId,
             fromDate = Calendar.getInstance().run {
-                set(Calendar.WEEK_OF_YEAR, get(Calendar.WEEK_OF_YEAR) - 4)
+                add(Calendar.WEEK_OF_YEAR, -4)
                 time
             }.formatToDay(),
             toDate = Date().formatToDay()
@@ -455,7 +557,7 @@ object DataService {
             studentId = profile.children[currentProfile].studentId,
             fromDate = Date().formatToDay(),
             toDate = Calendar.getInstance().run {
-                set(Calendar.WEEK_OF_YEAR, get(Calendar.WEEK_OF_YEAR) + 1)
+                add(Calendar.WEEK_OF_YEAR, 1)
                 time
             }.formatToDay()
         ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
@@ -468,13 +570,35 @@ object DataService {
     fun updateMealBalance(onUpdated: () -> Unit) {
         assert(this::token.isInitialized)
         assert(this::profile.isInitialized)
-        assert(subsystem == Diary.MES)
 
         mainSchoolApi.mealBalance(
             "Bearer $token",
             token,
             personId = profile.children[currentProfile].contingentGuid
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+        ).baseEnqueue({ errorBody, httpCode, className ->
+            if (httpCode in listOf(401, 403)) {
+                baseErrorFunction(errorBody, httpCode, className)
+            } else {
+                mealBalance = MealBalance(
+                    balance = 0,
+                    clientId = org.bxkr.octodiary.models.mealbalance.ClientId(
+                        contractId = 0L,
+                        personId = "",
+                        staffId = null
+                    ),
+                    foodboxAllowed = false,
+                    foodboxAvailable = false,
+                    organization = org.bxkr.octodiary.models.mealbalance.Organization(
+                        address = "",
+                        name = "",
+                        type = ""
+                    ),
+                    preorderAllowed = false
+                )
+                hasMealBalance = true
+                onUpdated()
+            }
+        }, ::baseInternalExceptionFunction) {
             mealBalance = it
             contractId = it.clientId.contractId
             hasMealBalance = true
@@ -498,17 +622,31 @@ object DataService {
         }
     }
 
-
     fun updatePersonData(onUpdated: () -> Unit) {
         assert(this::token.isInitialized)
         assert(this::profile.isInitialized)
 
-        personData = PersonData()
-        hasPersonData = true
-        onUpdated()
+        val child = profile.children[currentProfile]
+        dSchoolApi.personData(
+            authHeader = "Bearer $token",
+            accessToken = token,
+            personId = child.contingentGuid,
+            profileId = child.studentId
+        ).baseEnqueue({ _, _, _ ->
+            personData = PersonData()
+            hasPersonData = true
+            onUpdated()
+        }, { _, _ ->
+            personData = PersonData()
+            hasPersonData = true
+            onUpdated()
+        }) {
+            personData = it
+            hasPersonData = true
+            onUpdated()
+        }
     }
 
-    // Complicated request, so do it in background
     fun updateDaysBalanceInfo(onUpdated: () -> Unit) {
         assert(this::token.isInitialized)
         assert(this::profile.isInitialized)
@@ -523,11 +661,14 @@ object DataService {
             personId = profile.children[currentProfile].contingentGuid,
             from = "${Date().formatToDay()}T00:00:00.000Z",
             withPayments = false,
-            limit = Int.MAX_VALUE
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+            limit = 40
+        ).baseEnqueue({ _, _, _ ->
+            daysBalanceInfoCompleted = true
+        }, { _, _ ->
+            daysBalanceInfoCompleted = true
+        }) {
             daysBalanceInfo = it
             daysBalanceInfoCompleted = true
-            onSingleItemInUpdateAllLoadedHandler?.invoke("daysBalanceInfo", 100f)
         }
     }
 
@@ -539,7 +680,15 @@ object DataService {
             accessToken = token,
             personId = profile.children[currentProfile].contingentGuid,
             onDate = Date().formatToDay()
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+        ).baseEnqueue({ _, _, _ ->
+            mealsMenuComplexes = MealsMenuComplexes()
+            hasMealsMenuComplexes = true
+            onUpdated()
+        }, { _, _ ->
+            mealsMenuComplexes = MealsMenuComplexes()
+            hasMealsMenuComplexes = true
+            onUpdated()
+        }) {
             mealsMenuComplexes = it
             hasMealsMenuComplexes = true
             onUpdated()
@@ -547,19 +696,21 @@ object DataService {
     }
 
     fun updateGovExams(onUpdated: () -> Unit) {
-        require(this::token.isInitialized)
-        require(this::profile.isInitialized)
-
-        val onError = {
-            govExams = GovExamsResponse(listOf(), "OK")
-            hasGovExams = true
-            onUpdated()
-        }
+        assert(this::token.isInitialized)
+        assert(this::profile.isInitialized)
 
         secondaryApi.govExams(
             "Bearer $token",
             profile.children[currentProfile].contingentGuid
-        ).baseEnqueue({ _, _, _ -> onError() }, { _, _ -> onError() }) {
+        ).baseEnqueue({ _, _, _ ->
+            govExams = GovExamsResponse(emptyList(), "")
+            hasGovExams = true
+            onUpdated()
+        }, { _, _ ->
+            govExams = GovExamsResponse(emptyList(), "")
+            hasGovExams = true
+            onUpdated()
+        }) {
             govExams = it
             hasGovExams = true
             onUpdated()
@@ -567,8 +718,8 @@ object DataService {
     }
 
     fun updateAvatars(onUpdated: () -> Unit) {
-        require(this::token.isInitialized)
-        require(this::profile.isInitialized)
+        assert(this::token.isInitialized)
+        assert(this::profile.isInitialized)
 
         secondaryApi.avatars(
             "Bearer $token",
@@ -577,9 +728,129 @@ object DataService {
             avatars = emptyList()
             hasAvatars = true
             onUpdated()
+        }, { _, _ ->
+            avatars = emptyList()
+            hasAvatars = true
+            onUpdated()
         }) {
             avatars = it
             hasAvatars = true
+            onUpdated()
+        }
+    }
+
+    fun updateNotifications(onUpdated: () -> Unit) {
+        assert(this::token.isInitialized)
+        assert(this::profile.isInitialized)
+
+        val child = profile.children[currentProfile]
+        mainSchoolApi.notifications(
+            accessToken = token,
+            studentId = child.studentId,
+            profileId = child.studentId
+        ).baseEnqueue({ _, _, _ ->
+            notifications = emptyList()
+            hasNotifications = true
+            onUpdated()
+        }, { _, _ ->
+            notifications = emptyList()
+            hasNotifications = true
+            onUpdated()
+        }) {
+            notifications = it
+            hasNotifications = true
+            onUpdated()
+        }
+    }
+
+    fun updateCurriculum(onUpdated: () -> Unit) {
+        assert(this::token.isInitialized)
+        assert(this::profile.isInitialized)
+
+        val child = profile.children[currentProfile]
+        var subjectsDone = false
+        var parallelDone = false
+
+        mainSchoolApi.subjectsList(
+            accessToken = token,
+            studentId = child.studentId,
+            profileId = child.studentId
+        ).baseEnqueue({ _, _, _ ->
+            subjectsList = emptyList()
+            hasSubjectsList = true
+            subjectsDone = true
+            if (parallelDone) onUpdated()
+        }, { _, _ ->
+            subjectsList = emptyList()
+            hasSubjectsList = true
+            subjectsDone = true
+            if (parallelDone) onUpdated()
+        }) { resp ->
+            subjectsList = resp.payload.orEmpty()
+            hasSubjectsList = true
+            subjectsDone = true
+            if (parallelDone) onUpdated()
+        }
+
+        if (child.parallelCurriculumId > 0) {
+            mainSchoolApi.parallelCurriculum(
+                accessToken = token,
+                programId = child.parallelCurriculumId,
+                studentId = child.studentId,
+                profileId = child.studentId
+            ).baseEnqueue({ _, _, _ ->
+                parallelCurriculum = null
+                hasParallelCurriculum = true
+                parallelDone = true
+                if (subjectsDone) onUpdated()
+            }, { _, _ ->
+                parallelCurriculum = null
+                hasParallelCurriculum = true
+                parallelDone = true
+                if (subjectsDone) onUpdated()
+            }) { list ->
+                parallelCurriculum = list.firstOrNull()
+                hasParallelCurriculum = true
+                parallelDone = true
+                if (subjectsDone) onUpdated()
+            }
+        } else {
+            parallelCurriculum = null
+            hasParallelCurriculum = true
+            parallelDone = true
+            if (subjectsDone) onUpdated()
+        }
+    }
+
+    fun updatePeriodsSchedules(onUpdated: () -> Unit) {
+        assert(this::token.isInitialized)
+        assert(this::profile.isInitialized)
+
+        val child = profile.children[currentProfile]
+        val cal = Calendar.getInstance()
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH)
+        val startYear = if (month >= Calendar.SEPTEMBER) year else year - 1
+        val fromDate = "$startYear-09-01"
+        val toDate = "${startYear + 1}-06-30"
+
+        mainSchoolApi.periodsSchedules(
+            accessToken = token,
+            studentId = child.studentId,
+            fromDate = fromDate,
+            toDate = toDate,
+            profileId = child.studentId
+        ).baseEnqueue({ _, _, _ ->
+            periodsSchedules = emptyList()
+            hasPeriodsSchedules = true
+            onUpdated()
+        }, { _, _ ->
+            periodsSchedules = emptyList()
+            hasPeriodsSchedules = true
+            onUpdated()
+        }) {
+            periodsSchedules = it
+            hasPeriodsSchedules = true
             onUpdated()
         }
     }
@@ -598,31 +869,79 @@ object DataService {
             profile.children[currentProfile].classUnitId,
             Date().formatToDay(),
             subjectId
-        ).baseEnqueue(errorFunction = errorListenerForMessage(errorListener)) { listener(it) }
+        ).baseEnqueue(
+            errorFunction = errorListenerForMessage(errorListener),
+            noConnectionFunction = { t, _ -> errorListener(t.localizedMessage ?: "Ошибка сети") }
+        ) { listener(it) }
     }
 
     fun refreshToken(context: Context, onUpdated: () -> Unit) {
         assert(this::token.isInitialized)
+
+        // Fresh token with more than 6 hours remaining does not need refresh on initial entry
+        val remainingSec = token.jwtRemainingSeconds()
+        if (remainingSec != null && remainingSec > 6 * 3600L) {
+            onUpdated()
+            return
+        }
 
         if (subsystem == Diary.MES) {
             context.refreshToken {
                 onUpdated()
             }
         } else {
-            onUpdated()
+            // Attempt MySchool regional token refresh cleanly and strictly validate JWT output
+            secondaryApi.refreshToken("Bearer $token").baseEnqueue(
+                errorFunction = { _, _, _ -> onUpdated() },
+                noConnectionFunction = { _, _ -> onUpdated() }
+            ) { raw ->
+                val refreshed = parseRefreshedToken(raw)
+                if (!refreshed.isNullOrBlank()) {
+                    token = refreshed
+                    context.authPrefs.saveSync("access_token" to refreshed)
+                }
+                onUpdated()
+            }
         }
     }
 
-    fun setHomeworkDoneState(homeworkId: Long, state: Boolean, listener: () -> Unit) {
+    internal fun parseRefreshedToken(raw: String): String? {
+        val trimmed = raw.trim().removeSurrounding("\"")
+        if (trimmed.isBlank()) return null
+        val extracted = if (trimmed.startsWith("{")) {
+            runCatching {
+                val obj = Gson().fromJson(trimmed, JsonObject::class.java)
+                obj?.get("token")?.asString
+                    ?: obj?.get("access_token")?.asString
+                    ?: obj?.get("jwt")?.asString
+            }.getOrNull()
+        } else {
+            trimmed
+        }
+        return extracted?.takeIf { isLikelyJwt(it) }
+    }
+
+    fun setHomeworkDoneState(
+        homeworkId: Long,
+        state: Boolean,
+        onError: (String) -> Unit = {},
+        listener: () -> Unit,
+    ) {
         assert(this::token.isInitialized)
 
-        if (state) {
+        val call = if (state) {
             mainSchoolApi.doHomework(token, homeworkId)
-                .baseEnqueue(::baseErrorFunction) { listener() }
         } else {
             mainSchoolApi.undoHomework(token, homeworkId)
-                .baseEnqueue(::baseErrorFunction) { listener() }
         }
+        call.baseEnqueue(
+            errorFunction = { errorBody, httpCode, _ ->
+                onError("HTTP $httpCode: ${runCatching { errorBody.string() }.getOrDefault("")}")
+            },
+            noConnectionFunction = { t, _ ->
+                onError(t.localizedMessage ?: "Ошибка сети")
+            }
+        ) { listener() }
     }
 
     fun getLessonInfo(
@@ -637,25 +956,45 @@ object DataService {
             token,
             lessonId,
             profile.children[currentProfile].studentId
-        ).baseEnqueue(errorListenerForMessage(errorListener)) {
+        ).baseEnqueue(
+            errorFunction = errorListenerForMessage(errorListener),
+            noConnectionFunction = { t, _ -> errorListener(t.localizedMessage ?: "Ошибка сети") }
+        ) {
             listener(it)
         }
     }
 
-    fun getLaunchUrl(homeworkId: Long, materialId: String, listener: (String) -> Unit) {
+    fun getLaunchUrl(
+        homeworkId: Long,
+        materialId: String,
+        onError: (String) -> Unit = {},
+        listener: (String) -> Unit,
+    ) {
         assert(this::token.isInitialized)
 
         mainSchoolApi.launchMaterial(token, homeworkId, materialId)
-            .baseEnqueue({ errorBody, httpCode, className ->
-                if (httpCode < 400) {
-                    listener(errorBody.string())
-                } else {
-                    baseErrorFunction(errorBody, httpCode, className)
+            .baseEnqueue(
+                errorFunction = { errorBody, httpCode, _ ->
+                    val text = runCatching { errorBody.string() }.getOrDefault("")
+                    if (httpCode < 400 && text.isNotBlank()) {
+                        listener(text)
+                    } else {
+                        onError("HTTP $httpCode: $text")
+                    }
+                },
+                noConnectionFunction = { t, _ ->
+                    onError(t.localizedMessage ?: "Ошибка сети")
                 }
-            }) {}
+            ) { url ->
+                listener(url)
+            }
     }
 
-    fun getMealsMenuComplexes(date: Date, listener: (MealsMenuComplexes) -> Unit) {
+    fun getMealsMenuComplexes(
+        date: Date,
+        onError: (String) -> Unit = {},
+        listener: (MealsMenuComplexes) -> Unit,
+    ) {
         require(this::token.isInitialized)
         require(this::profile.isInitialized)
 
@@ -663,13 +1002,21 @@ object DataService {
             accessToken = token,
             personId = profile.children[currentProfile].contingentGuid,
             onDate = date.formatToDay()
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+        ).baseEnqueue(
+            errorFunction = { errorBody, httpCode, _ ->
+                onError("HTTP $httpCode: ${runCatching { errorBody.string() }.getOrDefault("")}")
+            },
+            noConnectionFunction = { t, _ ->
+                onError(t.localizedMessage ?: "Ошибка сети")
+            }
+        ) {
             listener(it)
         }
     }
 
     fun getBalanceHistory(
         fromDay: String = Date().formatToDay(),
+        onError: (String) -> Unit = {},
         listener: (DaysBalanceInfo) -> Unit,
     ) {
         require(this::token.isInitialized)
@@ -681,18 +1028,16 @@ object DataService {
             from = "${fromDay}T00:00:00.000Z",
             withPayments = true,
             limit = Int.MAX_VALUE
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+        ).baseEnqueue(
+            errorFunction = { errorBody, httpCode, _ ->
+                onError("HTTP $httpCode: ${runCatching { errorBody.string() }.getOrDefault("")}")
+            },
+            noConnectionFunction = { t, _ ->
+                onError(t.localizedMessage ?: "Ошибка сети")
+            }
+        ) {
             listener(it)
         }
-    }
-
-    fun sendStatistic(onUpdated: () -> Unit) {
-        assert(this::userId.isInitialized)
-
-        externalApi().sendStat(
-            subsystem.ordinal,
-            encodeToBase64(hash(userId[0].id.toString()))
-        ).baseEnqueue { onUpdated() }
     }
 
     fun <Model> pushUserSettings(
@@ -705,81 +1050,147 @@ object DataService {
 
         mainSchoolApi.pushUserSettings(token, path, Gson().toJsonTree(content).asJsonObject)
             .baseEnqueueOrNull(
-                { errorBody, _, _ -> onError(errorBody.string()) },
-                { throwable, _ -> onError(throwable.message ?: "null throwable message") }) {
+                { errorBody, _, _ -> onError(runCatching { errorBody.string() }.getOrDefault("")) },
+                { throwable, _ -> onError(throwable.message ?: "Network error") }) {
                 onUpdated()
             }
     }
 
     fun updateAll(context: Context? = null) {
-        if (loadingStarted) return else loadingStarted = true
-        // ADD_NEW_FIELD_HERE
+        if (loadingStarted) return
+        loadingStarted = true
+        loadError.value = null
         states.forEach { it.set(false) }
+
         val onSingleItemLoad = { name: String ->
             val statesInit = states.map { it.get() }
-            onSingleItemInUpdateAllLoadedHandler?.invoke(name, (statesInit.count { it }
-                .toFloat()) / (statesInit.size.toFloat()))
-            if (!(statesInit.contains(false))) {
+            onSingleItemInUpdateAllLoadedHandler?.invoke(
+                name,
+                statesInit.count { it }.toFloat() / statesInit.size.toFloat()
+            )
+            if (!statesInit.contains(false)) {
                 loadedEverything.value = true
+                loadingStarted = false
             }
-            println("$name response is loaded, $statesInit")
         }
-        if (context != null) {
-            refreshToken(context) {}
-        }
-        updateUserId {
-            onSingleItemLoad(::userId.name)
-            updateSessionUser {
-                onSingleItemLoad(::sessionUser.name)
-                updateProfile {
-                    onSingleItemLoad(::profile.name)
-                    updateEventCalendar(
-                        weekStartsAlwaysMonday = context?.mainPrefs?.get(CommonPrefs.weekStartsAlwaysMonday.prefKey)
-                            ?: false
-                    ) {
-                        onSingleItemLoad(::eventCalendar.name)
-                        onSingleItemLoad(::eventsRange.name)
-                    }
-                    updateMarksDate { onSingleItemLoad(::marksDate.name) }
-                    updateMarksSubject { onSingleItemLoad(::marksSubject.name) }
-                    updateHomeworks { onSingleItemLoad(::homeworks.name) }
-                    updateRanking {
-                        updateCustomClassMembers {
-                            onSingleItemLoad(::classMembers.name)
+
+        val startFetching = {
+            updateUserId {
+                onSingleItemLoad(::userId.name)
+                updateSessionUser {
+                    onSingleItemLoad(::sessionUser.name)
+                    updateProfile {
+                        onSingleItemLoad(::profile.name)
+                        updateEventCalendar(
+                            weekStartsAlwaysMonday = context?.mainPrefs?.get(CommonPrefs.weekStartsAlwaysMonday.prefKey)
+                                ?: false
+                        ) {
+                            onSingleItemLoad(::eventCalendar.name)
+                            onSingleItemLoad(::eventsRange.name)
                         }
-                        onSingleItemLoad(::ranking.name)
+                        updateMarksDate { onSingleItemLoad(::marksDate.name) }
+                        updateMarksSubject { onSingleItemLoad(::marksSubject.name) }
+                        updateHomeworks { onSingleItemLoad(::homeworks.name) }
+                        updateRanking {
+                            updateCustomClassMembers {
+                                onSingleItemLoad(::classMembers.name)
+                            }
+                            onSingleItemLoad(::ranking.name)
+                        }
+                        updateGovExams { onSingleItemLoad(::govExams.name) }
+                        updateSubjectRanking { onSingleItemLoad(::subjectRanking.name) }
+                        if (subsystem == Diary.MES) {
+                            updateMealBalance {
+                                updateVisits { onSingleItemLoad(::visits.name) }
+                                onSingleItemLoad(::mealBalance.name)
+                            }
+                            updateDaysBalanceInfo { onSingleItemLoad(::daysBalanceInfo.name) }
+                            updateMealsMenuComplexes { onSingleItemLoad(::mealsMenuComplexes.name) }
+                        }
+                        updateSchoolInfo { onSingleItemLoad(::schoolInfo.name) }
+                        updateAvatars { onSingleItemLoad(::avatars.name) }
+                        updatePersonData { onSingleItemLoad(::personData.name) }
+                        updateNotifications { onSingleItemLoad(::notifications.name) }
+                        updateCurriculum {
+                            onSingleItemLoad(::subjectsList.name)
+                            onSingleItemLoad(::parallelCurriculum.name)
+                        }
+                        updatePeriodsSchedules { onSingleItemLoad(::periodsSchedules.name) }
                     }
-                    updateGovExams { onSingleItemLoad(::govExams.name) }
-                    updateSubjectRanking { onSingleItemLoad(::subjectRanking.name) }
-                    if (subsystem == Diary.MES) updateMealBalance {
-                        updateVisits { onSingleItemLoad(::visits.name) }
-                        onSingleItemLoad(::mealBalance.name)
-                    }
-                    updateSchoolInfo { onSingleItemLoad(::schoolInfo.name) }
-                    updateAvatars { onSingleItemLoad(::avatars.name) }
-                    updatePersonData { onSingleItemLoad(::personData.name) }
-                    if (subsystem == Diary.MES) updateDaysBalanceInfo { onSingleItemLoad(::daysBalanceInfo.name) }
-                    if (subsystem == Diary.MES) updateMealsMenuComplexes { onSingleItemLoad(::mealsMenuComplexes.name) }
                 }
             }
         }
-    }
 
-    fun loadFromCache(get: (String) -> String) {
-        fields.map { it.name }.forEachIndexed { index, it ->
-            javaClass.getDeclaredField(it)
-                .set(this, Gson().fromJson(get(it), javaClass.getDeclaredField(it).genericType))
-            states[index].set(true)
+        if (context != null) {
+            refreshToken(context) { startFetching() }
+        } else {
+            startFetching()
         }
     }
 
-    fun Context.loadDemoCache() =
-        loadFromCache {
-            resources.openRawResource(
-                mapOfDemoResourceIds.getValue(
-                    it
-                )
-            ).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }
+    private val stateByFieldName
+        get() = mapOf(
+            ::userId.name to ::hasUserId,
+            ::sessionUser.name to ::hasSessionUser,
+            ::eventCalendar.name to ::hasEventCalendar,
+            ::eventsRange.name to ::hasEventCalendar,
+            ::ranking.name to ::hasRanking,
+            ::classMembers.name to ::hasClassMembers,
+            ::profile.name to ::hasProfile,
+            ::visits.name to ::hasVisits,
+            ::marksDate.name to ::hasMarksDate,
+            ::marksSubject.name to ::hasMarksSubject,
+            ::homeworks.name to ::hasHomeworks,
+            ::mealBalance.name to ::hasMealBalance,
+            ::schoolInfo.name to ::hasSchoolInfo,
+            ::personData.name to ::hasPersonData,
+            ::daysBalanceInfo.name to ::hasDaysBalanceInfo,
+            ::mealsMenuComplexes.name to ::hasMealsMenuComplexes,
+            ::subjectRanking.name to ::hasSubjectRanking,
+            ::govExams.name to ::hasGovExams,
+            ::avatars.name to ::hasAvatars
+        )
 
+    fun loadFromCache(get: (String) -> String): Boolean {
+        return runCatching {
+            val gson = Gson()
+            val parsedValues = mutableListOf<Pair<String, Any>>()
+            fields.forEach { field ->
+                val raw = get(field.name)
+                if (raw.isBlank()) return false
+                val javaField = javaClass.getDeclaredField(field.name)
+                val parsed = gson.fromJson<Any?>(raw, javaField.genericType) ?: return false
+                parsedValues.add(field.name to parsed)
+            }
+            parsedValues.forEach { (name, value) ->
+                javaClass.getDeclaredField(name).set(this, value)
+                stateByFieldName[name]?.set(true)
+            }
+            // Optional extended fields from cache if available
+            get(::notifications.name).takeIf { it.isNotBlank() }?.let {
+                notifications = it.fromJson<List<NotificationItem>>().orEmpty()
+            }
+            hasNotifications = true
+            get(::subjectsList.name).takeIf { it.isNotBlank() }?.let {
+                subjectsList = it.fromJson<List<SubjectListItem>>().orEmpty()
+            }
+            hasSubjectsList = true
+            get(::parallelCurriculum.name).takeIf { it.isNotBlank() }?.let {
+                parallelCurriculum = it.fromJson<ParallelCurriculum>()
+            }
+            hasParallelCurriculum = true
+            get(::periodsSchedules.name).takeIf { it.isNotBlank() }?.let {
+                periodsSchedules = it.fromJson<List<PeriodScheduleItem>>().orEmpty()
+            }
+            hasPeriodsSchedules = true
+            true
+        }.getOrDefault(false)
+    }
+
+    fun Context.loadDemoCache() {
+        loadFromCache { key ->
+            val resId = mapOfDemoResourceIds[key] ?: return@loadFromCache ""
+            resources.openRawResource(resId).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+    }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.formatToHumanDate
+import org.bxkr.octodiary.fullName
 import org.bxkr.octodiary.parseFromDay
 
 @Composable
@@ -52,27 +53,30 @@ fun PersonalData() {
     ) {
         val clipboardManager = LocalClipboardManager.current
         with(DataService.profile.children[DataService.currentProfile]) {
-            Text("$lastName $firstName $middleName", style = MaterialTheme.typography.titleMedium)
+            Text(fullName(lastName, firstName, middleName), style = MaterialTheme.typography.titleMedium)
             Text(
                 stringResource(R.string.birth_date_t, birthDate.parseFromDay().formatToHumanDate())
             )
-            Row {
-                Text(stringResource(R.string.snils_t))
-                var snilsShown by remember { mutableStateOf(false) }
-                var snilsCopied by remember { mutableStateOf(false) }
-                AnimatedVisibility(!snilsShown) {
-                    Text(stringResource(R.string.show), Modifier.clickable {
-                        if (!snilsCopied) {
-                            clipboardManager.setText(AnnotatedString(snils))
-                            snilsCopied = true
-                        }
-                        snilsShown = true
-                    }, color = MaterialTheme.colorScheme.secondary)
-                }
-                AnimatedVisibility(snilsShown) {
-                    Text(snils, Modifier.clickable {
-                        snilsShown = false
-                    })
+            val safeSnils = snils?.takeIf { it.isNotBlank() }
+            if (safeSnils != null) {
+                Row {
+                    Text(stringResource(R.string.snils_t))
+                    var snilsShown by remember { mutableStateOf(false) }
+                    var snilsCopied by remember { mutableStateOf(false) }
+                    AnimatedVisibility(!snilsShown) {
+                        Text(stringResource(R.string.show), Modifier.clickable {
+                            if (!snilsCopied) {
+                                clipboardManager.setText(AnnotatedString(safeSnils))
+                                snilsCopied = true
+                            }
+                            snilsShown = true
+                        }, color = MaterialTheme.colorScheme.secondary)
+                    }
+                    AnimatedVisibility(snilsShown) {
+                        Text(safeSnils, Modifier.clickable {
+                            snilsShown = false
+                        })
+                    }
                 }
             }
 
@@ -138,20 +142,23 @@ fun PersonalData() {
                                     val context = LocalContext.current
                                     Column(Modifier.padding(16.dp)) {
                                         Text(
-                                            "${it.lastName} ${it.firstName} ${it.middleName}",
+                                            fullName(it.lastName, it.firstName, it.middleName),
                                             style = MaterialTheme.typography.titleMedium
                                         )
-                                        Text(
-                                            stringResource(R.string.phone_t, it.phone),
-                                            Modifier.clickable {
-                                                clipboardManager.setText(
-                                                    AnnotatedString(
-                                                        context.getString(
-                                                            R.string.phone_minimized_t, it.phone
+                                        val safePhone = it.phone?.takeIf { p -> p.isNotBlank() }
+                                        if (safePhone != null) {
+                                            Text(
+                                                stringResource(R.string.phone_t, safePhone),
+                                                Modifier.clickable {
+                                                    clipboardManager.setText(
+                                                        AnnotatedString(
+                                                            context.getString(
+                                                                R.string.phone_minimized_t, safePhone
+                                                            )
                                                         )
                                                     )
-                                                )
-                                            })
+                                                })
+                                        }
                                     }
                                 }
                             }

@@ -2,15 +2,17 @@ package org.bxkr.octodiary.network.interfaces
 
 import com.google.gson.JsonObject
 import org.bxkr.octodiary.Diary
+import org.bxkr.octodiary.models.curriculum.ParallelCurriculum
+import org.bxkr.octodiary.models.curriculum.SubjectsListResponse
 import org.bxkr.octodiary.models.daysbalanceinfo.DaysBalanceInfo
-import org.bxkr.octodiary.models.homeworks.HomeworksResponse
 import org.bxkr.octodiary.models.lesson2.LessonResponse
-import org.bxkr.octodiary.models.lessonschedule.LessonSchedule
 import org.bxkr.octodiary.models.mark.MarkInfo
 import org.bxkr.octodiary.models.marklistdate.MarkListDate
 import org.bxkr.octodiary.models.marklistsubjectshort.MarkListSubjectItem
 import org.bxkr.octodiary.models.mealbalance.MealBalance
 import org.bxkr.octodiary.models.mealsmenucomplexes.MealsMenuComplexes
+import org.bxkr.octodiary.models.notifications.NotificationItem
+import org.bxkr.octodiary.models.periods.PeriodScheduleItem
 import org.bxkr.octodiary.models.profile.ProfileResponse
 import org.bxkr.octodiary.models.schoolinfo.SchoolInfo
 import org.bxkr.octodiary.models.visits.VisitsResponse
@@ -318,4 +320,43 @@ interface MainSchoolAPI {
         @Query("personId") personId: String,
         @Header("X-Mes-Subsystem") mesSubsystem: String = MESAPIConfig.FAMILYMP
     ): Call<MealBalance>
+
+    @GET("family/mobile/v1/notifications/search")
+    fun notifications(
+        @Header("auth-token") accessToken: String,
+        @Query("student_id") studentId: Long,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") mesSubsystem: String = MESAPIConfig.FAMILYMP,
+        @Header("client-type") clientType: String = MESAPIConfig.DIARY_MOBILE
+    ): Call<List<NotificationItem>>
+
+    @GET("family/mobile/v1/subjects/list")
+    fun subjectsList(
+        @Header("auth-token") accessToken: String,
+        @Query("student_id") studentId: Long,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") mesSubsystem: String = MESAPIConfig.FAMILYMP,
+        @Header("client-type") clientType: String = MESAPIConfig.DIARY_MOBILE
+    ): Call<SubjectsListResponse>
+
+    @GET("family/mobile/v1/programs/parallel_curriculum/{id}")
+    fun parallelCurriculum(
+        @Header("auth-token") accessToken: String,
+        @Path("id") programId: Long,
+        @Query("student_id") studentId: Long,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") mesSubsystem: String = MESAPIConfig.FAMILYMP,
+        @Header("client-type") clientType: String = MESAPIConfig.DIARY_MOBILE
+    ): Call<List<ParallelCurriculum>>
+
+    @GET("family/mobile/v1/periods_schedules")
+    fun periodsSchedules(
+        @Header("auth-token") accessToken: String,
+        @Query("student_id") studentId: Long,
+        @Query("from") fromDate: String,
+        @Query("to") toDate: String,
+        @Header("profile-id") profileId: Long,
+        @Header("X-Mes-Subsystem") mesSubsystem: String = MESAPIConfig.FAMILYMP,
+        @Header("client-type") clientType: String = MESAPIConfig.DIARY_MOBILE
+    ): Call<List<PeriodScheduleItem>>
 }

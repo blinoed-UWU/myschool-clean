@@ -1,9 +1,16 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.pm20.util.archivesName
 import java.io.ByteArrayOutputStream
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.kotlinAndroid)
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
 val gitLatestCommit: String = ByteArrayOutputStream().use { outputStream ->
@@ -20,12 +27,13 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "org.bxkr.octodiary"
+        applicationId = "ru.myschool.clean"
         minSdk = 26
         targetSdk = 36
-        versionCode = 38
-        versionName = "2.1.11"
-        archivesName = gitLatestCommit
+        versionCode = 110
+        versionName = "3.1.0"
+        archivesName = "myschool-clean-$versionName"
+        buildConfigField("String", "GITHUB_REPO", "\"blinoed-UWU/myschool-clean\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -33,8 +41,22 @@ android {
         }
     }
 
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

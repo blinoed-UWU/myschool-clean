@@ -9,7 +9,7 @@ data class Representative(
     @SerializedName("contract_id")
     val contractId: Any?,
     @SerializedName("email")
-    val email: String,
+    val email: String?,
     @SerializedName("first_name")
     val firstName: String,
     @SerializedName("id")
@@ -17,13 +17,13 @@ data class Representative(
     @SerializedName("last_name")
     val lastName: String,
     @SerializedName("middle_name")
-    val middleName: String,
+    val middleName: String?,
     @SerializedName("phone")
-    val phone: String,
+    val phone: String?,
     @SerializedName("sex")
     val sex: Any?,
     @SerializedName("snils")
-    val snils: String,
+    val snils: String?,
     @SerializedName("type")
     val type: Any?,
     @SerializedName("user_id")

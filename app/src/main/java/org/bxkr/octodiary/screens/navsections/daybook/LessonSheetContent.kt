@@ -1,6 +1,6 @@
 package org.bxkr.octodiary.screens.navsections.daybook
 
-import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,31 +33,35 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.components.ErrorMessage
 import org.bxkr.octodiary.components.MarkComp
 import org.bxkr.octodiary.components.WebViewDialog
 import org.bxkr.octodiary.formatToHumanDay
+import org.bxkr.octodiary.fullName
 import org.bxkr.octodiary.getDemoProperty
 import org.bxkr.octodiary.getMarkConfig
 import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.models.lesson2.LessonResponse
+import org.bxkr.octodiary.openUri
 import org.bxkr.octodiary.parseFromDay
 import org.bxkr.octodiary.webViewDialogLive
 
 @Composable
 fun LessonSheetContent(lessonId: Long) {
-    var lessonInfo by remember { mutableStateOf<LessonResponse?>(null) }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var lessonInfo by remember(lessonId) { mutableStateOf<LessonResponse?>(null) }
+    var errorText by remember(lessonId) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
+    LaunchedEffect(lessonId) {
+        lessonInfo = null
+        errorText = null
         if (context.isDemo) {
             lessonInfo = context.getDemoProperty(R.raw.demo_lesson_info)
-        } else DataService.getLessonInfo(lessonId, { errorText = it }) {
-            lessonInfo = it
+        } else {
+            DataService.getLessonInfo(lessonId, { errorText = it }) {
+                lessonInfo = it
+            }
         }
     }
 
@@ -74,15 +78,17 @@ fun LessonSheetContent(lessonId: Long) {
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
-                    Text(teacher.run { "$lastName $firstName $middleName" })
-                    Row {
-                        Text(
-                            stringResource(R.string.lesson_location),
-                            Modifier
-                                .padding(end = 3.dp)
-                                .alpha(0.8f)
-                        )
-                        Text(roomNumber)
+                    Text(teacher.run { fullName(lastName, firstName, middleName) })
+                    if (!roomNumber.isNullOrBlank()) {
+                        Row {
+                            Text(
+                                stringResource(R.string.lesson_location),
+                                Modifier
+                                    .padding(end = 3.dp)
+                                    .alpha(0.8f)
+                            )
+                            Text(roomNumber)
+                        }
                     }
                     Text(
                         stringResource(
@@ -91,7 +97,7 @@ fun LessonSheetContent(lessonId: Long) {
                             stringResource(id = R.string.time_from_to, beginTime, endTime)
                         )
                     )
-                    if (comment != null && comment is String) Text(comment)
+                    if (comment is String && comment.isNotBlank()) Text(comment)
                     HorizontalDivider(Modifier.padding(16.dp))
                     lessonHomeworks.forEach { homework ->
                         val clipboardManager = LocalClipboardManager.current
@@ -99,27 +105,34 @@ fun LessonSheetContent(lessonId: Long) {
                             clipboardManager.setText(AnnotatedString(homework.homework))
                         })
                         homework.additionalMaterials.forEach { material ->
-                            val ctx = LocalContext.current
-                            OutlinedButton(onClick = {
-                                if (material.type == "attachments" || context.isDemo) {
-                                    val browserIntent = Intent(
-                                        Intent.ACTION_VIEW,
-                                        material.urls.firstOrNull { it.type == "file_link" }?.url?.toUri()
-                                    )
-                                    ContextCompat.startActivity(ctx, browserIntent, null)
-                                } else {
-                                    DataService.getLaunchUrl(
-                                        homework.homeworkEntryId,
-                                        material.uuid ?: "",
-                                    ) {
-                                        webViewDialogLive.postValue {
-                                            WebViewDialog(it) {
-                                                webViewDialogLive.postValue(null)
+                            OutlinedButton(
+                                onClick = {
+                                    if (material.type == "attachments" || context.isDemo) {
+                                        val link = material.urls.firstOrNull { it.type == "file_link" }?.url
+                                            ?: material.urls.firstOrNull()?.url
+                                        if (!link.isNullOrBlank()) {
+                                            context.openUri(link)
+                                        } else {
+                                            Toast.makeText(context, context.getString(R.string.unsupported_url), Toast.LENGTH_SHORT).show()
+                                        }
+                                    } else {
+                                        DataService.getLaunchUrl(
+                                            homeworkId = homework.homeworkEntryId,
+                                            materialId = material.uuid ?: "",
+                                            onError = { err ->
+                                                Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                            }
+                                        ) { url ->
+                                            webViewDialogLive.postValue {
+                                                WebViewDialog(url) {
+                                                    webViewDialogLive.postValue(null)
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            }, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
+                                },
+                                contentPadding = ButtonDefaults.ButtonWithIconContentPadding
+                            ) {
                                 Icon(
                                     material.icon,
                                     stringResource(id = R.string.image),

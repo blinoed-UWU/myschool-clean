@@ -2,7 +2,6 @@ package org.bxkr.octodiary.models.lesson2
 
 
 import com.google.gson.annotations.SerializedName
-import org.bxkr.octodiary.models.lessonschedule.AdditionalMaterialX
 
 data class LessonHomework(
     @SerializedName("additional_materials")

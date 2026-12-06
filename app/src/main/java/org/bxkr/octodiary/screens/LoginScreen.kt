@@ -1,220 +1,219 @@
 package org.bxkr.octodiary.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.R
-import org.bxkr.octodiary.isPackageInstalled
+import org.bxkr.octodiary.ui.cosmic.KineticLetterText
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassDivider
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPrimaryButton
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
+import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LoginScreen(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val diaries = remember { Diary.values() } // TODO: replace with .entries after updating to Kotlin 1.9.2
+    val diaries = remember { Diary.values() }
     val pagerState = rememberPagerState { diaries.size }
     val coroutineScope = rememberCoroutineScope()
-    var alertTrigger by remember { mutableStateOf(false) }
-    var alertAction by remember { mutableStateOf({}) }
+    val glow = LocalAmoledGlow.current
 
-    val setAlertTrigger = remember { { trigger: () -> Unit ->
-        alertAction = trigger
-        alertTrigger = true
-    } }
-
-    if (alertTrigger) {
-        ShowAlertIfFoundReceivers {
-            alertAction()
-            alertTrigger = false
-        }
-    }
-
-    Column(modifier.fillMaxSize()) {
-        PrimaryTabRow(
-            selectedTabIndex = pagerState.currentPage
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             diaries.forEach { diary ->
-                Tab(
+                LiquidGlassPill(
                     selected = pagerState.currentPage == diary.ordinal,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         coroutineScope.launch {
                             pagerState.animateScrollToPage(diary.ordinal)
                         }
-                    },
-                    text = { Text(stringResource(id = diary.title)) },
-                    icon = { Icon(diary.icon, stringResource(diary.title)) }
-                )
-            }
-        }
-        HorizontalPager(state = pagerState) { page ->
-            val diary = diaries[page]
-            Column(
-                Modifier.fillMaxSize(),
-                Arrangement.Center
-            ) {
-                PrimaryLogInButton(diary, setAlertTrigger)
-
-                Divider(text = stringResource(id = R.string.or))
-
-                diary.alternativeLogIn(
-                    Modifier.align(Alignment.CenterHorizontally),
-                    setAlertTrigger,
-                )
-            }
-        }
-    }
-}
-
-
-@Composable
-fun ColumnScope.Divider(text: String) {
-    Row(
-        modifier = Modifier
-            .align(Alignment.CenterHorizontally)
-            .padding(16.dp)
-    ) {
-        HorizontalDivider(
-            modifier = Modifier
-                .width(96.dp)
-                .padding(horizontal = 16.dp)
-                .align(Alignment.CenterVertically),
-            color = MaterialTheme.colorScheme.surfaceVariant
-        )
-        Text(
-            text = text,
-            color = MaterialTheme.colorScheme.surfaceVariant
-        )
-        HorizontalDivider(
-            modifier = Modifier
-                .width(96.dp)
-                .padding(horizontal = 16.dp)
-                .align(Alignment.CenterVertically),
-            color = MaterialTheme.colorScheme.surfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun ColumnScope.PrimaryLogInButton(diary: Diary, setAlertTrigger: (() -> Unit) -> Unit) {
-    val context = LocalContext.current
-    Row(
-        modifier = Modifier
-            .width(TextFieldDefaults.MinWidth)
-            .height(TextFieldDefaults.MinHeight)
-            .align(Alignment.CenterHorizontally)
-            .background(
-                Brush.linearGradient(
-                    diary.primaryLogGradientColors
-                        .map { colorResource(it) }), MaterialTheme.shapes.medium
-            )
-            .clip(MaterialTheme.shapes.medium)
-            .clickable {
-                setAlertTrigger {
-                    diary.primaryLogInFunction(context)
+                    }
+                ) {
+                    Icon(diary.icon, stringResource(diary.title), Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(id = diary.title),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1
+                    )
                 }
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        DiaryIcon(diary)
-        Text(
-            stringResource(id = diary.primaryLogInLabel),
-            color = Color.White
-        )
-    }}
+            }
+        }
+
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) { page ->
+            val diary = diaries[page]
+            val context = LocalContext.current
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 16.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clip(CircleShape)
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.42f),
+                                    glow.primaryGlow.copy(alpha = 0.22f),
+                                    Color.White.copy(alpha = 0.08f)
+                                )
+                            ),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_app_crest_round),
+                        contentDescription = stringResource(R.string.app_name),
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                KineticLetterText(
+                    text = stringResource(id = diary.title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    triggerKey = diary
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                Text(
+                    text = stringResource(R.string.privacy_title),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.56f),
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(Modifier.height(28.dp))
+
+                LiquidGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentGlow = glow.primaryGlow
+                ) {
+                    LiquidGlassPrimaryButton(
+                        text = stringResource(id = diary.primaryLogInLabel),
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { diary.primaryLogInFunction(context) },
+                        leadingIcon = {
+                            DiaryIcon(diary)
+                        }
+                    )
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.weight(1f)) { LiquidGlassDivider() }
+                        Text(
+                            text = stringResource(id = R.string.or),
+                            color = Color.White.copy(alpha = 0.48f),
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Box(Modifier.weight(1f)) { LiquidGlassDivider() }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    diary.alternativeLogIn(Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun DiaryIcon(diary: Diary) {
     when (diary) {
         Diary.MES -> {
             Image(
-                painterResource(R.drawable.ic_mos_ru),
-                stringResource(id = R.string.log_in),
+                painter = painterResource(R.drawable.ic_mos_ru),
+                contentDescription = stringResource(id = R.string.log_in),
                 modifier = Modifier
-                    .padding(start = 16.dp, end = 8.dp)
-                    .width(16.dp)
+                    .padding(end = 8.dp)
+                    .size(16.dp)
             )
         }
         else -> {
             Icon(
-                Icons.AutoMirrored.Rounded.OpenInNew,
+                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                 contentDescription = stringResource(id = R.string.log_in),
-                modifier = Modifier.padding(start = 16.dp, end = 8.dp),
-                tint = Color.White
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(17.dp)
             )
         }
-    }
-}
-
-@Composable
-fun ShowAlertIfFoundReceivers(onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    var isShown by remember {
-        mutableStateOf(
-            listOf(
-                "ru.mes.dnevnik",
-                "ru.mes.dnevnik.fgis"
-            ).any { context.packageManager.isPackageInstalled(it) }
-        )
-    }
-    LaunchedEffect(Unit) {
-        if (!isShown) onDismiss()
-    }
-    AnimatedVisibility(isShown) {
-        AlertDialog(
-            onDismissRequest = { isShown = false; onDismiss() },
-            confirmButton = {
-                TextButton(onClick = { isShown = false; onDismiss() }) {
-                    Text(stringResource(R.string.ok))
-                }
-            },
-            title = { Text(stringResource(R.string.warning)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.auth_receivers_warn, stringResource(R.string.app_name)
-                    )
-                )
-            }
-        )
     }
 }
 
@@ -222,7 +221,7 @@ fun ShowAlertIfFoundReceivers(onDismiss: () -> Unit) {
 @Composable
 fun LoginPreview() {
     OctoDiaryTheme {
-        Surface {
+        Surface(color = Color.Black) {
             LoginScreen()
         }
     }

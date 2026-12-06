@@ -80,9 +80,11 @@ fun ExamResults() {
                 showDetails = true
             }
         }
-        AnimatedVisibility(showDetails, enter = enterTransition1, exit = exitTransition1) {
-            ExamDetails(detailsExam!!) {
-                showDetails = false
+        AnimatedVisibility(showDetails && detailsExam != null, enter = enterTransition1, exit = exitTransition1) {
+            detailsExam?.let { exam ->
+                ExamDetails(exam) {
+                    showDetails = false
+                }
             }
         }
     }
@@ -197,7 +199,8 @@ fun ExamList(onClickExam: (Exam) -> Unit) {
                             }
                             MarkSimple(
                                 if (exam.normalizedMarkBasis != null) exam.normalizedMarkValue else {
-                                    if (exam.normalizedMarkValue == "1") "Зч" else "Нз"
+                                    if (exam.normalizedMarkValue == "1") stringResource(R.string.exam_passed)
+                                    else stringResource(R.string.exam_failed)
                                 }, getMarkConfig()
                             )
                         }
@@ -230,7 +233,8 @@ fun ExamDetails(exam: Exam, onDismiss: () -> Unit) {
             }
             MarkSimple(
                 if (exam.normalizedMarkBasis != null) exam.normalizedMarkValue else {
-                    if (exam.normalizedMarkValue == "1") "Зч" else "Нз"
+                    if (exam.normalizedMarkValue == "1") stringResource(R.string.exam_passed)
+                    else stringResource(R.string.exam_failed)
                 }, getMarkConfig()
             )
         }

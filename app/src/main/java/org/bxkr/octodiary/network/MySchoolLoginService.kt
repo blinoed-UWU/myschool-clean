@@ -1,79 +1,152 @@
 package org.bxkr.octodiary.network
 
 import android.content.Context
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.net.toUri
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.Screen
 import org.bxkr.octodiary.authPrefs
+import org.bxkr.octodiary.authWebViewRequestLive
 import org.bxkr.octodiary.baseEnqueue
+import org.bxkr.octodiary.components.AuthWebViewRequest
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.network.NetworkService.MySchoolAPIConfig.LOGIN_PASSWORD_TEMPLATE
 import org.bxkr.octodiary.network.interfaces.SecondaryAPI
-import org.bxkr.octodiary.save
+import org.bxkr.octodiary.saveSync
 import org.bxkr.octodiary.screenLive
+import org.bxkr.octodiary.screens.CallbackType
 import org.bxkr.octodiary.widget.StatusWidget.Companion.setUpdateFor
 import java.util.Date
 import java.util.UUID
 
 object MySchoolLoginService {
-    lateinit var diary: Diary
-
     fun logInWithEsia(context: Context, diary: Diary) {
-        this.diary = diary
-        val tabIntent = CustomTabsIntent.Builder().build()
-        tabIntent.launchUrl(context, NetworkService.MySchoolAPIConfig.run {
-            val guid = UUID.randomUUID().toString()
-            context.authPrefs.save("state" to guid)
+        val guid = UUID.randomUUID().toString()
+        context.authPrefs.saveSync(
+            "state" to guid,
+            "pending_diary" to diary.ordinal
+        )
+        val url = NetworkService.MySchoolAPIConfig.run {
             ESIA_AUTH_URL_TEMPLATE.format(
                 SecondaryAPI.getBaseUrl(diary), REDIRECT_URI, guid
             )
-        }.toUri())
+        }
+        authWebViewRequestLive.postValue(
+            AuthWebViewRequest(
+                url = url,
+                diary = diary,
+                expectedCallback = CallbackType.Esia
+            )
+        )
     }
 
     @Composable
-    fun EsiaExchangeToken(code: String, hasToken: MutableState<Boolean>) {
+    fun EsiaExchangeToken(
+        code: String,
+        stateOverride: String?,
+        diaryHint: Diary?,
+        hasToken: MutableState<Boolean>,
+        onError: (String) -> Unit = {},
+    ) {
         val context = LocalContext.current
-        NetworkService.secondaryApi(SecondaryAPI.getBaseUrl(diary)).esiaExchangeToken(
-            code, context.authPrefs.get<String>("state")!!
-        ).baseEnqueue {
-            context.authPrefs.save(
-                "auth" to true,
-                "subsystem" to diary.ordinal,
-                "access_token" to it.token
-            )
-            context.mainPrefs.save(
-                "first_launch" to true
-            )
-            context.setUpdateFor(Date())
-            hasToken.value = true
+        LaunchedEffect(code, stateOverride) {
+            val savedState = stateOverride?.takeIf { it.isNotBlank() }
+                ?: context.authPrefs.get<String>("state")
+            if (savedState.isNullOrBlank()) {
+                onError("Потерян state авторизации; попробуйте войти снова.")
+                return@LaunchedEffect
+            }
+            val resolvedDiary = diaryHint ?: context.authPrefs.get<Int>("pending_diary")
+                ?.let { Diary.values().getOrNull(it) }
+                ?: Diary.MySchool
+
+            NetworkService.secondaryApi(SecondaryAPI.getBaseUrl(resolvedDiary)).esiaExchangeToken(
+                code = code,
+                state = savedState
+            ).baseEnqueue(
+                errorFunction = { errorBody, httpCode, _ ->
+                    val detail = runCatching { errorBody.string() }.getOrDefault("")
+                    onError("Ошибка обмена кода (HTTP $httpCode)${if (detail.isNotBlank()) ": $detail" else ""}")
+                },
+                noConnectionFunction = { t, _ ->
+                    onError(t.message ?: "Ошибка сети при входе")
+                }
+            ) { exchange ->
+                val jwt = exchange.token
+                if (jwt.isBlank()) {
+                    onError("Сервер вернул пустой токен авторизации")
+                    return@baseEnqueue
+                }
+                context.authPrefs.saveSync(
+                    "auth" to true,
+                    "subsystem" to resolvedDiary.ordinal,
+                    "access_token" to jwt,
+                    "pending_diary" to null,
+                    "state" to null
+                )
+                context.mainPrefs.saveSync(
+                    "first_launch" to false,
+                    "demo" to false
+                )
+                runCatching { context.setUpdateFor(Date()) }
+                hasToken.value = true
+            }
         }
+    }
+
+    fun saveDirectTokenAndOpen(
+        context: Context,
+        token: String,
+        diary: Diary,
+    ) {
+        context.authPrefs.saveSync(
+            "auth" to true,
+            "subsystem" to diary.ordinal,
+            "access_token" to token.trim(),
+            "pending_diary" to null,
+            "state" to null
+        )
+        context.mainPrefs.saveSync(
+            "first_launch" to false,
+            "demo" to false
+        )
+        runCatching { context.setUpdateFor(Date()) }
+        screenLive.value = Screen.MainNav
     }
 
     fun logInWithPassword(
         context: Context,
-        demo: Boolean = false
+        demo: Boolean = false,
+        demoDiary: Diary = Diary.MySchool,
     ) {
-        this@MySchoolLoginService.diary = Diary.MySchool
         if (demo) {
-            return context.logInDemo()
+            return context.logInDemo(demoDiary)
         }
         val guid = UUID.randomUUID().toString()
-        context.authPrefs.save("state" to guid)
-        val tabIntent = CustomTabsIntent.Builder().build()
-        tabIntent.launchUrl(context, LOGIN_PASSWORD_TEMPLATE.format(guid).toUri())
+        context.authPrefs.saveSync(
+            "state" to guid,
+            "pending_diary" to Diary.MySchool.ordinal
+        )
+        authWebViewRequestLive.postValue(
+            AuthWebViewRequest(
+                url = LOGIN_PASSWORD_TEMPLATE.format(guid),
+                diary = Diary.MySchool,
+                expectedCallback = CallbackType.Esia
+            )
+        )
     }
 
-    private fun Context.logInDemo() {
-        authPrefs.save(
-            "auth" to true, "subsystem" to Diary.MES.ordinal, "access_token" to "gitgud"
+    private fun Context.logInDemo(diary: Diary) {
+        authPrefs.saveSync(
+            "auth" to true,
+            "subsystem" to diary.ordinal,
+            "access_token" to "demo_token"
         )
-        mainPrefs.save(
-            "first_launch" to true,
+        mainPrefs.saveSync(
+            "first_launch" to false,
             "demo" to true
         )
         screenLive.postValue(Screen.MainNav)

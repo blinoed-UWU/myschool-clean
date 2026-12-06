@@ -57,6 +57,7 @@ import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.NavSection
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.components.settings.CommonPrefs
+import org.bxkr.octodiary.fullName
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.getDemoProperty
 import org.bxkr.octodiary.getMarkConfig
@@ -152,17 +153,19 @@ fun MarkSimple(value: String, markConfig: MarkConfig, modifier: Modifier = Modif
 
 @Composable
 fun MarkSheetContent(mark: Mark, subjectId: Long) {
-    var markInfo by remember { mutableStateOf<MarkInfo?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var markInfo by remember(mark.id) { mutableStateOf<MarkInfo?>(null) }
+    var errorMessage by remember(mark.id) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
+    LaunchedEffect(mark.id) {
+        markInfo = null
+        errorMessage = null
         if (context.isDemo) {
             markInfo = context.getDemoProperty(R.raw.demo_mark_info)
         } else {
             DataService.getMarkInfo(mark.id, { errorMessage = it }) { markInfo = it }
         }
     }
-    val subject = remember {
+    val subject = remember(subjectId) {
         if (DataService.hasMarksSubject) {
             DataService.marksSubject.firstOrNull { it.subjectId == subjectId }
         } else null
@@ -187,7 +190,8 @@ fun MarkSheetContent(mark: Mark, subjectId: Long) {
 fun BoxScope.MarkInfo(markInfo: MarkInfo, subject: MarkListSubjectItem?, mark: Mark) {
     Column(Modifier.padding(16.dp)) {
         MarkDescription(subject, markInfo)
-        if (markInfo.classResults != null) {
+        val dist = markInfo.classResults?.marksDistributions
+        if (!dist.isNullOrEmpty()) {
             ProvideVicoTheme(theme = rememberM3VicoTheme()) {
                 ClassResults(markInfo)
             }
@@ -196,7 +200,8 @@ fun BoxScope.MarkInfo(markInfo: MarkInfo, subject: MarkListSubjectItem?, mark: M
     Column(
         Modifier
             .align(Alignment.TopEnd)
-            .padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         MarkComp(mark, enabled = false, subjectId = 0L, markConfig = getMarkConfig())
         if (subject != null) {
@@ -220,9 +225,9 @@ fun MarkDescription(subject: MarkListSubjectItem?, markInfo: MarkInfo) {
         )
     }
     with(markInfo) {
-        Text(teacher.run { "$lastName $firstName $middleName" })
+        Text(teacher.run { fullName(lastName, firstName, middleName) })
         Text(controlFormName)
-        if (commentExists) Text(comment!!)
+        if (commentExists && !comment.isNullOrBlank()) Text(comment)
         Text(
             stringResource(
                 R.string.mark_created,
@@ -238,9 +243,12 @@ fun MarkDescription(subject: MarkListSubjectItem?, markInfo: MarkInfo) {
 
 @Composable
 fun ClassResults(markInfo: MarkInfo) {
-    val results = markInfo.classResults?.marksDistributions?.sortedByDescending { it.markValue.five }
-        ?: throw IllegalStateException("Unexpected")
-    val labelListKey = ExtraStore.Key<List<String>>()
+    val results = remember(markInfo) {
+        markInfo.classResults?.marksDistributions?.sortedByDescending { it.markValue.five }.orEmpty()
+    }
+    if (results.isEmpty()) return
+
+    val labelListKey = remember { ExtraStore.Key<List<String>>() }
     val secondaryColor = MaterialTheme.colorScheme.secondary.toArgb()
     val primaryColor = MaterialTheme.colorScheme.primary.toArgb()
     val layer = rememberColumnCartesianLayer(
@@ -250,8 +258,9 @@ fun ClassResults(markInfo: MarkInfo) {
                 seriesIndex: Int,
                 extraStore: ExtraStore,
             ): LineComponent {
-                val isCurrent =
-                    results[entry.x.roundToInt()].markValue.five.toString() == markInfo.value
+                val idx = entry.x.roundToInt()
+                val isCurrent = idx in results.indices &&
+                    results[idx].markValue.five.toString() == markInfo.value
                 return LineComponent(
                     if (isCurrent) primaryColor else secondaryColor,
                     8f,
@@ -271,7 +280,15 @@ fun ClassResults(markInfo: MarkInfo) {
             }
         }
     )
-    val modelProducer = CartesianChartModelProducer.build()
+    val modelProducer = remember { CartesianChartModelProducer.build() }
+    LaunchedEffect(results) {
+        modelProducer.tryRunTransaction {
+            columnSeries {
+                series(results.map { it.numberOfStudents })
+            }
+            updateExtras { it[labelListKey] = results.map { it.markValue.five.toString() } }
+        }
+    }
     val chart = rememberCartesianChart(
         layer,
         startAxis = rememberStartAxis(
@@ -280,7 +297,9 @@ fun ClassResults(markInfo: MarkInfo) {
         ),
         bottomAxis = rememberBottomAxis(
             valueFormatter = { x, chartValues, _ ->
-                chartValues.model.extraStore[labelListKey][x.toInt()]
+                val labels = chartValues.model.extraStore.getOrNull(labelListKey)
+                val idx = x.toInt()
+                if (labels != null && idx in labels.indices) labels[idx] else ""
             },
             title = stringResource(R.string.mark),
             titleComponent = rememberTextComponent(color = MaterialTheme.colorScheme.onSurface)
@@ -299,12 +318,6 @@ fun ClassResults(markInfo: MarkInfo) {
         modelProducer,
         marker = rememberMarker()
     )
-    modelProducer.tryRunTransaction {
-        columnSeries {
-            series(results.map { it.numberOfStudents })
-        }
-        updateExtras { it[labelListKey] = results.map { it.markValue.five.toString() }.toList() }
-    }
 }
 
 @Composable
@@ -338,7 +351,8 @@ fun RatingButton(subject: MarkListSubjectItem) {
 @Composable
 fun AverageChip(subject: MarkListSubjectItem) {
     val navController = navControllerLive.observeAsState().value
-    if (subject.currentPeriod != null) {
+    val currentPeriod = subject.currentPeriod
+    if (currentPeriod != null) {
         Row(
             Modifier
                 .padding(top = 8.dp)
@@ -366,7 +380,7 @@ fun AverageChip(subject: MarkListSubjectItem) {
                 MaterialTheme.colorScheme.tertiary
             )
             Text(
-                subject.currentPeriod?.fixedValue ?: subject.currentPeriod?.value ?: "",
+                currentPeriod.fixedValue ?: currentPeriod.value,
                 Modifier.padding(end = 4.dp),
                 color = MaterialTheme.colorScheme.tertiary,
                 style = textStyle

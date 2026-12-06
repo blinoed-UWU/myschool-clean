@@ -5,7 +5,7 @@ import com.google.gson.annotations.SerializedName
 
 data class School(
     @SerializedName("county")
-    val county: String,
+    val county: String?,
     @SerializedName("global_school_id")
     val globalSchoolId: Long,
     @SerializedName("id")
@@ -13,9 +13,9 @@ data class School(
     @SerializedName("name")
     val name: String,
     @SerializedName("phone")
-    val phone: String,
+    val phone: String?,
     @SerializedName("principal")
-    val principal: String,
+    val principal: String?,
     @SerializedName("short_name")
     val shortName: String
 )

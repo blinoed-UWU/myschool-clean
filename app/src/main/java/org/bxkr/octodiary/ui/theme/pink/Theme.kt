@@ -2,7 +2,7 @@ package org.bxkr.octodiary.ui.theme.pink
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-
+import androidx.compose.ui.graphics.lerp
 
 val LightColorScheme = lightColorScheme(
     primary = md_theme_light_primary,
@@ -21,7 +21,7 @@ val LightColorScheme = lightColorScheme(
     errorContainer = md_theme_light_errorContainer,
     onError = md_theme_light_onError,
     onErrorContainer = md_theme_light_onErrorContainer,
-    surfaceContainer = md_theme_light_background,
+    background = md_theme_light_background,
     onBackground = md_theme_light_onBackground,
     outline = md_theme_light_outline,
     inverseOnSurface = md_theme_light_inverseOnSurface,
@@ -34,8 +34,12 @@ val LightColorScheme = lightColorScheme(
     onSurface = md_theme_light_onSurface,
     surfaceVariant = md_theme_light_surfaceVariant,
     onSurfaceVariant = md_theme_light_onSurfaceVariant,
+    surfaceContainerLowest = md_theme_light_background,
+    surfaceContainerLow = lerp(md_theme_light_surface, md_theme_light_surfaceVariant, 0.28f),
+    surfaceContainer = lerp(md_theme_light_surface, md_theme_light_surfaceVariant, 0.45f),
+    surfaceContainerHigh = lerp(md_theme_light_surface, md_theme_light_surfaceVariant, 0.62f),
+    surfaceContainerHighest = md_theme_light_surfaceVariant,
 )
-
 
 val DarkColorScheme = darkColorScheme(
     primary = md_theme_dark_primary,
@@ -54,7 +58,7 @@ val DarkColorScheme = darkColorScheme(
     errorContainer = md_theme_dark_errorContainer,
     onError = md_theme_dark_onError,
     onErrorContainer = md_theme_dark_onErrorContainer,
-    surfaceContainer = md_theme_dark_background,
+    background = md_theme_dark_background,
     onBackground = md_theme_dark_onBackground,
     outline = md_theme_dark_outline,
     inverseOnSurface = md_theme_dark_inverseOnSurface,
@@ -67,5 +71,9 @@ val DarkColorScheme = darkColorScheme(
     onSurface = md_theme_dark_onSurface,
     surfaceVariant = md_theme_dark_surfaceVariant,
     onSurfaceVariant = md_theme_dark_onSurfaceVariant,
+    surfaceContainerLowest = md_theme_dark_surface,
+    surfaceContainerLow = lerp(md_theme_dark_surface, md_theme_dark_surfaceVariant, 0.22f),
+    surfaceContainer = lerp(md_theme_dark_surface, md_theme_dark_surfaceVariant, 0.38f),
+    surfaceContainerHigh = lerp(md_theme_dark_surface, md_theme_dark_surfaceVariant, 0.54f),
+    surfaceContainerHighest = md_theme_dark_surfaceVariant,
 )
-

@@ -52,13 +52,15 @@ fun Documents() {
                 modifier = Modifier
                     .fillMaxWidth()
             ) {
-                item {
-                    Row {
-                        Text(stringResource(R.string.snils_t))
-                        val snils = DataService.profile.children[DataService.currentProfile].snils
-                        Text(
-                            snils,
-                            Modifier.clickable { clipboardManager.setText(AnnotatedString(snils)) })
+                val snils = DataService.profile.children[DataService.currentProfile].snils
+                if (!snils.isNullOrBlank()) {
+                    item {
+                        Row {
+                            Text(stringResource(R.string.snils_t))
+                            Text(
+                                snils,
+                                Modifier.clickable { clipboardManager.setText(AnnotatedString(snils)) })
+                        }
                     }
                 }
                 items(documents) {

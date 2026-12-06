@@ -237,32 +237,24 @@ private fun AssignIdDialog(member: ClassMember) {
     val clipboardManager = LocalClipboardManager.current
     val getCopiedString = { clipboardManager.getText()?.toString() ?: "" }
 
-    AlertDialog(
-        {
-            modalDialogStateLive.value = false
-            modalDialogContentLive.value = {}
-        },
-        confirmButton = {
-            TextButton({
-                if (personId.isNotBlank() && member.studentId != null) {
-                    isLoading = true
-                    assignPersonId(
-                        member.studentId,
-                        personId,
-                        context.cachePrefs
-                    ) {
-                        isLoading = false
-                        modalDialogStateLive.value = false
-                        modalDialogContentLive.value = {}
-                    }
-                }
-            }, enabled = !isLoading) {
-                Text(stringResource(R.string.assign))
-            }
-        },
-        title = { Text(stringResource(R.string.assign_id)) },
-        icon = {
-            AnimatedVisibility(!isLoading) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                stringResource(R.string.assign_id),
+                style = MaterialTheme.typography.titleLarge
+            )
+            if (isLoading) {
+                CircularProgressIndicator(Modifier.padding(4.dp))
+            } else {
                 val tooltipState = rememberTooltipState(isPersistent = true)
                 val coroutineScope = rememberCoroutineScope()
                 TooltipBox(
@@ -292,19 +284,49 @@ private fun AssignIdDialog(member: ClassMember) {
                     }
                 }
             }
-            AnimatedVisibility(isLoading) {
-                CircularProgressIndicator()
+        }
+        Text(member.fio, style = MaterialTheme.typography.bodyMedium)
+        textField(
+            personId,
+            { personId = it },
+            R.string.student_id,
+            helpCopy = true,
+            onHelpCopyClick = { personId = getCopiedString() }
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                onClick = {
+                    modalDialogStateLive.value = false
+                    modalDialogContentLive.value = {}
+                },
+                enabled = !isLoading
+            ) {
+                Text(stringResource(R.string.cancel))
             }
-        },
-        text = {
-            Column {
-                Text(member.fio)
-                textField(personId, { personId = it }, R.string.student_id,
-                    helpCopy = true,
-                    onHelpCopyClick = { personId = getCopiedString() })
+            TextButton(
+                onClick = {
+                    if (personId.isNotBlank() && member.studentId != null) {
+                        isLoading = true
+                        assignPersonId(
+                            member.studentId,
+                            personId.trim(),
+                            context.cachePrefs
+                        ) {
+                            isLoading = false
+                            modalDialogStateLive.value = false
+                            modalDialogContentLive.value = {}
+                        }
+                    }
+                },
+                enabled = !isLoading && personId.isNotBlank()
+            ) {
+                Text(stringResource(R.string.assign))
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -361,8 +383,8 @@ private fun assignPersonId(
     val newClassMembers =
         DataService.classMembers.filter { it.studentId != studentId } + listOf(classMember)
     val assignments = newClassMembers
-        .filter { it.personId != null && it.studentId != null }
-        .map { Assignment(studentId, personId) }
+        .filter { !it.personId.isNullOrBlank() && it.studentId != null }
+        .map { Assignment(it.studentId!!, it.personId!!) }
 
     DataService.classMembers = newClassMembers
     cachePrefs.save("classMembers" to newClassMembers.let { Gson().toJson(it) })

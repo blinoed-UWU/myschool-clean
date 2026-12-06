@@ -62,8 +62,8 @@ fun MarkCalculator(
     markConfig: MarkConfig,
 ) {
     var textValue by remember { mutableStateOf("") }
-    var marks by remember { mutableStateOf(period.marks) }
-    var marksAll by remember { mutableStateOf(period.marks) }
+    var marks by remember(period) { mutableStateOf(period.marks) }
+    var marksAll by remember(period) { mutableStateOf(period.marks) }
     val mainPrefs = LocalContext.current.mainPrefs
     LaunchedEffect(Unit) { mainPrefs.save("show_calc_hint" to false) }
     var choice by remember { mutableStateOf(mainPrefs.get<String>("calculator_mode") ?: "buttons") }
@@ -75,10 +75,12 @@ fun MarkCalculator(
                 style = MaterialTheme.typography.titleMedium
             )
             Text("$subjectName, ${period.title.lowercase()}")
-            AnimatedVisibility(marks.isValid() && marks.isNotEmpty()) {
+            val avg = calculateMarkAverage(marks)
+            AnimatedVisibility(marks.isValid() && marks.isNotEmpty() && avg != null) {
+                val safeAvg = avg ?: 0.0
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    AverageChip(marks.calculate().toString(), period.dynamic) {}
-                    FinalChip(marks.calculate().roundToInt().toString())
+                    AverageChip(safeAvg.toString(), period.dynamic) {}
+                    FinalChip(safeAvg.roundToInt().toString())
                 }
             }
             AnimatedVisibility(!marks.isValid()) {
@@ -100,16 +102,21 @@ fun MarkCalculator(
                     }
                 }
             }
-            mainPrefs.save("calculator_mode" to choice)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 SegmentedButton(
                     choice == "buttons",
-                    { choice = "buttons" },
+                    {
+                        choice = "buttons"
+                        mainPrefs.save("calculator_mode" to choice)
+                    },
                     shape = SegmentedButtonDefaults.itemShape(0, 2)
                 ) { Text(stringResource(R.string.buttons)) }
                 SegmentedButton(
                     choice == "keyboard",
-                    { choice = "keyboard" },
+                    {
+                        choice = "keyboard"
+                        mainPrefs.save("calculator_mode" to choice)
+                    },
                     shape = SegmentedButtonDefaults.itemShape(1, 2)
                 ) { Text(stringResource(R.string.keyboard)) }
             }
@@ -143,7 +150,7 @@ fun MarkCalculator(
                         label = { Text(stringResource(R.string.add_mark)) },
                         trailingIcon = {
                             IconButton({
-                                val newMarks = markFactory(textValue.replace("\\s+", " "))
+                                val newMarks = parseMarksInput(textValue)
                                 marks += newMarks
                                 marksAll += newMarks
                                 textValue = ""
@@ -191,27 +198,37 @@ private fun Helper(choice: String, modifier: Modifier = Modifier) {
     }
 }
 
-private fun List<Mark>.isValid(): Boolean = !map { it.value.toIntOrNull() }.any { it == null }
+internal fun List<Mark>.isValid(): Boolean = all { it.value.toIntOrNull() != null }
 
-private fun List<Mark>.calculate(): Double =
-    if (isValid() && isNotEmpty()) {
-        map { listOf(it.value.toInt()) * it.weight }.flatten().let { it.sum().toDouble() / it.size }
-            .let { round(it * 100) / 100 }
-    } else 0.0
+internal fun calculateMarkAverage(marks: List<Mark>): Double? {
+    if (!marks.isValid() || marks.isEmpty()) return null
+    val weighted = marks.flatMap { listOf(it.value.toInt()) * it.weight.coerceIn(1, 100) }
+    if (weighted.isEmpty()) return null
+    val avg = weighted.sum().toDouble() / weighted.size
+    if (avg.isNaN() || avg.isInfinite()) return null
+    return round(avg * 100.0) / 100.0
+}
 
-private fun markFactory(string: String): List<Mark> {
-    val mutableList: MutableList<Mark> = mutableListOf()
-    string.split(' ').forEach { mark ->
-        if ("^" !in mark && (mark.toIntOrNull() != null)) {
-            mutableList.add(simpleMark(mark.toInt()))
-        }
-        if ("^" in mark) {
-            val components = mark.split('^')
-            if (components.size == 2 && components.map { it.toIntOrNull() }.any { it == null }
-                    .not()) {
-                mutableList.add(simpleMark(components[0].toInt(), components[1].toInt()))
+internal fun parseMarksInput(input: String): List<Mark> {
+    val normalized = input.trim().replace(Regex("\\s+"), " ")
+    if (normalized.isBlank()) return emptyList()
+    val result = mutableListOf<Mark>()
+    normalized.split(' ').forEach { token ->
+        if ("^" !in token) {
+            val value = token.toIntOrNull()
+            if (value != null && value in 1..100) {
+                result.add(simpleMark(value))
+            }
+        } else {
+            val components = token.split('^')
+            if (components.size == 2) {
+                val value = components[0].toIntOrNull()
+                val weight = components[1].toIntOrNull()
+                if (value != null && weight != null && value in 1..100 && weight in 1..100) {
+                    result.add(simpleMark(value, weight))
+                }
             }
         }
     }
-    return mutableList.toList()
+    return result
 }

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.TextWithIcon
+import org.bxkr.octodiary.fullName
 
 @Composable
 fun School() {
@@ -57,53 +58,66 @@ fun School() {
         val context = LocalContext.current
         with(DataService.schoolInfo) {
             Text(name, style = MaterialTheme.typography.titleMedium)
-            if (null !in listOf(address.county, address.district, address.address)) {
-                val address = address.address ?: ""
+            val fullAddress = address.address?.takeIf { it.isNotBlank() }
+            if (fullAddress != null) {
                 TextWithIcon(icon = Icons.Rounded.LocationCity) {
                     Text(
-                        address,
+                        fullAddress,
                         Modifier.clickable {
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("geo:55.76,37.62?q=$address")
-                            ).let {
-                                context.startActivity(it)
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("geo:0,0?q=${Uri.encode(fullAddress)}")
+                                    )
+                                )
                             }
                         }
                     )
                 }
             }
-            if (phone != null) {
+            if (!phone.isNullOrBlank()) {
+                val cleanPhone = phone.trim()
+                val dialUri = if (cleanPhone.startsWith("+") || cleanPhone.startsWith("8")) {
+                    "tel:$cleanPhone"
+                } else {
+                    "tel:+7$cleanPhone"
+                }
                 TextWithIcon(icon = Icons.Rounded.Phone) {
                     Text(
-                        "+7 $phone",
+                        if (cleanPhone.startsWith("+") || cleanPhone.startsWith("8")) cleanPhone else "+7 $cleanPhone",
                         Modifier.clickable {
-                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:+7$phone")).let {
-                                context.startActivity(it)
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse(dialUri)))
                             }
                         }
                     )
                 }
             }
-            if (email != null) {
+            if (!email.isNullOrBlank()) {
                 TextWithIcon(icon = Icons.Rounded.AlternateEmail) {
                     Text(
                         email,
                         Modifier.clickable {
-                            Intent(Intent.ACTION_VIEW, Uri.parse("mailto:$email")).let {
-                                context.startActivity(it)
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("mailto:$email")))
                             }
                         }
                     )
                 }
             }
-            if (websiteLink != null) {
+            if (!websiteLink.isNullOrBlank()) {
+                val url = if (websiteLink.startsWith("http://") || websiteLink.startsWith("https://")) {
+                    websiteLink
+                } else {
+                    "https://$websiteLink"
+                }
                 TextWithIcon(icon = Icons.Rounded.Language) {
                     Text(
                         websiteLink,
                         Modifier.clickable {
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://$websiteLink")).let {
-                                context.startActivity(it)
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             }
                         },
                         textDecoration = TextDecoration.Underline,
@@ -171,7 +185,7 @@ fun School() {
                                 ) {
                                     Column(Modifier.padding(16.dp)) {
                                         Text(
-                                            "${it.lastName} ${it.firstName} ${it.middleName}",
+                                            fullName(it.lastName, it.firstName, it.middleName),
                                             style = MaterialTheme.typography.titleMedium
                                         )
                                         Column {

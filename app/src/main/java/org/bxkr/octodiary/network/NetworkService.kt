@@ -1,10 +1,8 @@
 package org.bxkr.octodiary.network
 
 import org.bxkr.octodiary.network.interfaces.DSchoolAPI
-import org.bxkr.octodiary.network.interfaces.ExternalAPI
 import org.bxkr.octodiary.network.interfaces.MainSchoolAPI
 import org.bxkr.octodiary.network.interfaces.MosAuthAPI
-import org.bxkr.octodiary.network.interfaces.RegionalAuthAPI
 import org.bxkr.octodiary.network.interfaces.SchoolSessionAPI
 import org.bxkr.octodiary.network.interfaces.SecondaryAPI
 import retrofit2.Retrofit
@@ -34,6 +32,7 @@ object NetworkService {
 
     object MESRole {
         const val STUDENT = "student"
+        const val PARENT = "parent"
     }
 
     object MySchoolAPIConfig {
@@ -45,22 +44,6 @@ object NetworkService {
             "https://authedu.mosreg.ru/v3/auth/kauth/login?redirect_url=dnevnik-mes://authRegionRedirect&state=%s"
     }
 
-    /**
-     *  @see Developer
-     **/
-    object ExternalIntegrationConfig {
-        const val BOT_AUTH_URL =
-            "https://octodiary.den4iksop.org/redir2bot?token=%s&system=%s&test=%s"
-        const val TELEGRAM_CHANNEL_URL = "https://t.me/OctoDiary"
-        const val TELEGRAM_REPORT_URL = "https://t.me/OctoDiaryBot?start=feedback"
-        const val TELEGRAM_BOT_URL = "https://t.me/OctoDiaryBot"
-        const val PYTHON_LIB_URL = "https://github.com/OctoDiary/OctoDiary-py"
-        const val VERIFY_TOKEN = "930dd75f10cd6288f1bbd248cd2a79690e58fac6702a5fdcb77ea560269d2500"
-        const val GITHUB_REPO_URL = "https://github.com/OctoDiary/OctoDiary-kt"
-        const val CONTRIBUTORS_GITHUB_URL =
-            "https://github.com/OctoDiary/OctoDiary-kt/graphs/contributors"
-    }
-
     object BaseUrl {
         const val MOS_AUTH = "https://login.mos.ru/"
         const val MOS_DNEVNIK = "https://dnevnik.mos.ru/"
@@ -70,8 +53,6 @@ object NetworkService {
         const val MOSREG_SECONDARY = "https://authedu.mosreg.ru/"
         const val MOSREG_SCHOOL_API = "https://authedu.mosreg.ru/api/"
         const val MOSREG_DNEVNIK = "https://myschool.mosreg.ru/"
-
-        const val EXTERNAL_API = "https://octodiary.den4iksop.org/"
     }
 
     private inline fun <reified T> baseApiConstructor(baseUrl: String): T {
@@ -84,8 +65,6 @@ object NetworkService {
     }
 
     fun mosAuthApi() = baseApiConstructor<MosAuthAPI>(BaseUrl.MOS_AUTH)
-    fun regionalAuthApi() = baseApiConstructor<RegionalAuthAPI>(BaseUrl.MOSREG_SECONDARY)
-    fun externalApi() = baseApiConstructor<ExternalAPI>(BaseUrl.EXTERNAL_API)
 
     fun dSchoolApi(baseUrl: String) = baseApiConstructor<DSchoolAPI>(baseUrl)
     fun mainSchoolApi(baseUrl: String) = baseApiConstructor<MainSchoolAPI>(baseUrl)

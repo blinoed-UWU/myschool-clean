@@ -29,11 +29,11 @@ data class Children(
     @SerializedName("last_name")
     val lastName: String,
     @SerializedName("middle_name")
-    val middleName: String,
+    val middleName: String?,
     @SerializedName("parallel_curriculum_id")
     val parallelCurriculumId: Long,
     @SerializedName("phone")
-    val phone: String,
+    val phone: String?,
     @SerializedName("representatives")
     val representatives: List<Representative>,
     @SerializedName("school")
@@ -41,9 +41,9 @@ data class Children(
     @SerializedName("sections")
     val sections: List<Section>,
     @SerializedName("sex")
-    val sex: String,
+    val sex: String?,
     @SerializedName("snils")
-    val snils: String,
+    val snils: String?,
     @SerializedName("sudir_account_exists")
     val sudirAccountExists: Boolean,
     @SerializedName("sudir_login")

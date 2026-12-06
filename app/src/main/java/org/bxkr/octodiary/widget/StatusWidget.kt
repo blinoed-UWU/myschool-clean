@@ -50,6 +50,7 @@ import org.bxkr.octodiary.getRussianWeekdayOnFormat
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.models.events.Event
 import org.bxkr.octodiary.parseLongDate
+import org.bxkr.octodiary.parseLongDateOrNull
 import org.bxkr.octodiary.ui.theme.Typography
 import org.bxkr.octodiary.widget.StatusWidget.Companion.setUpdateFor
 import java.text.SimpleDateFormat
@@ -70,13 +71,13 @@ class StatusWidget : GlanceAppWidget() {
 
 	companion object {
 		fun Context.setUpdateFor(date: Date) {
-			val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+			val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
 			alarmManager.setAndAllowWhileIdle(
 				AlarmManager.RTC, date.time, PendingIntent.getBroadcast(
 					this,
 					0,
 					Intent(this, StatusWidgetReceiver::class.java),
-					PendingIntent.FLAG_IMMUTABLE
+					PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 				)
 			)
 		}
@@ -86,24 +87,30 @@ class StatusWidget : GlanceAppWidget() {
 @Composable
 private fun Content(cache: CachePrefs) {
 	val context = LocalContext.current
-	val date = (context.mainPrefs.get<Long>("widget_date") ?: Date().time).let {
-		Date().apply {
-			time = it
-		}
-	}
+	val date = Date(context.mainPrefs.get<Long>("widget_date") ?: System.currentTimeMillis())
 
-	val events = cache.getFromJson<List<Event>>("eventCalendar")
+	val events = cache.getFromJson<List<Event>>("eventCalendar") ?: emptyList()
 	val currentEvent = events.firstOrNull {
-		it.startAt.parseLongDate().time <= date.time && it.finishAt.parseLongDate().time > date.time
+		val start = it.startAt.parseLongDateOrNull()?.time ?: return@firstOrNull false
+		val finish = it.finishAt.parseLongDateOrNull()?.time ?: return@firstOrNull false
+		start <= date.time && finish > date.time
 	}
-	val nearestStartingEvent =
-		events.filter { it.startAt.parseLongDate().time > date.time }.minByOrNull {
-			it.startAt.parseLongDate().time - date.time
-		}
-	val timeTillNextEvent =
-		if (nearestStartingEvent != null) (nearestStartingEvent.startAt.parseLongDate().time - date.time) else null
+	val nearestStartingEvent = events
+		.mapNotNull { ev -> ev.startAt.parseLongDateOrNull()?.time?.let { ev to it } }
+		.filter { (_, startMs) -> startMs > date.time }
+		.minByOrNull { (_, startMs) -> startMs - date.time }
+		?.first
+	val nearestStartTime = nearestStartingEvent?.startAt?.parseLongDateOrNull()
+	val timeTillNextEvent = nearestStartTime?.let { it.time - date.time }
 
-	var updateWidgetAt: Date? = null
+	val updateWidgetAt = when {
+		currentEvent != null -> currentEvent.finishAt.parseLongDateOrNull()
+		nearestStartTime != null -> nearestStartTime
+		else -> null
+	}
+	if (updateWidgetAt != null) {
+		context.setUpdateFor(updateWidgetAt)
+	}
 
 	Column(
 		GlanceModifier.fillMaxSize().background(GlanceTheme.colors.surface)
@@ -113,18 +120,17 @@ private fun Content(cache: CachePrefs) {
 	) {
 		Column(GlanceModifier.padding(16.dp).fillMaxSize()) {
 			when {
-				currentEvent != null -> CurrentEvent(currentEvent, nearestStartingEvent) { updateWidgetAt = it }
-				timeTillNextEvent != null -> NextEvent(
+				currentEvent != null -> CurrentEvent(currentEvent, nearestStartingEvent)
+				timeTillNextEvent != null && nearestStartingEvent != null -> NextEvent(
 					timeTillNextEvent,
 					nearestStartingEvent,
 					events
-				) { updateWidgetAt = it }
+				)
 
 				else -> Holidays()
 			}
 		}
 	}
-	if (updateWidgetAt != null) context.setUpdateFor(updateWidgetAt!!)
 }
 
 @Composable
@@ -145,18 +151,12 @@ private fun Holidays() {
 private fun ColumnScope.CurrentEvent(
 	currentEvent: Event,
 	nearestStartingEvent: Event?,
-	setUpdateWidgetAt: (Date) -> Unit
 ) {
 	val context = LocalContext.current
-	val date = (context.mainPrefs.get<Long>("widget_date") ?: Date().time).let {
-		Date().apply {
-			time = it
-		}
-	}
+	val date = Date(context.mainPrefs.get<Long>("widget_date") ?: System.currentTimeMillis())
 	// Event is currently running (lesson)
 	Header(stringRes(R.string.at_lesson_now))
 	Column(GlanceModifier.fillMaxWidth().defaultWeight()) {
-		setUpdateWidgetAt(currentEvent.finishAt.parseLongDate())
 		ThemedText(
 			text = currentEvent.subjectName ?: currentEvent.title ?: stringRes(
 				R.string.event
@@ -212,17 +212,11 @@ private fun ColumnScope.CurrentEvent(
 @Composable
 private fun NextEvent(
 	timeTillNextEvent: Long,
-	nearestStartingEvent: Event?,
+	nearestStartingEvent: Event,
 	events: List<Event>,
-	setUpdateWidgetAt: (Date) -> Unit
 ) {
 	val context = LocalContext.current
-	val date = (context.mainPrefs.get<Long>("widget_date") ?: Date().time).let {
-		Date().apply {
-			time = it
-		}
-	}
-	setUpdateWidgetAt(nearestStartingEvent!!.startAt.parseLongDate())
+	val date = Date(context.mainPrefs.get<Long>("widget_date") ?: System.currentTimeMillis())
 	if (timeTillNextEvent <= 40 * 60 * 1000) {
 		// No event is currently running, next event is soon (break)
 		Header(stringRes(R.string.break_label))
@@ -273,7 +267,7 @@ private fun NextEvent(
 			if (nearestStartingEvent.startAt.parseLongDate()
 					.formatToDay() != date.formatToDay()
 			) {
-				if (locale.language == Locale("ru").language) Calendar.getInstance()
+				if (locale.language == Locale.forLanguageTag("ru").language) Calendar.getInstance()
 					.apply {
 						time = nearestStartingEvent.startAt.parseLongDate()
 					}
@@ -327,7 +321,7 @@ fun Header(title: String) {
 	) {
 		Row(GlanceModifier.defaultWeight()) {
 			Image(
-				provider = ImageProvider(R.mipmap.ic_launcher_round),
+				provider = ImageProvider(R.drawable.ic_app_crest_round),
 				contentDescription = stringRes(resId = R.string.app_name),
 				modifier = GlanceModifier.size(24.dp).padding(4.dp),
 				contentScale = ContentScale.Fit
@@ -365,7 +359,10 @@ private fun NoAccountFound() {
 	Box(
 		GlanceModifier.fillMaxSize().background(GlanceTheme.colors.surface)
 			.cornerRadius(16.dp).clickable {
-				context.startActivity(Intent(context, MainActivity::class.java))
+				context.startActivity(
+					Intent(context, MainActivity::class.java)
+						.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+				)
 			}, Alignment.Center
 	) {
 		Column(horizontalAlignment = Alignment.Horizontal.CenterHorizontally) {

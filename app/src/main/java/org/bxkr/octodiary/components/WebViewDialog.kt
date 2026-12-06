@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -24,7 +25,10 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
@@ -37,11 +41,29 @@ import org.bxkr.octodiary.R
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WebViewDialog(url: String, onDismissRequest: () -> Unit) {
-    var currentUrl = remember { url }
+    var currentUrl by remember { mutableStateOf(url) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    BackHandler {
+        val wv = webViewRef
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+        } else {
+            onDismissRequest()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.mes_material)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (DataService.subsystem == Diary.MES) R.string.mes_material
+                            else R.string.lesson_materials
+                        )
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { onDismissRequest() }) {
                         Icon(
@@ -51,8 +73,7 @@ fun WebViewDialog(url: String, onDismissRequest: () -> Unit) {
                     }
                 },
                 actions = {
-                    val clipboardManager =
-                        LocalClipboardManager.current
+                    val clipboardManager = LocalClipboardManager.current
                     TooltipBox(
                         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
                         tooltip = {
@@ -82,7 +103,14 @@ fun WebViewDialog(url: String, onDismissRequest: () -> Unit) {
         ) {
             Column {
                 AndroidView(
-                    factory = { it.webViewFactory(url) { newUrl -> currentUrl = newUrl } },
+                    factory = {
+                        it.webViewFactory(url) { newUrl -> currentUrl = newUrl }
+                            .also { wv -> webViewRef = wv }
+                    },
+                    onRelease = { wv ->
+                        wv.stopLoading()
+                        wv.destroy()
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -107,8 +135,10 @@ private fun Context.webViewFactory(url: String, urlListener: (String) -> Unit): 
         settings.domStorageEnabled = true
         val cookieHost = if (DataService.subsystem == Diary.MES) ".mos.ru" else ".mosreg.ru"
         CookieManager.getInstance().apply {
-            setCookie(cookieHost, "aupd_token=${DataService.token}")
-            setCookie(cookieHost, "aupd_current_role=2:1")
+            setAcceptCookie(true)
+            setCookie(cookieHost, "aupd_token=${DataService.token}; Secure")
+            setCookie(cookieHost, "aupd_current_role=2:1; Secure")
+            flush()
         }
         loadUrl(url)
     }

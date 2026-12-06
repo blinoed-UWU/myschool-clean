@@ -57,25 +57,52 @@ import org.bxkr.octodiary.models.mealsmenucomplexes.MealsMenuComplexes
 import java.util.Date
 import kotlin.math.roundToInt
 
-private val complexesLive = MutableLiveData(DataService.mealsMenuComplexes)
+private val complexesLive = MutableLiveData<MealsMenuComplexes?>(null)
 private val dateLive = MutableLiveData<Date?>(null)
 private val loadedLive = MutableLiveData(false)
+private val menuErrorLive = MutableLiveData<String?>(null)
+
+fun resetMenuState() {
+    complexesLive.postValue(null)
+    dateLive.postValue(null)
+    loadedLive.postValue(false)
+    menuErrorLive.postValue(null)
+}
 
 @Composable
 fun CurrentMenu(onMenuItemClick: (item: Item) -> Unit) {
     val date by dateLive.observeAsState(null)
     val loaded by loadedLive.observeAsState(false)
-    val complexes by complexesLive.observeAsState(DataService.mealsMenuComplexes)
+    val fallbackComplexes = remember {
+        if (DataService.hasMealsMenuComplexes) DataService.mealsMenuComplexes else null
+    }
+    val complexes by complexesLive.observeAsState(fallbackComplexes)
+    val error by menuErrorLive.observeAsState()
     var chooserShown by remember { mutableStateOf(false) }
     val isDemo = LocalContext.current.isDemo
-    LaunchedEffect(date) {
+    var retryTrigger by remember { mutableStateOf(0) }
+
+    LaunchedEffect(date, retryTrigger) {
         if (date != null && !isDemo) {
             loadedLive.value = false
-            DataService.getMealsMenuComplexes(date ?: Date()) {
+            menuErrorLive.value = null
+            DataService.getMealsMenuComplexes(
+                date = date ?: Date(),
+                onError = { err ->
+                    menuErrorLive.value = err
+                    loadedLive.value = true
+                }
+            ) {
+                menuErrorLive.value = null
                 complexesLive.value = it
                 loadedLive.value = true
             }
-        } else if (isDemo) loadedLive.value = true
+        } else {
+            if (complexesLive.value == null && fallbackComplexes != null) {
+                complexesLive.value = fallbackComplexes
+            }
+            loadedLive.value = true
+        }
     }
     Box {
         AnimatedVisibility(chooserShown) {
@@ -85,7 +112,44 @@ fun CurrentMenu(onMenuItemClick: (item: Item) -> Unit) {
             }
         }
         AnimatedVisibility((date == null) || loaded) {
-            complexes.MenuItems(date, onMenuItemClick) { chooserShown = true }
+            when {
+                !error.isNullOrBlank() -> {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            error!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.size(12.dp))
+                        OutlinedButton(onClick = { retryTrigger++ }) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+                complexes != null -> {
+                    complexes!!.MenuItems(date, onMenuItemClick) { chooserShown = true }
+                }
+                else -> {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        OutlinedButton({ chooserShown = true }) {
+                            Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(ButtonDefaults.IconSize))
+                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                            Text(stringResource(R.string.select_date))
+                        }
+                    }
+                }
+            }
         }
         AnimatedVisibility((date != null) && !loaded) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

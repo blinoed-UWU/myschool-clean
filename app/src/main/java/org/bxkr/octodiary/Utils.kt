@@ -2,6 +2,8 @@ package org.bxkr.octodiary
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -13,6 +15,7 @@ import android.net.Uri
 import android.text.Layout
 import android.util.Log
 import android.webkit.CookieManager
+import android.widget.Toast
 import androidx.annotation.RawRes
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -41,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.google.gson.Gson
+import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberAxisGuidelineComponent
 import com.patrykandpatrick.vico.compose.common.component.fixed
@@ -75,7 +79,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
-import kotlin.system.exitProcess
 
 abstract class Prefs(
     val prefPath: String,
@@ -88,24 +91,16 @@ class NotificationPrefs(ctx: Context) : Prefs("notification", ctx)
 class CachePrefs(ctx: Context) : Prefs("cache", ctx)
 
 val Context.authPrefs: AuthPrefs
-    get() {
-        return AuthPrefs(this)
-    }
+    get() = AuthPrefs(this)
 
 val Context.mainPrefs: MainPrefs
-    get() {
-        return MainPrefs(this)
-    }
+    get() = MainPrefs(this)
 
 val Context.notificationPrefs: NotificationPrefs
-    get() {
-        return NotificationPrefs(this)
-    }
+    get() = NotificationPrefs(this)
 
 val Context.cachePrefs: CachePrefs
-    get() {
-        return CachePrefs(this)
-    }
+    get() = CachePrefs(this)
 
 fun getRandomString(length: Int): String {
     val allowedChars = ('A'..'Z') + ('a'..'z') + ('0'..'9') + '_' + '-'
@@ -126,30 +121,76 @@ fun encodeToBase64(byteArray: ByteArray): String {
 }
 
 @OptIn(ExperimentalEncodingApi::class)
+fun decodeJwtPayloadMap(jwtSegment: String): Map<String, Any?>? {
+    return try {
+        val padded = when (jwtSegment.length % 4) {
+            2 -> "$jwtSegment=="
+            3 -> "$jwtSegment="
+            else -> jwtSegment
+        }
+        val json = Base64.UrlSafe.decode(padded).toString(Charsets.UTF_8)
+        val obj = Gson().fromJson(json, JsonObject::class.java) ?: return null
+        obj.entrySet().associate { (k, v) ->
+            val value: Any? = when {
+                v.isJsonNull -> null
+                v.isJsonPrimitive -> {
+                    val prim = v.asJsonPrimitive
+                    when {
+                        prim.isBoolean -> prim.asBoolean
+                        prim.isNumber -> prim.asNumber
+                        else -> prim.asString
+                    }
+                }
+                else -> v.toString()
+            }
+            k to value
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+@OptIn(ExperimentalEncodingApi::class)
 inline fun <reified T> decodeFromBase64JsonOrNull(
     string: String,
     charset: Charset = Charsets.UTF_8,
 ): T? {
-    try {
-        return Gson().fromJson(
+    return try {
+        Gson().fromJson(
             Base64.UrlSafe.decode(string).toString(charset),
             object : TypeToken<T>() {}.type
         )
-    } catch (e: RuntimeException) {
-        return null
+    } catch (_: RuntimeException) {
+        null
     }
 }
 
 fun Prefs.save(vararg addPrefs: Pair<String, Any?>) {
+    ctx.getSharedPreferences(prefPath, Context.MODE_PRIVATE).edit {
+        addPrefs.forEach { (key, value) ->
+            when (value) {
+                is String -> putString(key, value)
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is Long -> putLong(key, value)
+                is Float -> putFloat(key, value)
+                null -> remove(key)
+                else -> {}
+            }
+        }
+    }
+}
+
+fun Prefs.saveSync(vararg addPrefs: Pair<String, Any?>) {
     ctx.getSharedPreferences(prefPath, Context.MODE_PRIVATE).edit(commit = true) {
-        addPrefs.map {
-            when (it.second) {
-                is String -> putString(it.first, it.second as String)
-                is Boolean -> putBoolean(it.first, it.second as Boolean)
-                is Int -> putInt(it.first, it.second as Int)
-                is Long -> putLong(it.first, it.second as Long)
-                is Float -> putFloat(it.first, it.second as Float)
-                null -> remove(it.first)
+        addPrefs.forEach { (key, value) ->
+            when (value) {
+                is String -> putString(key, value)
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is Long -> putLong(key, value)
+                is Float -> putFloat(key, value)
+                null -> remove(key)
                 else -> {}
             }
         }
@@ -157,36 +198,30 @@ fun Prefs.save(vararg addPrefs: Pair<String, Any?>) {
 }
 
 inline fun <reified T> Prefs.get(prefId: String): T? {
-    ctx.getSharedPreferences(prefPath, Context.MODE_PRIVATE).run {
-        if (!contains(prefId)) return null
-        return when (T::class) {
-            String::class -> getString(prefId, "") as T
-            Boolean::class -> getBoolean(prefId, false) as T
-            Int::class -> getInt(prefId, -1) as T
-            Long::class -> getLong(prefId, -1L) as T
-            Float::class -> getFloat(prefId, -1F) as T
-            else -> null
+    return runCatching {
+        ctx.getSharedPreferences(prefPath, Context.MODE_PRIVATE).run {
+            if (!contains(prefId)) return@runCatching null
+            @Suppress("UNCHECKED_CAST")
+            when (T::class) {
+                String::class -> getString(prefId, "") as T
+                Boolean::class -> getBoolean(prefId, false) as T
+                Int::class -> getInt(prefId, -1) as T
+                Long::class -> getLong(prefId, -1L) as T
+                Float::class -> getFloat(prefId, -1F) as T
+                else -> null
+            }
         }
-    }
+    }.getOrNull()
 }
 
 fun Prefs.clear() {
-    ctx.getSharedPreferences(prefPath, Context.MODE_PRIVATE).edit(commit = true) {
+    ctx.getSharedPreferences(prefPath, Context.MODE_PRIVATE).edit {
         clear()
     }
 }
 
 val Prefs.raw: SharedPreferences
     get() = ctx.getSharedPreferences(prefPath, Context.MODE_PRIVATE)
-
-//inline fun <reified T> String.asGeneric(): T = when (T::class) {
-//    String::class -> this as T
-//    Boolean::class -> this.toBoolean() as T
-//    Int::class -> this.toInt() as T
-//    Long::class -> this.toLong() as T
-//    Float::class -> this.toFloat() as T
-//    else -> throw IllegalStateException("Unknown Generic Type")
-//}
 
 inline fun <reified T> Call<T>.baseEnqueue(
     noinline errorFunction: ((errorBody: ResponseBody, httpCode: Int, className: String?) -> Unit) = { _, _, _ -> },
@@ -201,8 +236,15 @@ inline fun <reified T> Call<T>.baseEnqueue(
         if (response.isSuccessful && body != null) {
             function(body)
         } else {
-            response.errorBody()
-                ?.let { it1 -> errorFunction(it1, response.code(), T::class.simpleName) }
+            val errBody = response.errorBody()
+            if (errBody != null) {
+                errorFunction(errBody, response.code(), T::class.simpleName)
+            } else {
+                noConnectionFunction(
+                    IllegalStateException("HTTP ${response.code()} with empty body"),
+                    T::class.simpleName
+                )
+            }
         }
     }
 
@@ -224,8 +266,15 @@ inline fun <reified T> Call<T>.baseEnqueueOrNull(
         if (response.isSuccessful) {
             function(body)
         } else {
-            response.errorBody()
-                ?.let { it1 -> errorFunction(it1, response.code(), T::class.simpleName) }
+            val errBody = response.errorBody()
+            if (errBody != null) {
+                errorFunction(errBody, response.code(), T::class.simpleName)
+            } else {
+                noConnectionFunction(
+                    IllegalStateException("HTTP ${response.code()}"),
+                    T::class.simpleName
+                )
+            }
         }
     }
 
@@ -247,8 +296,12 @@ inline fun <reified T> Call<T>.extendedEnqueue(
         if (response.isSuccessful && body != null) {
             function(response)
         } else {
-            response.errorBody()
-                ?.let { it1 -> errorFunction(it1, response.code(), T::class.simpleName) }
+            val errBody = response.errorBody()
+            if (errBody != null) {
+                errorFunction(errBody, response.code(), T::class.simpleName)
+            } else {
+                noConnectionFunction(IllegalStateException("HTTP ${response.code()}"))
+            }
         }
     }
 
@@ -258,22 +311,32 @@ inline fun <reified T> Call<T>.extendedEnqueue(
 })
 
 fun DataService.baseErrorFunction(errorBody: ResponseBody, httpCode: Int, className: String?) {
-    if (httpCode in listOf(401, 403)) {
+    val errText = runCatching { errorBody.string() }.getOrDefault("")
+    if (httpCode == 401) {
         tokenExpirationHandler?.invoke()
-    } else println("Error in $className: ${errorBody.string()}")
+    } else {
+        Log.w("DataService", "Error in $className (HTTP $httpCode): $errText")
+        loadingStarted = false
+        loadError.value = "HTTP $httpCode ($className): ${errText.ifBlank { "Ошибка сервера" }}"
+    }
 }
 
 fun DataService.baseInternalExceptionFunction(t: Throwable, className: String?) {
-    println("Error in $className:\n    ${t.message}\nTrying to reload everything...")
+    Log.e("DataService", "Exception in $className: ${t.message}", t)
     loadingStarted = false
-    updateAll()
+    loadError.value = "${className ?: "Request"}: ${t.localizedMessage ?: "Ошибка соединения"}"
 }
 
 /** Formats [Date] to yyyy-MM-dd format [String] **/
 fun Date.formatToDay(): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(this)
 
-/** Parses yyyy-MM-dd format [String] to [Date] **/
-fun String.parseFromDay(): Date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(this)!!
+/** Safely parses yyyy-MM-dd format [String] to [Date] **/
+fun String.parseFromDayOrNull(): Date? = runCatching {
+    SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { isLenient = false }.parse(this.take(10))
+}.getOrNull()
+
+/** Parses yyyy-MM-dd format [String] to [Date] with safe fallback **/
+fun String.parseFromDay(): Date = parseFromDayOrNull() ?: Date(0)
 
 /** Formats [Date] to d MMMM format [String] **/
 @ReadOnlyComposable
@@ -303,13 +366,21 @@ fun Date.formatToWeekday(): String =
 fun Date.formatToWeekday(ctx: Context): String =
     SimpleDateFormat("EEEE", ctx.resources.configuration.locales[0]).format(this)
 
+/** Safely parses ISO-8601 [OffsetDateTime] string to [Date] **/
+fun String.parseLongDateOrNull(): Date? = runCatching {
+    Date(OffsetDateTime.parse(this).toInstant().toEpochMilli())
+}.getOrNull() ?: parseSimpleLongDateOrNull() ?: parseFromDayOrNull()
+
 /** Parses [String] of [OffsetDateTime] (very long with TZ) to [Date] **/
-fun String.parseLongDate(): Date =
-    OffsetDateTime.parse(this).toInstant().toEpochMilli().let { Date(it) }
+fun String.parseLongDate(): Date = parseLongDateOrNull() ?: Date(0)
+
+/** Safely parses long date without TZ to [Date] **/
+fun String.parseSimpleLongDateOrNull(): Date? = runCatching {
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).parse(this.take(19))
+}.getOrNull()
 
 /** Parses [String] of long date without TZ to [Date] **/
-fun String.parseSimpleLongDate(): Date =
-    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).parse(this)!!
+fun String.parseSimpleLongDate(): Date = parseSimpleLongDateOrNull() ?: Date(0)
 
 /** Formats [Date] to human time [String] **/
 fun Date.formatToTime(): String = SimpleDateFormat("HH:mm", Locale.ROOT).format(this)
@@ -350,37 +421,57 @@ val Date.weekOfYear: Int
         }
 
 fun Activity.logOut(reason: String? = null) {
-    if (reason != null) {
-        Log.i("LogOuter", "Logged out for reason:\n$reason")
-    } else {
-        Log.i("LogOuter", "Logged out for an unknown reason")
+    Log.i("LogOuter", "Logged out: ${reason ?: "unknown"}")
+    runCatching {
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pendingIntent = PendingIntent.getBroadcast(
+            this,
+            0,
+            Intent(this, UpdateReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
+        }
     }
-    authPrefs.save(
+    authPrefs.saveSync(
         "auth" to false,
         "access_token" to null,
         "client_id" to null,
         "client_secret" to null,
-        "refresh_token" to null
+        "mos_refresh_token" to null,
+        "refresh_token" to null,
+        "state" to null,
+        "pending_diary" to null
     )
-    mainPrefs.save(
+    mainPrefs.saveSync(
         "first_launch" to true,
         "has_pin" to false,
         "pin" to null,
         "demo" to null
     )
-    CookieManager.getInstance().removeAllCookies(null)
+    runCatching {
+        CookieManager.getInstance().apply {
+            removeAllCookies(null)
+            flush()
+        }
+    }
     cachePrefs.clear()
     notificationPrefs.clear()
-    screenLive.value = Screen.Login
-    startActivity(Intent(this, MainActivity::class.java))
-    exitProcess(0)
+    DataService.reset()
+    modalBottomSheetStateLive.postValue(false)
+    modalDialogStateLive.postValue(false)
+    webViewDialogLive.postValue(null)
+    authWebViewRequestLive.postValue(null)
+    screenLive.postValue(Screen.Login)
 }
 
 fun PackageManager.isPackageInstalled(packageName: String): Boolean {
     return try {
         getPackageInfo(packageName, 0)
         true
-    } catch (e: NameNotFoundException) {
+    } catch (_: NameNotFoundException) {
         false
     }
 }
@@ -430,27 +521,47 @@ fun Calendar.getRussianWeekdayOnFormat(): String =
         Calendar.WEDNESDAY -> "в среду"
         Calendar.FRIDAY -> "в пятницу"
         Calendar.SATURDAY -> "в субботу"
-        else -> "в ${getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, Locale("ru"))}"
+        else -> "в ${getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, Locale.forLanguageTag("ru"))}"
     }
 
 fun errorListenerForMessage(errorListener: (String) -> Unit): (errorBody: ResponseBody, httpCode: Int, className: String?) -> Unit {
-    return { errorBody: ResponseBody, httpCode: Int, className: String? ->
-        val contents = errorBody.string()
+    return { errorBody: ResponseBody, _, _ ->
+        val contents = runCatching { errorBody.string() }.getOrDefault("")
         try {
             val body = Gson().fromJson(contents, ErrorBody::class.java)
-            errorListener(body.message)
-        } catch (exception: Throwable) {
+            errorListener(body?.message ?: contents)
+        } catch (_: Throwable) {
             errorListener(contents)
         }
     }
 }
 
-val String.jwtPayload
-    get() = split(".").getOrNull(1)?.let { decodeFromBase64JsonOrNull<Map<String, String>>(it) }
+val String.jwtPayload: Map<String, Any?>?
+    get() = split(".").getOrNull(1)?.let { decodeJwtPayloadMap(it) }
 
-fun String.isJwtExpired() =
-    jwtPayload?.get("exp")?.toLongOrNull()?.let { Date().time > it * 1000 }
+fun isLikelyJwt(candidate: String): Boolean {
+    val trimmed = candidate.trim()
+    if (trimmed.length < 40) return false
+    if (trimmed.any { it.isWhitespace() || it == '<' || it == '>' }) return false
+    val parts = trimmed.split('.')
+    if (parts.size != 3) return false
+    return parts.all { it.isNotEmpty() }
+}
 
+fun String.jwtRemainingSeconds(): Long? {
+    val expVal = jwtPayload?.get("exp") ?: return null
+    val expSec = when (expVal) {
+        is Number -> expVal.toLong()
+        is String -> expVal.toLongOrNull()
+        else -> null
+    } ?: return null
+    return expSec - (System.currentTimeMillis() / 1000L)
+}
+
+fun String.isJwtExpired(): Boolean? {
+    val remaining = jwtRemainingSeconds() ?: return null
+    return remaining < 0L
+}
 
 fun <T> sumLists(list: List<List<T>?>): List<T> {
     val result = mutableListOf<T>()
@@ -463,8 +574,24 @@ fun getWeekday(date: Date): Int = Calendar.getInstance().run {
     get(Calendar.DAY_OF_WEEK)
 }
 
-//fun Date.isDateBetween(start: Date, end: Date): Boolean = time > start.time && time < end.time
-fun Date.isDateBetween(range: List<Long>): Boolean = time > range[0] && time < range[1]
+fun Date.isDateBetween(range: List<Long>): Boolean {
+    if (range.size < 2) return false
+    val startCal = Calendar.getInstance().apply {
+        timeInMillis = range[0]
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val endCal = Calendar.getInstance().apply {
+        timeInMillis = range[1]
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }
+    return time in startCal.timeInMillis..endCal.timeInMillis
+}
 
 @Composable
 fun rememberMarker(
@@ -556,19 +683,28 @@ inline fun <reified T> Context.getDemoProperty(@RawRes propertyRes: Int): T {
 val demoScheduleDate = Date(1710190800000)
 
 fun Context.openUri(uri: String) {
-    val browserIntent = Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse(uri)
-    )
-    ContextCompat.startActivity(this, browserIntent, null)
+    runCatching {
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
+            if (this@openUri !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        ContextCompat.startActivity(this, browserIntent, null)
+    }.onFailure {
+        Toast.makeText(this, getString(R.string.unsupported_url), Toast.LENGTH_SHORT).show()
+    }
 }
 
-inline fun <reified T> CachePrefs.getFromJson(key: String): T {
-    return this.get<String>(key).run { Gson().fromJson(this, object : TypeToken<T>() {}.type) }
+inline fun <reified T> CachePrefs.getFromJson(key: String): T? {
+    val raw = this.get<String>(key) ?: return null
+    if (raw.isBlank()) return null
+    return runCatching {
+        Gson().fromJson<T>(raw, object : TypeToken<T>() {}.type)
+    }.getOrNull()
 }
 
 fun convertToRoman(number: Int): String {
-    val numbers = linkedMapOf<Int, String>(
+    val numbers = linkedMapOf(
         1000 to "M",
         900 to "CM",
         500 to "D",
@@ -609,10 +745,14 @@ fun areBreaksShown(): Boolean {
 @Composable
 fun Int.pxToDp() = with(LocalDensity.current) { this@pxToDp.toDp() }
 
-inline fun <reified T> String.fromJson(): T? =
-    Gson().fromJson(this, object : TypeToken<T>() {}.type)
+inline fun <reified T> String.fromJson(): T? = runCatching {
+    Gson().fromJson<T>(this, object : TypeToken<T>() {}.type)
+}.getOrNull()
 
-operator fun <T> Iterable<T>.times(count: Int): List<T> = List(count) { this }.flatten()
+operator fun <T> Iterable<T>.times(count: Int): List<T> {
+    val safeCount = count.coerceIn(0, 100)
+    return List(safeCount) { this }.flatten()
+}
 
 fun simpleMark(value: Int, weight: Int = 1) = Mark(
     comment = null,
@@ -629,7 +769,7 @@ fun simpleMark(value: Int, weight: Int = 1) = Mark(
     updatedAt = null,
     value = value.toString(),
     values = null,
-    weight = weight
+    weight = weight.coerceIn(1, 100)
 )
 
 @Composable
@@ -649,3 +789,10 @@ inline fun <reified Original> jsonSaver() = Saver<Original, String>(
     save = { Gson().toJson(it) },
     restore = { it.fromJson() }
 )
+
+fun fullName(lastName: String?, firstName: String?, middleName: String?): String =
+    listOfNotNull(
+        lastName?.takeIf { it.isNotBlank() },
+        firstName?.takeIf { it.isNotBlank() },
+        middleName?.takeIf { it.isNotBlank() }
+    ).joinToString(" ")

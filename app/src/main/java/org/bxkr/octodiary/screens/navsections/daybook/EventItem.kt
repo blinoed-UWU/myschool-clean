@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -41,7 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -57,6 +58,8 @@ import org.bxkr.octodiary.getMarkConfig
 import org.bxkr.octodiary.modalBottomSheetContentLive
 import org.bxkr.octodiary.modalBottomSheetStateLive
 import org.bxkr.octodiary.models.events.Event
+import org.bxkr.octodiary.models.localevents.LocalEventsStore
+import org.bxkr.octodiary.openUri
 import org.bxkr.octodiary.parseLongDate
 import org.bxkr.octodiary.snackbarHostStateLive
 
@@ -64,29 +67,18 @@ import org.bxkr.octodiary.snackbarHostStateLive
 fun EventItem(event: Event, index: Int = -1, showLessonNumbers: Boolean = true) {
     var isExpanded by remember { mutableStateOf(false) }
     val enterTransition = remember {
-        expandVertically(
-            expandFrom = Alignment.Top, animationSpec = tween(200)
-        )
+        expandVertically(expandFrom = Alignment.Top, animationSpec = tween(200))
     }
     val exitTransition = remember {
-        shrinkVertically(
-            shrinkTowards = Alignment.Top, animationSpec = tween(200)
-        )
+        shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(200))
     }
     val markConfig = getMarkConfig()
-    Column(Modifier.clickable {
-        isExpanded = !isExpanded
-    }) {
-        Column(
-            Modifier.padding(
-                top = 16.dp, start = 16.dp, end = 16.dp
-            )
-        ) {
+    val context = LocalContext.current
+    Column(Modifier.clickable { isExpanded = !isExpanded }) {
+        Column(Modifier.padding(top = 16.dp, start = 16.dp, end = 16.dp)) {
             Row(
                 Modifier
-                    .padding(
-                        bottom = 16.dp
-                    )
+                    .padding(bottom = 16.dp)
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -130,23 +122,19 @@ fun EventItem(event: Event, index: Int = -1, showLessonNumbers: Boolean = true) 
                         event.startAt.parseLongDate().formatToTime(),
                         event.finishAt.parseLongDate().formatToTime()
                     ) else stringResource(id = R.string.all_day),
-                    Modifier
-                        .alpha(0.8f),
+                    Modifier.alpha(0.8f),
                     maxLines = 1,
                     softWrap = false
                 )
-
             }
             AnimatedVisibility(
                 visible = isExpanded, enter = enterTransition, exit = exitTransition
             ) {
                 when (event.source) {
-                    in listOf("AE", "CE", "PLAN") -> Box {
+                    in listOf("AE", "EC", "PLAN") -> Box {
                         Column(
                             Modifier
-                                .padding(
-                                    bottom = 16.dp
-                                )
+                                .padding(bottom = 16.dp)
                                 .fillMaxWidth()
                         ) {
                             if (event.roomNumber != null) {
@@ -193,7 +181,8 @@ fun EventItem(event: Event, index: Int = -1, showLessonNumbers: Boolean = true) 
                             onClick = {
                                 modalBottomSheetContentLive.postValue { LessonSheetContent(event.id) }
                                 modalBottomSheetStateLive.postValue(true)
-                            }, modifier = Modifier
+                            },
+                            modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(bottom = 16.dp)
                         ) {
@@ -206,9 +195,7 @@ fun EventItem(event: Event, index: Int = -1, showLessonNumbers: Boolean = true) 
 
                     "EVENTS" -> Column(
                         Modifier
-                            .padding(
-                                bottom = 16.dp
-                            )
+                            .padding(bottom = 16.dp)
                             .fillMaxWidth()
                     ) {
                         Text(
@@ -225,8 +212,30 @@ fun EventItem(event: Event, index: Int = -1, showLessonNumbers: Boolean = true) 
                                 Text(event.place)
                             }
                         }
+                        if (event.authorId == "local") {
+                            OutlinedButton(
+                                onClick = {
+                                    val matching = LocalEventsStore.load(context).firstOrNull {
+                                        it.id.hashCode().toLong() == event.id
+                                    }
+                                    if (matching != null) {
+                                        LocalEventsStore.delete(context, matching.id)
+                                        updatedScheduleLive.postValue(!(updatedScheduleLive.value ?: false))
+                                    }
+                                },
+                                modifier = Modifier.padding(top = 12.dp),
+                                contentPadding = ButtonDefaults.ButtonWithIconContentPadding
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    stringResource(R.string.delete),
+                                    Modifier.size(ButtonDefaults.IconSize)
+                                )
+                                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                                Text(stringResource(R.string.delete))
+                            }
+                        }
                         if (event.conferenceLink != null) {
-                            val uriHandler = LocalUriHandler.current
                             val clipboardManager = LocalClipboardManager.current
                             val coroutineScope = rememberCoroutineScope()
                             val urlCopiedMessage = stringResource(R.string.url_copied_to_clipboard)
@@ -234,34 +243,25 @@ fun EventItem(event: Event, index: Int = -1, showLessonNumbers: Boolean = true) 
                             val interactionSource = remember { MutableInteractionSource() }
                             val viewConfiguration = LocalViewConfiguration.current
 
-
                             LaunchedEffect(interactionSource) {
                                 var isLongClick = false
-
                                 interactionSource.interactions.collectLatest { interaction ->
                                     when (interaction) {
                                         is PressInteraction.Press -> {
                                             isLongClick = false
                                             delay(viewConfiguration.longPressTimeoutMillis)
                                             isLongClick = true
-                                            clipboardManager.setText(
-                                                AnnotatedString(event.conferenceLink)
-                                            )
+                                            clipboardManager.setText(AnnotatedString(event.conferenceLink))
                                             coroutineScope.launch {
-                                                snackbarHostStateLive.value?.showSnackbar(
-                                                    urlCopiedMessage
-                                                )
+                                                snackbarHostStateLive.value?.showSnackbar(urlCopiedMessage)
                                             }
                                         }
-
                                         is PressInteraction.Release -> {
                                             if (!isLongClick && URLUtil.isValidUrl(event.conferenceLink)) {
-                                                uriHandler.openUri(event.conferenceLink)
+                                                context.openUri(event.conferenceLink)
                                             } else if (!URLUtil.isValidUrl(event.conferenceLink)) {
                                                 coroutineScope.launch {
-                                                    snackbarHostStateLive.value?.showSnackbar(
-                                                        unsupportedUrlMessage
-                                                    )
+                                                    snackbarHostStateLive.value?.showSnackbar(unsupportedUrlMessage)
                                                 }
                                             }
                                         }

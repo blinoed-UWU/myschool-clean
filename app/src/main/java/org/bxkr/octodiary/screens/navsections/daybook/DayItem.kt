@@ -29,12 +29,15 @@ fun LazyListScope.DayItem(
     reversed: Boolean = false,
     addBelow: @Composable () -> Unit = {},
 ) {
-    itemsIndexed(day.let { if (reversed) it.asReversed() else it }) { index, it ->
+    val displayed = if (reversed) day.asReversed() else day
+    val planEvents = day.filter { it.source == "PLAN" }
+    itemsIndexed(displayed) { index, it ->
         val cardShape =
-            if (day.size == 1) MaterialTheme.shapes.large else if (day.indexOf(it) == 0) MaterialTheme.shapes.extraSmall.copy(
+            if (displayed.size == 1) MaterialTheme.shapes.large
+            else if (index == 0) MaterialTheme.shapes.extraSmall.copy(
                 topStart = MaterialTheme.shapes.large.topStart,
                 topEnd = MaterialTheme.shapes.large.topEnd
-            ) else if (day.indexOf(it) == day.lastIndex) MaterialTheme.shapes.extraSmall.copy(
+            ) else if (index == displayed.lastIndex) MaterialTheme.shapes.extraSmall.copy(
                 bottomStart = MaterialTheme.shapes.large.bottomStart,
                 bottomEnd = MaterialTheme.shapes.large.bottomEnd
             ) else MaterialTheme.shapes.extraSmall
@@ -55,15 +58,19 @@ fun LazyListScope.DayItem(
         ) {
             EventItem(
                 event = it,
-                day.filter { it1 -> it1.source == "PLAN" }.indexOf(it),
-                showLessonNumbers
+                index = planEvents.indexOf(it),
+                showLessonNumbers = showLessonNumbers
             )
         }
-        if ((index != day.lastIndex) && showBreaks) {
+        if ((index != displayed.lastIndex) && showBreaks) {
             val currentEndDate = it.finishAt.parseLongDate()
-            val nextStartDate = day[index + 1].startAt.parseLongDate()
-            val breakDuration = (nextStartDate.time - currentEndDate.time).div(60000).toInt()
-            if (breakDuration > 0) {
+            val nextStartDate = displayed[index + 1].startAt.parseLongDate()
+            val breakDuration = if (reversed) {
+                (currentEndDate.time - nextStartDate.time).div(60000).toInt()
+            } else {
+                (nextStartDate.time - currentEndDate.time).div(60000).toInt()
+            }
+            if (breakDuration in 1..240) {
                 Row(
                     Modifier
                         .fillMaxWidth()

@@ -9,7 +9,7 @@ data class Teacher(
     @SerializedName("last_name")
     val lastName: String,
     @SerializedName("middle_name")
-    val middleName: String,
+    val middleName: String?,
     @SerializedName("subject_names")
     val subjectNames: List<String>
 )

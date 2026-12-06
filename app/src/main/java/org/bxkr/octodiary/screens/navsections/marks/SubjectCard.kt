@@ -12,22 +12,23 @@ import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowDropUp
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Done
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +57,7 @@ import kotlinx.coroutines.delay
 import org.bxkr.octodiary.CloverShape
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.R
+import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.components.MarkComp
 import org.bxkr.octodiary.components.MarkConfig
 import org.bxkr.octodiary.components.settings.CommonPrefs
@@ -65,6 +68,10 @@ import org.bxkr.octodiary.modalBottomSheetStateLive
 import org.bxkr.octodiary.models.events.Mark
 import org.bxkr.octodiary.models.marklistsubject.Period
 import org.bxkr.octodiary.pxToDp
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import kotlin.math.roundToInt
 
 enum class DragValue { Start, Center, End }
@@ -81,30 +88,34 @@ fun SubjectCard(
     showHintOnce: Boolean = false,
 ) {
     val density = LocalDensity.current
-    val draggableAnchors = with(density) {
-        DraggableAnchors {
-            DragValue.Start at 56.dp.toPx()
-            DragValue.Center at 0f
-            DragValue.End at -56.dp.toPx()
+    val draggableAnchors = remember(density) {
+        with(density) {
+            DraggableAnchors {
+                DragValue.Start at 56.dp.toPx()
+                DragValue.Center at 0f
+                DragValue.End at -56.dp.toPx()
+            }
         }
     }
     var blockShowingSheet by remember { mutableStateOf(showHintOnce) }
-    val anchoredDraggableState = AnchoredDraggableState(
-        initialValue = DragValue.Center,
-        anchors = draggableAnchors,
-        positionalThreshold = { distance -> distance * .5f },
-        velocityThreshold = { with(density) { 56.dp.toPx() } },
-        animationSpec = tween(if (showHint) 800 else 500),
-        confirmValueChange = {
-            if ((it == DragValue.Start || it == DragValue.End) && !showHint && !blockShowingSheet) {
-                modalBottomSheetContentLive.value =
-                    { MarkCalculator(period, subjectId, subjectName, markConfig) }
-                modalBottomSheetStateLive.postValue(true)
+    val anchoredDraggableState = remember(period, subjectId, showHint) {
+        AnchoredDraggableState(
+            initialValue = DragValue.Center,
+            anchors = draggableAnchors,
+            positionalThreshold = { distance -> distance * .5f },
+            velocityThreshold = { with(density) { 56.dp.toPx() } },
+            animationSpec = tween(if (showHint) 800 else 500),
+            confirmValueChange = {
+                if ((it == DragValue.Start || it == DragValue.End) && !showHint && !blockShowingSheet) {
+                    modalBottomSheetContentLive.value =
+                        { MarkCalculator(period, subjectId, subjectName, markConfig) }
+                    modalBottomSheetStateLive.postValue(true)
+                }
+                if (blockShowingSheet) blockShowingSheet = false
+                false
             }
-            if (blockShowingSheet) blockShowingSheet = false
-            false
-        }
-    )
+        )
+    }
     if (showHint) {
         LaunchedEffect(Unit) {
             while (true) {
@@ -125,7 +136,7 @@ fun SubjectCard(
     }
     val isGlow = subjectId == scrollToSubjectIdLive.value
     var size by remember { mutableStateOf(IntSize(0, 0)) }
-    AnimatedContent(targetState = isGlow) { isGlowA ->
+    AnimatedContent(targetState = isGlow, label = "glow_anim") { isGlowA ->
         Box {
             Row(
                 Modifier
@@ -150,9 +161,9 @@ fun SubjectCard(
                     MaterialTheme.colorScheme.outline
                 )
             }
-            Card(
-                Modifier
-                    .padding(4.dp)
+            LiquidGlassCard(
+                modifier = Modifier
+                    .padding(vertical = 3.dp, horizontal = 2.dp)
                     .offset {
                         IntOffset(
                             x = anchoredDraggableState
@@ -163,16 +174,21 @@ fun SubjectCard(
                     }
                     .onGloballyPositioned { size = it.size }
                     .anchoredDraggable(anchoredDraggableState, Orientation.Horizontal)
-                    .fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = CardDefaults.outlinedCardBorder().copy(
-                    3.dp,
-                    Brush.linearGradient(
-                        0f to MaterialTheme.colorScheme.primary,
-                        1f to MaterialTheme.colorScheme.tertiary
-                    )
-                ).takeIf { isGlowA }
+                    .fillMaxWidth()
+                    .then(
+                        if (isGlowA) {
+                            Modifier.border(
+                                1.5.dp,
+                                Brush.linearGradient(
+                                    0f to LocalAmoledGlow.current.primaryGlow,
+                                    1f to LocalAmoledGlow.current.tertiaryGlow
+                                ),
+                                RoundedCornerShape(20.dp)
+                            )
+                        } else Modifier
+                    ),
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 CardContent(period, subjectId, subjectName, showRating, markConfig)
             }
@@ -188,68 +204,100 @@ private fun CardContent(
     showRating: Boolean,
     markConfig: MarkConfig,
 ) {
-    Column(Modifier.padding(16.dp)) {
+    val glow = LocalAmoledGlow.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .height(32.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 subjectName,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
+                Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Row {
-                AverageChip(period.value, period.dynamic) {
-                    modalBottomSheetContentLive.value =
-                        { MarkCalculator(period, subjectId, subjectName, markConfig) }
-                    modalBottomSheetStateLive.postValue(true)
-                }
-                if (period.fixedValue != null) {
-                    FinalChip(period.fixedValue)
-                }
-            }
-        }
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-        ) {
-            LazyRow(Modifier.weight(1f, fill = true)) {
-                items(period.marks) {
-                    MarkComp(
-                        Mark.fromMarkListSubject(it),
-                        subjectId = subjectId,
-                        markConfig = markConfig
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LiquidGlassPill(
+                    selected = true,
+                    accentGlow = if (period.dynamic == "UP") glow.waterSurface else glow.tertiaryGlow,
+                    sound = CosmicSound.SoftTap,
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
+                    onClick = {
+                        modalBottomSheetContentLive.value =
+                            { MarkCalculator(period, subjectId, subjectName, markConfig) }
+                        modalBottomSheetStateLive.postValue(true)
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (period.dynamic == "UP") Icons.Rounded.ArrowDropUp else Icons.Rounded.ArrowDropDown,
+                        contentDescription = period.dynamic,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = period.value,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-            }
-            if ((LocalContext.current.mainPrefs.get<Boolean>(CommonPrefs.subjectRating.prefKey) != false) and showRating
-            ) {
-                DataService.subjectRanking.firstOrNull { it.subjectId == subjectId }
-                    ?.let {
-                        FilledIconButton(onClick = {
-                            modalBottomSheetStateLive.postValue(true)
-                            modalBottomSheetContentLive.postValue {
-                                SubjectRatingBottomSheet(
-                                    subjectId,
-                                    subjectName
-                                )
+                if (period.fixedValue != null) {
+                    LiquidGlassPill(
+                        selected = true,
+                        accentGlow = Color(0xFFFFD070),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                        onClick = null
+                    ) {
+                        Icon(
+                            Icons.Rounded.Done,
+                            contentDescription = stringResource(R.string.final_mark),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(period.fixedValue, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if ((LocalContext.current.mainPrefs.get<Boolean>(CommonPrefs.subjectRating.prefKey) != false) && showRating) {
+                    DataService.subjectRanking.firstOrNull { it.subjectId == subjectId }?.let { rankItem ->
+                        LiquidGlassIconButton(
+                            size = 28.dp,
+                            accentGlow = glow.secondaryGlow,
+                            sound = CosmicSound.CosmicChime,
+                            onClick = {
+                                modalBottomSheetStateLive.postValue(true)
+                                modalBottomSheetContentLive.postValue {
+                                    SubjectRatingBottomSheet(subjectId, subjectName)
+                                }
                             }
-                        }, shape = CloverShape, modifier = Modifier) {
-
+                        ) {
                             Text(
-                                it.rank.rankPlace.toString(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                text = "#${rankItem.rank.rankPlace}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = glow.secondaryGlow
                             )
                         }
                     }
+                }
+            }
+        }
+        LazyRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items(period.marks) {
+                MarkComp(
+                    Mark.fromMarkListSubject(it),
+                    subjectId = subjectId,
+                    markConfig = markConfig
+                )
             }
         }
     }
@@ -262,7 +310,8 @@ fun AverageChip(value: String, dynamic: String, showArrow: Boolean = true, onCli
         label = {
             AnimatedContent(value, label = "average_anim") { newValue ->
                 Text(
-                    newValue, color = when (dynamic) {
+                    newValue,
+                    color = when (dynamic) {
                         "UP" -> MaterialTheme.colorScheme.onPrimaryContainer
                         else -> MaterialTheme.colorScheme.onTertiaryContainer
                     }
@@ -270,7 +319,13 @@ fun AverageChip(value: String, dynamic: String, showArrow: Boolean = true, onCli
             }
         },
         selected = true,
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = if (dynamic == "UP") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = if (dynamic == "UP") {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.tertiaryContainer
+            }
+        ),
         leadingIcon = {
             if (showArrow) {
                 if (dynamic == "UP") {

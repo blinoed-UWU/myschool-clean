@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -23,35 +24,35 @@ import org.bxkr.octodiary.models.marklistdate.Mark
 import org.bxkr.octodiary.parseFromDay
 import org.bxkr.octodiary.parseSimpleLongDate
 
-
 @Composable
 fun MarksByDate() {
     val filterState = remember { mutableStateOf(DateMarkFilterType.ByUpdated) }
-    contentDependentActionLive.postValue { DateMarkFilter(state = filterState) }
-    val daySplitMarks = DataService.marksDate.payload.sortedByDescending {
-        when (filterState.value) {
-            DateMarkFilterType.ByUpdated -> it.updatedAt.parseSimpleLongDate()
-            DateMarkFilterType.ByLessonDate -> it.lessonDate.parseFromDay()
-        }
-    }.fold(mutableListOf<MutableList<Mark>>()) { sum, it ->
-        val condition: () -> Boolean = when (filterState.value) {
-            DateMarkFilterType.ByUpdated -> {
-                {
-                    sum.last().first().updatedAt.parseSimpleLongDate()
-                        .formatToDay() != it.updatedAt.parseSimpleLongDate().formatToDay()
+    LaunchedEffect(Unit) {
+        contentDependentActionLive.postValue { DateMarkFilter(state = filterState) }
+    }
+    val daySplitMarks = remember(DataService.marksDate, filterState.value) {
+        DataService.marksDate.payload.sortedByDescending {
+            when (filterState.value) {
+                DateMarkFilterType.ByUpdated -> it.updatedAt.parseSimpleLongDate()
+                DateMarkFilterType.ByLessonDate -> it.lessonDate.parseFromDay()
+            }
+        }.fold(mutableListOf<MutableList<Mark>>()) { sum, it ->
+            val shouldSplit = if (sum.isEmpty()) true else when (filterState.value) {
+                DateMarkFilterType.ByUpdated -> {
+                    sum.last().first().updatedAt.parseSimpleLongDate().formatToDay() !=
+                        it.updatedAt.parseSimpleLongDate().formatToDay()
+                }
+                DateMarkFilterType.ByLessonDate -> {
+                    sum.last().first().lessonDate != it.lessonDate
                 }
             }
-
-            DateMarkFilterType.ByLessonDate -> {
-                { sum.last().first().lessonDate != it.lessonDate }
+            if (shouldSplit) {
+                sum.add(mutableListOf(it))
+            } else {
+                sum.last().add(it)
             }
+            sum
         }
-        if (sum.isEmpty() || condition()) {
-            sum.add(mutableListOf(it))
-        } else {
-            sum.last().add(it)
-        }
-        sum
     }
     LazyColumn(Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp)) {
         items(daySplitMarks) {
