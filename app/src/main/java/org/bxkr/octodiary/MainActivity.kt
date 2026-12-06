@@ -626,17 +626,17 @@ class MainActivity : FragmentActivity() {
                                                             .background(
                                                                 Brush.verticalGradient(
                                                                     colors = listOf(
-                                                                        glow.primaryGlow.copy(alpha = 0.28f),
-                                                                        glow.waterSurface.copy(alpha = 0.12f)
+                                                                        Color.White.copy(alpha = 0.16f),
+                                                                        Color.White.copy(alpha = 0.06f)
                                                                     )
                                                                 )
                                                             )
                                                             .border(
-                                                                1.dp,
-                                                                Brush.linearGradient(
+                                                                0.75.dp,
+                                                                Brush.verticalGradient(
                                                                     colors = listOf(
-                                                                        Color.White.copy(alpha = 0.55f),
-                                                                        glow.primaryGlow.copy(alpha = 0.45f)
+                                                                        Color.White.copy(alpha = 0.36f),
+                                                                        Color.White.copy(alpha = 0.08f)
                                                                     )
                                                                 ),
                                                                 CircleShape
@@ -674,7 +674,7 @@ class MainActivity : FragmentActivity() {
                                                     fontSize = 10.sp,
                                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                                 ),
-                                                color = if (selected) glow.primaryGlow else Color.White.copy(alpha = 0.55f),
+                                                color = if (selected) Color.White else Color.White.copy(alpha = 0.52f),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )

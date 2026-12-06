@@ -635,7 +635,7 @@ private fun BreakThreadConnector(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DropletSpreadOverlay(
+internal fun DropletSpreadOverlay(
     event: Event,
     nowMillis: Long,
     onDismiss: () -> Unit,

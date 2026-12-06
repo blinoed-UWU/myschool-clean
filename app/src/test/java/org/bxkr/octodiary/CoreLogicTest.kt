@@ -217,6 +217,33 @@ class CoreLogicTest {
         assertTrue(parsed.apkDownloadUrl.endsWith(".apk"))
     }
 
+    @Test
+    fun computeWeekDays_returnsSevenConsecutiveDaysAcrossMonthBoundary() {
+        val anchor = "2026-09-30".parseFromDayOrNull()!!
+        val monWeek = org.bxkr.octodiary.screens.navsections.daybook.computeWeekDays(anchor, weekStartsAlwaysMonday = true)
+        assertEquals(7, monWeek.size)
+        assertEquals("2026-09-28", monWeek.first().formatToDay())
+        assertEquals("2026-10-04", monWeek.last().formatToDay())
+
+        val sunWeek = org.bxkr.octodiary.screens.navsections.daybook.computeWeekDays(anchor, weekStartsAlwaysMonday = false)
+        assertEquals(7, sunWeek.size)
+    }
+
+    @Test
+    fun hoseWaterPosition_interpolatesChronologically() {
+        val dummyEvent = com.google.gson.Gson().fromJson("{}", org.bxkr.octodiary.models.events.Event::class.java)
+        val bulges = listOf(
+            org.bxkr.octodiary.screens.navsections.daybook.HoseBulge(
+                event = dummyEvent, lessonIndex = 1, centerX = 200f,
+                topY = 100f, bottomY = 200f, halfWidth = 120f,
+                startMs = 1000L, finishMs = 2000L
+            )
+        )
+        assertEquals(100f, org.bxkr.octodiary.screens.navsections.daybook.computeHoseWaterPositionY(bulges, emptyList(), 500L)!!, 0.01f)
+        assertEquals(150f, org.bxkr.octodiary.screens.navsections.daybook.computeHoseWaterPositionY(bulges, emptyList(), 1500L)!!, 0.01f)
+        assertEquals(200f, org.bxkr.octodiary.screens.navsections.daybook.computeHoseWaterPositionY(bulges, emptyList(), 2500L)!!, 0.01f)
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

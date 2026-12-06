@@ -145,29 +145,24 @@ fun HomeworksScreen() {
         enabledSubjectsLive.postValue(DataService.homeworks.map { it.subjectId }.distinct())
         contentDependentActionIconLive.postValue(Icons.Rounded.FilterAlt)
         contentDependentActionLive.postValue {
-            DataService.homeworks.map { it.subjectId to it.subjectName }.toSet().forEach {
-                var checked by rememberSaveable(key = it.first.toString()) {
-                    mutableStateOf(it.first in enabledSubjectsLive.value.orEmpty())
-                }
+            val activeSubjects by enabledSubjectsLive.observeAsState(emptyList())
+            DataService.homeworks.map { it.subjectId to it.subjectName.orEmpty() }.toSet().forEach { (id, name) ->
+                val checked = id in activeSubjects
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked, { isChecked ->
-                                checked = isChecked
-                                enable(isChecked, it.first)
+                                enable(isChecked, id)
                             })
                             Text(
-                                it.second,
+                                name.ifBlank { "Предмет" },
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
                     },
-                    onClick = {
-                        checked = !checked
-                        enable(checked, it.first)
-                    }
+                    onClick = { enable(!checked, id) }
                 )
             }
         }
@@ -188,14 +183,15 @@ fun HomeworksScreen() {
                     HwStatusFilter.DONE -> it.isDone
                 }
             }
-            .sortedBy { it.date.parseFromDayOrNull()?.time ?: Long.MAX_VALUE }
+            .sortedBy { it.date.orEmpty().parseFromDayOrNull()?.time ?: Long.MAX_VALUE }
     }
 
     val dayGroups = remember(visibleHomeworks) {
-        visibleHomeworks.groupBy { it.date }.toList()
+        visibleHomeworks.groupBy { it.date.orEmpty() }.toList()
     }
+    var selectedDayIndex by remember(dayGroups.size, statusFilter) { mutableIntStateOf(0) }
+    val safeDayIndex = selectedDayIndex.coerceIn(0, (dayGroups.size - 1).coerceAtLeast(0))
 
-    // Horizon retreat animation when user taps a star (other stars drift behind horizon!)
     val horizonProgress by animateFloatAsState(
         targetValue = if (selectedHomework != null) 1f else 0f,
         animationSpec = spring(
@@ -205,16 +201,13 @@ fun HomeworksScreen() {
         label = "horizon_push"
     )
 
-    // Static star phase (no idle GPU loop; stars animate via spring scatter & horizon-push zoom)
-    val skyPhase = 0.7f
-
     Column(modifier = Modifier.fillMaxSize()) {
-        // Liquid Glass status & constellation controls bar
+        // Compact status + date-sector controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -244,14 +237,14 @@ fun HomeworksScreen() {
                 Text("${stringResource(R.string.hw_status_done)} ($doneCount)", style = MaterialTheme.typography.labelMedium)
             }
             LiquidGlassIconButton(
-                size = 36.dp,
+                size = 34.dp,
                 sound = CosmicSound.CosmicChime,
                 onClick = { constellationSeed++ }
             ) {
                 Icon(
                     Icons.Rounded.Refresh,
                     contentDescription = stringResource(R.string.shuffle_constellation),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
         }
@@ -268,8 +261,8 @@ fun HomeworksScreen() {
                         Icon(
                             Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = glow.primaryGlow,
-                            modifier = Modifier.size(34.dp)
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(30.dp)
                         )
                         Spacer(Modifier.height(8.dp))
                         KineticLetterText(
@@ -282,170 +275,155 @@ fun HomeworksScreen() {
                 }
             }
         } else {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp)
-            ) {
-                val density = LocalDensity.current
-                val maxWidthPx = with(density) { maxWidth.toPx() }
-                val starSlotHeightDp = 176.dp
-                val starSlotSizePx = with(density) { starSlotHeightDp.toPx() }
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    dayGroups.forEachIndexed { dayIndex, (dateStr, dayHomeworks) ->
-                        val date = remember(dateStr) { dateStr.parseFromDay() }
-                        val dayNodes = remember(dateStr, dayHomeworks.size, constellationSeed) {
-                            val seed = dateStr.hashCode().toLong() * 131L + constellationSeed.toLong() * 997L + dayHomeworks.size
-                            computeStarConstellation(dayHomeworks.size, seed)
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .padding(start = 6.dp, top = 10.dp, bottom = 4.dp)
-                                .graphicsLayer {
-                                    alpha = 1f - horizonProgress
-                                    translationY = -horizonProgress * 45f
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (dayGroups.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    dayGroups.forEachIndexed { idx, (dateStr, list) ->
+                        val date = remember(dateStr) { dateStr.parseFromDayOrNull() ?: java.util.Date() }
+                        LiquidGlassPill(
+                            selected = idx == safeDayIndex,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            onClick = { selectedDayIndex = idx }
                         ) {
-                            KineticLetterText(
-                                text = date.formatToLongHumanDay(),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = glow.primaryGlow,
-                                triggerKey = constellationSeed
-                            )
                             Text(
-                                text = date.formatToWeekday(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.6f)
+                                text = "${date.formatToLongHumanDay(includeYear = false)} (${list.size})",
+                                style = MaterialTheme.typography.labelSmall
                             )
-                        }
-
-                        // Constellation lines + interactive stars per day
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            // Subtle constellation threads connecting consecutive stars
-                            if (dayHomeworks.size > 1) {
-                                val slotPx = with(density) { starSlotHeightDp.toPx() }
-                                Canvas(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(starSlotHeightDp * dayHomeworks.size)
-                                        .graphicsLayer { alpha = (1f - horizonProgress).coerceIn(0f, 1f) }
-                                ) {
-                                    for (i in 0 until dayNodes.lastIndex) {
-                                        val a = dayNodes[i]
-                                        val b = dayNodes[i + 1]
-                                        val ax = (a.normalizedX * maxWidthPx).coerceIn(starSlotSizePx * 0.45f, maxWidthPx - starSlotSizePx * 0.45f)
-                                        val ay = slotPx * i + slotPx * 0.5f
-                                        val bx = (b.normalizedX * maxWidthPx).coerceIn(starSlotSizePx * 0.45f, maxWidthPx - starSlotSizePx * 0.45f)
-                                        val by = slotPx * (i + 1) + slotPx * 0.5f
-                                        drawLine(
-                                            brush = Brush.linearGradient(
-                                                colors = listOf(
-                                                    glow.primaryGlow.copy(alpha = 0.25f),
-                                                    glow.tertiaryGlow.copy(alpha = 0.18f)
-                                                ),
-                                                start = Offset(ax, ay),
-                                                end = Offset(bx, by)
-                                            ),
-                                            start = Offset(ax, ay),
-                                            end = Offset(bx, by),
-                                            strokeWidth = 1.4f
-                                        )
-                                    }
-                                }
-                            }
-
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                dayHomeworks.forEachIndexed { idx, hw ->
-                                    val node = dayNodes.getOrNull(idx)
-                                        ?: StarNode(idx, 0.5f, 0f, 0f, 0f, 0f, 0f)
-                                    val analysis = remember(hw.homeworkEntryStudentId, hw.homework, hw.description, hw.materials.size) {
-                                        analyzeHomeworkComplexity(
-                                            text = hw.homework,
-                                            description = hw.description,
-                                            materialsCount = hw.materials.size
-                                        )
-                                    }
-
-                                    val entryAnim = remember(hw.homeworkEntryStudentId, constellationSeed) { Animatable(0f) }
-                                    LaunchedEffect(hw.homeworkEntryStudentId, constellationSeed) {
-                                        entryAnim.snapTo(0f)
-                                        delay((dayIndex * 2 + idx) * 55L)
-                                        entryAnim.animateTo(
-                                            targetValue = 1f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.70f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        )
-                                    }
-
-                                    val starDiameterDp = starSlotHeightDp * analysis.tier.sizeFactor.coerceAtMost(1.06f)
-                                    val starDiameterPx = with(density) { starDiameterDp.toPx() }
-                                    val centerX = (node.normalizedX * maxWidthPx).coerceIn(
-                                        starDiameterPx * 0.50f,
-                                        (maxWidthPx - starDiameterPx * 0.50f).coerceAtLeast(starDiameterPx * 0.50f)
-                                    )
-                                    val leftPx = (centerX - starDiameterPx * 0.5f).coerceAtLeast(0f)
-
-                                    val isSelected = selectedHomework?.homeworkEntryStudentId == hw.homeworkEntryStudentId
-                                    val dirX = if (node.normalizedX < 0.5f) -1f else 1f
-                                    val dirY = if (idx % 2 == 0) -1f else 1f
-
-                                    val appear = entryAnim.value
-                                    val scatterX = (1f - appear) * node.entryOffsetX * (maxWidthPx * 0.45f)
-                                    val scatterY = (1f - appear) * node.entryOffsetY * 220f
-                                    val horizonRetreatX = if (isSelected) 0f else dirX * horizonProgress * (maxWidthPx * 0.9f)
-                                    val horizonRetreatY = if (isSelected) 0f else dirY * horizonProgress * 520f
-                                    val floatY = sin(skyPhase + node.twinklePhase) * 4f
-
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(starSlotHeightDp)
-                                    ) {
-                                        HomeworkStarNode(
-                                            homework = hw,
-                                            analysis = analysis,
-                                            twinklePhase = skyPhase + node.twinklePhase,
-                                            baseTiltDeg = node.tiltDeg,
-                                            modifier = Modifier
-                                                .offset {
-                                                    IntOffset(
-                                                        (leftPx + scatterX + horizonRetreatX).roundToInt(),
-                                                        (node.verticalJitterDp + scatterY + horizonRetreatY + floatY).roundToInt()
-                                                    )
-                                                }
-                                                .size(starDiameterDp)
-                                                .graphicsLayer {
-                                                    val baseAlpha = appear.coerceIn(0f, 1f)
-                                                    alpha = if (isSelected) {
-                                                        baseAlpha * (1f - horizonProgress * 0.6f)
-                                                    } else {
-                                                        baseAlpha * (1f - horizonProgress)
-                                                    }
-                                                    val s = (0.35f + 0.65f * appear) *
-                                                        if (isSelected) (1f + horizonProgress * 0.55f) else (1f - horizonProgress * 0.72f)
-                                                    scaleX = s.coerceAtLeast(0.1f)
-                                                    scaleY = s.coerceAtLeast(0.1f)
-                                                },
-                                            onClick = {
-                                                soundPlayer.play(CosmicSound.StarChime)
-                                                selectedHomework = hw
-                                            }
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
+                }
+            }
 
-                    Spacer(Modifier.height(100.dp))
+            val (dateStr, dayHomeworks) = dayGroups[safeDayIndex]
+            val date = remember(dateStr) { dateStr.parseFromDayOrNull() ?: java.util.Date() }
+            val dayNodes = remember(dateStr, dayHomeworks.size, constellationSeed) {
+                val seed = dateStr.hashCode().toLong() * 131L + constellationSeed.toLong() * 997L + dayHomeworks.size
+                computeStarConstellation(dayHomeworks.size, seed)
+            }
+
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .graphicsLayer {
+                        alpha = (1f - horizonProgress).coerceIn(0f, 1f)
+                        translationY = -horizonProgress * 32f
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = date.formatToLongHumanDay(),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.90f)
+                )
+                Text(
+                    text = date.formatToWeekday(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.50f)
+                )
+            }
+
+            // Compact single-screen star sky (no nested verticalScroll crash)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 92.dp)
+            ) {
+                val density = LocalDensity.current
+                val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+                val maxHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+                val count = dayHomeworks.size.coerceAtLeast(1)
+                val slotPx = (maxHeightPx / count).coerceIn(64f, with(density) { 148.dp.toPx() })
+                val slotDp = with(density) { slotPx.toDp() }
+
+                if (dayHomeworks.size > 1) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = (1f - horizonProgress).coerceIn(0f, 1f) }
+                    ) {
+                        val safeMargin = (slotPx * 0.40f).coerceAtMost(maxWidthPx * 0.45f)
+                        val maxX = (maxWidthPx - safeMargin).coerceAtLeast(safeMargin)
+                        for (i in 0 until dayNodes.lastIndex) {
+                            val a = dayNodes[i]
+                            val b = dayNodes[i + 1]
+                            val ax = (a.normalizedX * maxWidthPx).coerceIn(safeMargin, maxX)
+                            val ay = slotPx * i + slotPx * 0.5f
+                            val bx = (b.normalizedX * maxWidthPx).coerceIn(safeMargin, maxX)
+                            val by = slotPx * (i + 1) + slotPx * 0.5f
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.14f),
+                                start = Offset(ax, ay),
+                                end = Offset(bx, by),
+                                strokeWidth = 1.1f
+                            )
+                        }
+                    }
+                }
+
+                dayHomeworks.forEachIndexed { idx, hw ->
+                    val node = dayNodes.getOrNull(idx) ?: StarNode(idx, 0.5f, 0f, 0f, 0f, 0f, 0f)
+                    val hwText = hw.homework.orEmpty()
+                    val hwDesc = hw.description.orEmpty()
+                    val matsCount = hw.materials.size
+                    val analysis = remember(hw.homeworkEntryStudentId, hwText, hwDesc, matsCount) {
+                        analyzeHomeworkComplexity(
+                            text = hwText,
+                            description = hwDesc,
+                            materialsCount = matsCount
+                        )
+                    }
+
+                    val starDiameterDp = (slotDp * analysis.tier.sizeFactor.coerceIn(0.72f, 0.96f))
+                        .coerceAtMost(126.dp)
+                    val starDiameterPx = with(density) { starDiameterDp.toPx() }
+                    val halfStar = (starDiameterPx * 0.5f).coerceAtMost(maxWidthPx * 0.45f)
+                    val maxCenterX = (maxWidthPx - halfStar).coerceAtLeast(halfStar)
+                    val centerX = (node.normalizedX * maxWidthPx).coerceIn(halfStar, maxCenterX)
+                    val leftPx = (centerX - halfStar).coerceAtLeast(0f)
+                    val topPx = (slotPx * idx + (slotPx - starDiameterPx) * 0.5f).coerceAtLeast(0f)
+
+                    val isSelected = selectedHomework?.homeworkEntryStudentId == hw.homeworkEntryStudentId
+                    val dirX = if (node.normalizedX < 0.5f) -1f else 1f
+                    val dirY = if (idx % 2 == 0) -1f else 1f
+                    val horizonRetreatX = if (isSelected) 0f else dirX * horizonProgress * (maxWidthPx * 0.85f)
+                    val horizonRetreatY = if (isSelected) 0f else dirY * horizonProgress * 420f
+
+                    HomeworkStarNode(
+                        homework = hw,
+                        analysis = analysis,
+                        twinklePhase = 0.7f + node.twinklePhase,
+                        baseTiltDeg = node.tiltDeg,
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (leftPx + horizonRetreatX).roundToInt(),
+                                    (topPx + horizonRetreatY).roundToInt()
+                                )
+                            }
+                            .size(starDiameterDp)
+                            .graphicsLayer {
+                                alpha = if (isSelected) {
+                                    (1f - horizonProgress * 0.45f).coerceIn(0f, 1f)
+                                } else {
+                                    (1f - horizonProgress).coerceIn(0f, 1f)
+                                }
+                                val s = if (isSelected) (1f + horizonProgress * 0.45f) else (1f - horizonProgress * 0.65f)
+                                scaleX = s.coerceAtLeast(0.1f)
+                                scaleY = s.coerceAtLeast(0.1f)
+                            },
+                        onClick = {
+                            soundPlayer.play(CosmicSound.StarChime)
+                            selectedHomework = hw
+                        }
+                    )
                 }
             }
         }
@@ -455,8 +433,8 @@ fun HomeworksScreen() {
     if (activeHw != null) {
         val analysis = remember(activeHw.homeworkEntryStudentId, activeHw.homework, activeHw.description, activeHw.materials.size) {
             analyzeHomeworkComplexity(
-                text = activeHw.homework,
-                description = activeHw.description,
+                text = activeHw.homework.orEmpty(),
+                description = activeHw.description.orEmpty(),
                 materialsCount = activeHw.materials.size
             )
         }
@@ -649,7 +627,7 @@ private fun HomeworkStarDetailPortal(
         )
     }
 
-    var isDone by rememberSaveable(homework.homeworkEntryStudentId) { mutableStateOf(homework.isDone) }
+    var isDone by remember(homework.homeworkEntryStudentId) { mutableStateOf(homework.isDone) }
     var matchedLesson by remember(homework.homeworkEntryStudentId) { mutableStateOf<LessonResponse?>(null) }
 
     val matchedEvent = remember(homework.subjectId, homework.subjectName, DataService.eventCalendar) {

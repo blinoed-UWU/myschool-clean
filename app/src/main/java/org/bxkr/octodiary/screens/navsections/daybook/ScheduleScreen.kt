@@ -16,15 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.Color
-import org.bxkr.octodiary.ui.cosmic.KineticLetterText
-import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,10 +27,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,13 +46,16 @@ import org.bxkr.octodiary.components.settings.CommonPrefs
 import org.bxkr.octodiary.demoScheduleDate
 import org.bxkr.octodiary.formatToDay
 import org.bxkr.octodiary.get
-import org.bxkr.octodiary.getWeekday
 import org.bxkr.octodiary.isDateBetween
 import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.models.events.Event
 import org.bxkr.octodiary.models.localevents.LocalEventsStore
 import org.bxkr.octodiary.parseLongDate
+import org.bxkr.octodiary.ui.cosmic.KineticLetterText
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -63,11 +63,40 @@ import java.util.Date
 val updatedScheduleLive = MutableLiveData(true)
 val daySelectedLive = MutableLiveData<Date>()
 
+/**
+ * Computes the 7 consecutive [Date]s of the week containing [anchorDate], avoiding
+ * Calendar.DAY_OF_WEEK wrap-around bugs across locale boundaries.
+ */
+fun computeWeekDays(anchorDate: Date, weekStartsAlwaysMonday: Boolean): List<Date> {
+    val cal = Calendar.getInstance().apply {
+        time = anchorDate
+        if (weekStartsAlwaysMonday) firstDayOfWeek = Calendar.MONDAY
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val currentDow = cal.get(Calendar.DAY_OF_WEEK)
+    val firstDow = if (weekStartsAlwaysMonday) Calendar.MONDAY else cal.firstDayOfWeek
+    val diff = (currentDow - firstDow + 7) % 7
+    cal.add(Calendar.DAY_OF_YEAR, -diff)
+    return (0..6).map { offset ->
+        (cal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, offset)
+        }.time
+    }
+}
+
 @Composable
 fun ScheduleScreen() {
     val updateTick by updatedScheduleLive.observeAsState(true)
     val context = LocalContext.current
+    val isDemo = context.isDemo
     val showOnlyPlan = context.mainPrefs.get(CommonPrefs.showOnlyPlan.prefKey) ?: false
+    val weekStartsAlwaysMonday =
+        context.mainPrefs.get(CommonPrefs.weekStartsAlwaysMonday.prefKey) ?: false
+    val selectedDate by daySelectedLive.observeAsState(if (!isDemo) Date() else demoScheduleDate)
+
     key(updateTick) {
         val personalEvents = remember(updateTick) {
             LocalEventsStore.load(context).map { it.toScheduleEvent() }
@@ -79,9 +108,24 @@ fun ScheduleScreen() {
             if (showOnlyPlan) combined.filter { it.source == "PLAN" || it.authorId == "local" }
             else combined
         }
-        Column {
-            CalendarBar()
-            WeekPager(eventCalendar, personalEvents, showOnlyPlan)
+        Column(Modifier.fillMaxSize()) {
+            CalendarBar(
+                selectedDate = selectedDate,
+                weekStartsAlwaysMonday = weekStartsAlwaysMonday,
+                onDateSelected = { newDate ->
+                    daySelectedLive.value = newDate
+                }
+            )
+            WeekPager(
+                eventsLoaded = eventCalendar,
+                personalEvents = personalEvents,
+                showOnlyPlan = showOnlyPlan,
+                selectedDate = selectedDate,
+                weekStartsAlwaysMonday = weekStartsAlwaysMonday,
+                onDateSelected = { newDate ->
+                    daySelectedLive.value = newDate
+                }
+            )
         }
     }
 }
@@ -92,6 +136,9 @@ fun WeekPager(
     eventsLoaded: List<Event>,
     personalEvents: List<Event>,
     showOnlyPlan: Boolean,
+    selectedDate: Date,
+    weekStartsAlwaysMonday: Boolean,
+    onDateSelected: (Date) -> Unit,
 ) {
     val context = LocalContext.current
     val isDemo = context.isDemo
@@ -101,36 +148,34 @@ fun WeekPager(
     var currentDateRange by remember { mutableStateOf(DataService.eventsRange) }
     val showNumbers = context.mainPrefs.get(CommonPrefs.showLessonNumbers.prefKey) ?: true
     val showBreaks = areBreaksShown()
-    val currentDay = daySelectedLive.observeAsState(if (!isDemo) Date() else demoScheduleDate)
-    val weekStartsAlwaysMonday =
-        context.mainPrefs.get(CommonPrefs.weekStartsAlwaysMonday.prefKey) ?: false
 
-    val weekdays = remember(currentDay.value, weekStartsAlwaysMonday) {
-        val cal = Calendar.getInstance().apply { time = currentDay.value }
-        val first = if (weekStartsAlwaysMonday) Calendar.MONDAY else cal.firstDayOfWeek
-        (0..6).map { offset -> ((first + offset - 1) % 7) + 1 }
+    val weekDays = remember(selectedDate.formatToDay(), weekStartsAlwaysMonday) {
+        computeWeekDays(selectedDate, weekStartsAlwaysMonday)
     }
-
-    val initialPage = remember(weekdays, currentDay.value) {
-        weekdays.indexOf(getWeekday(currentDay.value)).coerceIn(0, 6)
+    val selectedIndex = remember(weekDays, selectedDate.formatToDay()) {
+        weekDays.indexOfFirst { it.formatToDay() == selectedDate.formatToDay() }.coerceIn(0, 6)
     }
 
     val dayPosition = rememberPagerState(
-        initialPage = initialPage,
+        initialPage = selectedIndex,
         pageCount = { 7 }
     )
 
+    val latestWeekDays by rememberUpdatedState(weekDays)
+    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+
+    // 1. Tap on CalendarBar or DayChooser -> scroll pager to selectedIndex
+    LaunchedEffect(selectedIndex) {
+        if (dayPosition.currentPage != selectedIndex) {
+            dayPosition.animateScrollToPage(selectedIndex)
+        }
+    }
+
+    // 2. User swipe settles on a different page -> update Single Source of Truth
     LaunchedEffect(dayPosition) {
-        snapshotFlow { dayPosition.currentPage }.collect { page ->
-            val currentIdx = weekdays.indexOf(getWeekday(currentDay.value))
-            if (currentIdx != page && page in weekdays.indices) {
-                daySelectedLive.postValue(currentDay.value.let {
-                    Calendar.getInstance().apply {
-                        time = it
-                        if (weekStartsAlwaysMonday) firstDayOfWeek = Calendar.MONDAY
-                        set(Calendar.DAY_OF_WEEK, weekdays[page])
-                    }.time
-                })
+        snapshotFlow { dayPosition.settledPage }.collect { settled ->
+            if (settled in 0..6 && settled != latestSelectedIndex) {
+                onDateSelected(latestWeekDays[settled])
             }
         }
     }
@@ -158,49 +203,44 @@ fun WeekPager(
         }
     }
 
-    LaunchedEffect(currentDay) {
-        snapshotFlow { currentDay.value }.collect { date ->
-            val targetIdx = weekdays.indexOf(getWeekday(date))
-            if (targetIdx in 0..6 && targetIdx != dayPosition.currentPage) {
-                dayPosition.animateScrollToPage(targetIdx)
-            }
-            if (date.isDateBetween(DataService.eventsRange) && currentDateRange != DataService.eventsRange) {
-                events = eventsLoaded
-                currentDateRange = DataService.eventsRange
-                weekLoadError = null
-            }
-            if (!date.isDateBetween(currentDateRange) && !isDemo) {
-                loadWeekForDate(date)
-            }
+    LaunchedEffect(selectedDate.formatToDay()) {
+        if (selectedDate.isDateBetween(DataService.eventsRange) && currentDateRange != DataService.eventsRange) {
+            events = eventsLoaded
+            currentDateRange = DataService.eventsRange
+            weekLoadError = null
+        } else if (!selectedDate.isDateBetween(currentDateRange) && !isDemo) {
+            loadWeekForDate(selectedDate)
         }
     }
 
-    HorizontalPager(state = dayPosition, beyondBoundsPageCount = 1) { weekdayIndex ->
-        val date = currentDay.value.let {
-            Calendar.getInstance().apply {
-                time = it
-                if (weekStartsAlwaysMonday) firstDayOfWeek = Calendar.MONDAY
-                set(Calendar.DAY_OF_WEEK, weekdays[weekdayIndex])
-            }.time
-        }
+    HorizontalPager(
+        state = dayPosition,
+        beyondBoundsPageCount = 1,
+        modifier = Modifier.fillMaxSize()
+    ) { weekdayIndex ->
+        val date = weekDays[weekdayIndex]
         val dayKey = date.formatToDay()
-        val dayEvents = events.filter {
-            it.startAt.parseLongDate().formatToDay() == dayKey
+        val dayEvents = remember(events, dayKey) {
+            events.filter { it.startAt.parseLongDate().formatToDay() == dayKey }
         }
         val dateHeader = SimpleDateFormat("d MMMM, EEEE", LocalConfiguration.current.locales[0]).format(date)
-        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+        ) {
             KineticLetterText(
                 text = dateHeader,
-                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
+                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White.copy(alpha = 0.88f),
                 triggerKey = dayKey
             )
             AnimatedVisibility(visible = isLoadingNewEvents) {
                 Box(Modifier.fillMaxSize()) {
                     CircularProgressIndicator(
                         Modifier.align(Alignment.Center),
-                        color = LocalAmoledGlow.current.waterSurface
+                        color = LocalAmoledGlow.current.primaryGlow
                     )
                 }
             }
@@ -211,15 +251,16 @@ fun WeekPager(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     ErrorMessage(errorText = weekLoadError ?: "")
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = { loadWeekForDate(date) }) {
-                        Text(stringResource(R.string.try_again))
-                    }
+                    Spacer(Modifier.height(10.dp))
+                    LiquidGlassButton(
+                        text = stringResource(R.string.try_again),
+                        onClick = { loadWeekForDate(date) }
+                    )
                 }
             }
             AnimatedVisibility(visible = !isLoadingNewEvents && weekLoadError == null) {
                 if (dayEvents.isNotEmpty()) {
-                    CosmicDropletDayCanvas(
+                    LiquidHoseSchedule(
                         dayEvents = dayEvents,
                         dayKey = dayKey,
                         showLessonNumbers = showNumbers,
@@ -239,8 +280,8 @@ fun WeekPager(
                                 Icon(
                                     Icons.Rounded.WaterDrop,
                                     contentDescription = null,
-                                    tint = LocalAmoledGlow.current.waterSurface,
-                                    modifier = Modifier.size(34.dp)
+                                    tint = Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(30.dp)
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 KineticLetterText(

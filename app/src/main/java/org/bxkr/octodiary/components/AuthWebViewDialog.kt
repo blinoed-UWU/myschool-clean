@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.R
+import org.bxkr.octodiary.isLikelyJwt
 import org.bxkr.octodiary.screens.CallbackType
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
@@ -313,14 +314,14 @@ private fun createAuthWebView(
                 val path = uri.path?.lowercase().orEmpty()
                 val fragmentMap = parseParamsFromFragment(uri.fragment)
 
-                val isCustomRedirect = scheme == "dnevnik-mes" || scheme == "rt.schoolboy.app"
-                val isPortalRedirect = (scheme == "http" || scheme == "https") &&
-                    (host.endsWith("mosreg.ru") || host.endsWith("mos.ru") || host == "localhost") &&
-                    (path.contains("callback") || path.contains("redirect") ||
-                        extractParam(uri, fragmentMap, "token") != null ||
-                        extractParam(uri, fragmentMap, "access_token") != null)
+                android.util.Log.d("AuthWebView", "Navigate: $scheme://$host$path")
 
-                if (isCustomRedirect || isPortalRedirect) {
+                val isCustomRedirect = scheme == "dnevnik-mes" || scheme == "rt.schoolboy.app"
+
+                // CRITICAL: Do NOT intercept HTTPS intermediate callbacks like
+                // https://authedu.mosreg.ru/v3/auth/esia/callback?code=...
+                // Let the server process them and issue the final dnevnik-mes:// redirect.
+                if (isCustomRedirect) {
                     val directToken = extractParam(uri, fragmentMap, "token")
                         ?: extractParam(uri, fragmentMap, "access_token")
                     val code = extractParam(uri, fragmentMap, "code")
@@ -328,7 +329,7 @@ private fun createAuthWebView(
                     val authErr = extractParam(uri, fragmentMap, "error_description")
                         ?: extractParam(uri, fragmentMap, "error")
 
-                    if (!directToken.isNullOrBlank() && directToken.count { it == '.' } == 2) {
+                    if (!directToken.isNullOrBlank() && isLikelyJwt(directToken)) {
                         if (handled.compareAndSet(false, true)) {
                             cookieManager.flush()
                             onDirectToken(directToken, request.diary)
@@ -352,13 +353,27 @@ private fun createAuthWebView(
                         return true
                     }
 
-                    if (isCustomRedirect) {
-                        // Swallow unhandled custom scheme without launching external activity
-                        return true
-                    }
+                    // Swallow unhandled custom scheme without launching external activity
+                    return true
                 }
 
-                if (scheme != "http" && scheme != "https" && !isCustomRedirect) {
+                // On HTTPS portal redirects, ONLY intercept if a complete JWT token is explicitly returned
+                if ((scheme == "http" || scheme == "https") &&
+                    (host.endsWith("mosreg.ru") || host.endsWith("mos.ru") || host == "localhost")
+                ) {
+                    val directToken = extractParam(uri, fragmentMap, "token")
+                        ?: extractParam(uri, fragmentMap, "access_token")
+                    if (!directToken.isNullOrBlank() && isLikelyJwt(directToken)) {
+                        if (handled.compareAndSet(false, true)) {
+                            cookieManager.flush()
+                            onDirectToken(directToken, request.diary)
+                        }
+                        return true
+                    }
+                    return false
+                }
+
+                if (scheme != "http" && scheme != "https") {
                     runCatching {
                         ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
                     }

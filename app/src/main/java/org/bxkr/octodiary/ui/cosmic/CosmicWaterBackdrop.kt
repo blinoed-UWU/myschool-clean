@@ -11,9 +11,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
@@ -31,18 +28,18 @@ private data class StarParticle(
 )
 
 /**
- * Zero-jank AMOLED black backdrop: shaders and star coordinates are cached once per viewport
- * via [drawWithCache] so there are zero idle frame redraws or per-frame allocations.
+ * Restrained True AMOLED #000000 backdrop with subtle silver-graphite star dust and zero
+ * neon color washes, pre-cached via [drawWithCache] for zero idle GPU cost.
  */
 @Composable
 fun CosmicWaterBackdrop(
     modifier: Modifier = Modifier,
-    starCount: Int = 56,
+    starCount: Int = 48,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
     val intensity = remember(context) {
-        (context.mainPrefs.get<Float>(PREF_COSMIC_INTENSITY) ?: 1f).coerceIn(0.25f, 1.4f)
+        (context.mainPrefs.get<Float>(PREF_COSMIC_INTENSITY) ?: 0.85f).coerceIn(0.25f, 1.3f)
     }
     val glow = LocalAmoledGlow.current
 
@@ -52,9 +49,9 @@ fun CosmicWaterBackdrop(
             StarParticle(
                 xFrac = rng.nextFloat(),
                 yFrac = rng.nextFloat(),
-                radiusPx = 0.7f + rng.nextFloat() * 1.6f,
-                alpha = 0.14f + rng.nextFloat() * 0.48f,
-                isAccent = i % 6 == 0,
+                radiusPx = 0.65f + rng.nextFloat() * 1.35f,
+                alpha = 0.10f + rng.nextFloat() * 0.34f,
+                isAccent = i % 8 == 0,
             )
         }
     }
@@ -70,50 +67,23 @@ fun CosmicWaterBackdrop(
                     return@drawWithCache onDrawBehind {}
                 }
 
-                val r1 = (maxOf(w, h) * 0.62f).coerceAtLeast(1f)
-                val c1 = Offset(w * 0.16f, h * 0.12f)
-                val neb1 = Brush.radialGradient(
+                // Subtle zenith atmospheric depth (monochrome obsidian-silver sheen, not neon)
+                val topRad = (maxOf(w, h) * 0.65f).coerceAtLeast(1f)
+                val topCenter = Offset(w * 0.50f, -h * 0.08f)
+                val topWash = Brush.radialGradient(
                     colors = listOf(
-                        glow.nebulaPrimary.copy(alpha = (glow.nebulaPrimary.alpha * 0.65f * intensity).coerceAtMost(0.18f)),
+                        Color(0xFF141B24).copy(alpha = (0.36f * intensity).coerceAtMost(0.42f)),
                         Color.Transparent
                     ),
-                    center = c1,
-                    radius = r1
-                )
-
-                val r2 = (maxOf(w, h) * 0.56f).coerceAtLeast(1f)
-                val c2 = Offset(w * 0.86f, h * 0.44f)
-                val neb2 = Brush.radialGradient(
-                    colors = listOf(
-                        glow.nebulaSecondary.copy(alpha = (glow.nebulaSecondary.alpha * 0.60f * intensity).coerceAtMost(0.16f)),
-                        Color.Transparent
-                    ),
-                    center = c2,
-                    radius = r2
-                )
-
-                val waterHorizon = Path().apply {
-                    val yBase = h * 0.90f
-                    moveTo(0f, yBase)
-                    cubicTo(w * 0.30f, yBase - 14f, w * 0.65f, yBase + 14f, w, yBase - 6f)
-                }
-                val horizonBrush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        glow.waterSurface.copy(alpha = (0.14f * intensity).coerceIn(0.03f, 0.22f)),
-                        Color.White.copy(alpha = 0.10f),
-                        glow.waterSurface.copy(alpha = (0.14f * intensity).coerceIn(0.03f, 0.22f)),
-                        Color.Transparent
-                    )
+                    center = topCenter,
+                    radius = topRad
                 )
 
                 onDrawBehind {
-                    drawCircle(brush = neb1, radius = r1, center = c1)
-                    drawCircle(brush = neb2, radius = r2, center = c2)
-
+                    drawCircle(brush = topWash, radius = topRad, center = topCenter)
                     stars.forEach { star ->
-                        val a = (star.alpha * intensity).coerceIn(0.04f, 0.72f)
-                        val color = if (star.isAccent) glow.primaryGlow.copy(alpha = a)
+                        val a = (star.alpha * intensity).coerceIn(0.03f, 0.45f)
+                        val color = if (star.isAccent) glow.primaryGlow.copy(alpha = a * 0.75f)
                         else Color.White.copy(alpha = a)
                         drawCircle(
                             color = color,
@@ -121,12 +91,6 @@ fun CosmicWaterBackdrop(
                             center = Offset(star.xFrac * w, star.yFrac * h)
                         )
                     }
-
-                    drawPath(
-                        path = waterHorizon,
-                        brush = horizonBrush,
-                        style = Stroke(width = 1.4f, cap = StrokeCap.Round)
-                    )
                 }
             }
     ) {

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -160,158 +161,130 @@ fun CosmicSolarMarks(
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Central Solar Core summary strip + Re-orbit button
-        LiquidGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            accentGlow = Color(0xFFFFC966),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    SolarCoronaSunEmblem(phase = orbitPhase, size = 34.dp)
-                    Column {
-                        KineticLetterText(
-                            text = stringResource(R.string.solar_system_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            triggerKey = solarSeed
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.solar_system_subtitle_t,
-                                clusters.size,
-                                sortedMarks.size
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f)
-                        )
-                    }
-                }
-                LiquidGlassIconButton(
-                    size = 36.dp,
-                    accentGlow = Color(0xFFFFC966),
-                    sound = CosmicSound.PlanetWhoosh,
-                    onClick = { solarSeed++ }
-                ) {
-                    Icon(
-                        Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.shuffle_planets),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+    val overallAverage = remember(sortedMarks) {
+        val nums = sortedMarks.mapNotNull { it.value.toDoubleOrNull() }
+        if (nums.isEmpty()) "—" else String.format(Locale.US, "%.2f", nums.average())
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(bottom = 86.dp)
+    ) {
+        val density = LocalDensity.current
+        val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val maxHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val cx = maxWidthPx * 0.5f
+        val cy = maxHeightPx * 0.5f
+        val maxOrbitR = (minOf(maxWidthPx, maxHeightPx) * 0.43f).coerceAtLeast(with(density) { 90.dp.toPx() })
+
+        val twoRings = clusters.size > 7
+        val innerCount = if (twoRings) (clusters.size + 1) / 2 else clusters.size
+        val innerR = if (twoRings) maxOrbitR * 0.56f else maxOrbitR * 0.78f
+        val outerR = maxOrbitR * 0.93f
+
+        // Concentric circular orbit hairlines strictly centered on screen
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.13f),
+                radius = innerR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.1f)
+            )
+            if (twoRings) {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.10f),
+                    radius = outerR,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.0f)
+                )
             }
         }
 
-        BoxWithConstraints(
+        // Quiet re-orbit button in top-right corner
+        LiquidGlassIconButton(
+            size = 34.dp,
+            sound = CosmicSound.PlanetWhoosh,
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp)
+                .align(Alignment.TopEnd)
+                .padding(6.dp),
+            onClick = { solarSeed++ }
         ) {
-            val density = LocalDensity.current
-            val maxWidthPx = with(density) { maxWidth.toPx() }
-            val slotHeightDp = 178.dp
-            val slotHeightPx = with(density) { slotHeightDp.toPx() }
+            Icon(
+                Icons.Rounded.Refresh,
+                contentDescription = stringResource(R.string.shuffle_planets),
+                modifier = Modifier.size(16.dp)
+            )
+        }
 
-            Box(modifier = Modifier.fillMaxWidth()) {
-                // Concentric solar orbital arcs behind planets
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(slotHeightDp * clusters.size + 40.dp)
-                ) {
-                    val centerTop = Offset(size.width * 0.5f, -32f)
-                    clusters.forEachIndexed { idx, _ ->
-                        val arcR = (idx + 1) * slotHeightPx * 0.92f
-                        drawCircle(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    glow.primaryGlow.copy(alpha = 0.04f),
-                                    glow.secondaryGlow.copy(alpha = 0.22f),
-                                    Color.White.copy(alpha = 0.14f),
-                                    glow.primaryGlow.copy(alpha = 0.04f)
-                                ),
-                                center = centerTop
-                            ),
-                            radius = arcR,
-                            center = centerTop,
-                            style = Stroke(width = 1.2f)
-                        )
-                    }
+        // Center Solar Core (overall average mark + count)
+        val coreSizeDp = 82.dp
+        val coreSizePx = with(density) { coreSizeDp.toPx() }
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (cx - coreSizePx * 0.5f).roundToInt(),
+                        (cy - coreSizePx * 0.5f).roundToInt()
+                    )
                 }
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    clusters.forEachIndexed { idx, cluster ->
-                        val entryAnim = remember(cluster.subjectId, solarSeed) { Animatable(0f) }
-                        LaunchedEffect(cluster.subjectId, solarSeed) {
-                            entryAnim.snapTo(0f)
-                            delay(idx * 60L)
-                            entryAnim.animateTo(
-                                targetValue = 1f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.72f,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
-                        }
-
-                        val containerWidthDp = 248.dp
-                        val containerWidthPx = with(density) { containerWidthDp.toPx() }
-                        val targetCenterPx = (cluster.normalizedOrbitX * maxWidthPx).coerceIn(
-                            containerWidthPx * 0.48f,
-                            (maxWidthPx - containerWidthPx * 0.48f).coerceAtLeast(containerWidthPx * 0.48f)
-                        )
-                        val leftPx = (targetCenterPx - containerWidthPx * 0.5f).coerceAtLeast(0f)
-
-                        val p = entryAnim.value
-                        val orbitDriftX = sin(orbitPhase + idx * 1.3f) * 8f
-                        val orbitDriftY = cos(orbitPhase * 0.9f + idx * 1.1f) * 5f
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(slotHeightDp)
-                        ) {
-                            SubjectPlanetClusterNode(
-                                cluster = cluster,
-                                orbitPhase = orbitPhase,
-                                modifier = Modifier
-                                    .offset {
-                                        IntOffset(
-                                            (leftPx + orbitDriftX).roundToInt(),
-                                            (((1f - p) * 90f) + orbitDriftY).roundToInt()
-                                        )
-                                    }
-                                    .width(containerWidthDp)
-                                    .graphicsLayer {
-                                        alpha = p.coerceIn(0f, 1f)
-                                        val s = 0.55f + 0.45f * p
-                                        scaleX = s
-                                        scaleY = s
-                                    },
-                                onClick = {
-                                    soundPlayer.play(CosmicSound.PlanetWhoosh)
-                                    selectedCluster = cluster
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(106.dp))
-                }
+                .size(coreSizeDp),
+            contentAlignment = Alignment.Center
+        ) {
+            SolarCoronaSunEmblem(phase = orbitPhase, size = coreSizeDp)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = overallAverage,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = Color(0xFF0A0D12)
+                )
+                Text(
+                    text = "${sortedMarks.size}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = Color(0xCC0A0D12)
+                )
             }
+        }
+
+        // Orbital subject planets around the center circle
+        val nodeW = if (twoRings) 78.dp else 92.dp
+        val nodeH = if (twoRings) 78.dp else 90.dp
+        val nodeWPx = with(density) { nodeW.toPx() }
+        val nodeHPx = with(density) { nodeH.toPx() }
+
+        clusters.forEachIndexed { idx, cluster ->
+            val onInner = !twoRings || idx < innerCount
+            val ringIdx = if (onInner) idx else idx - innerCount
+            val ringTotal = if (onInner) innerCount.coerceAtLeast(1) else (clusters.size - innerCount).coerceAtLeast(1)
+            val orbitR = if (onInner) innerR else outerR
+            val angleOffset = if (onInner) -PI / 2.0 else (-PI / 2.0 + PI / ringTotal)
+            val angle = angleOffset + (2.0 * PI * ringIdx / ringTotal)
+
+            val px = cx + (cos(angle) * orbitR).toFloat()
+            val py = cy + (sin(angle) * orbitR).toFloat()
+            val leftPx = (px - nodeWPx * 0.5f).coerceIn(0f, (maxWidthPx - nodeWPx).coerceAtLeast(0f))
+            val topPx = (py - nodeHPx * 0.5f).coerceIn(0f, (maxHeightPx - nodeHPx).coerceAtLeast(0f))
+
+            CompactOrbitPlanetNode(
+                cluster = cluster,
+                orbitPhase = orbitPhase,
+                planetDp = if (twoRings) 42.dp else 50.dp,
+                modifier = Modifier
+                    .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+                    .size(nodeW, nodeH),
+                onClick = {
+                    soundPlayer.play(CosmicSound.PlanetWhoosh)
+                    selectedCluster = cluster
+                }
+            )
         }
     }
 
@@ -328,6 +301,77 @@ fun CosmicSolarMarks(
                 soundPlayer.play(CosmicSound.SoftTap)
                 selectedCluster = null
             }
+        )
+    }
+}
+
+@Composable
+private fun CompactOrbitPlanetNode(
+    cluster: SubjectPlanetCluster,
+    orbitPhase: Float,
+    planetDp: Dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "planet_press"
+    )
+    val marksPreview = remember(cluster.marks) {
+        cluster.marks.take(3).joinToString("·") { it.value } +
+            if (cluster.marks.size > 3) "+" else ""
+    }
+
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(contentAlignment = Alignment.BottomEnd) {
+            ProceduralPlanetCanvas(
+                planet = cluster.planet,
+                phase = orbitPhase,
+                size = planetDp
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xE60B0F17))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = marksPreview,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = Color.White,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = cluster.subjectName,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }

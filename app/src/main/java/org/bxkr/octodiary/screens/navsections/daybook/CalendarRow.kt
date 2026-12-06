@@ -9,14 +9,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,9 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -34,93 +34,98 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.rememberSoundPlayer
-import org.bxkr.octodiary.components.settings.CommonPrefs
 import org.bxkr.octodiary.formatToDay
-import org.bxkr.octodiary.get
-import org.bxkr.octodiary.mainPrefs
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.util.Calendar
 import java.util.Date
 import kotlin.math.roundToInt
 
 @Composable
 fun CalendarRow(
-    date: Calendar,
-    daySelected: State<Date>,
+    selectedDate: Date,
+    weekStartsAlwaysMonday: Boolean,
     onDaySelect: (Date) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val weekStartsAlwaysMonday =
-        LocalContext.current.mainPrefs.get(CommonPrefs.weekStartsAlwaysMonday.prefKey) ?: false
-    val glow = LocalAmoledGlow.current
     val soundPlayer = rememberSoundPlayer()
-
-    val weekdays = remember(date.firstDayOfWeek, weekStartsAlwaysMonday) {
-        val first = if (weekStartsAlwaysMonday) Calendar.MONDAY else date.firstDayOfWeek
-        (0..6).map { offset -> ((first + offset - 1) % 7) + 1 }
+    val weekDays = remember(selectedDate.formatToDay(), weekStartsAlwaysMonday) {
+        computeWeekDays(selectedDate, weekStartsAlwaysMonday)
     }
-    var selectedPositionX by remember { mutableFloatStateOf(0f) }
-    val selectedPosition by animateFloatAsState(
-        targetValue = selectedPositionX,
+    val selectedKey = selectedDate.formatToDay()
+    val selectedIndex = remember(weekDays, selectedKey) {
+        weekDays.indexOfFirst { it.formatToDay() == selectedKey }.coerceIn(0, 6)
+    }
+
+    var cellWidthPx by remember { mutableIntStateOf(0) }
+    var cellSize by remember { mutableStateOf(IntSize.Zero) }
+    var targetX by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(selectedIndex, cellWidthPx) {
+        if (cellWidthPx > 0) {
+            targetX = selectedIndex * cellWidthPx.toFloat()
+        }
+    }
+
+    val animatedX by animateFloatAsState(
+        targetValue = targetX,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
         ),
         label = "calendar_pos"
     )
-    var cellSize by remember { mutableStateOf<IntSize?>(null) }
 
-    Box(modifier.padding(horizontal = 6.dp)) {
+    Box(modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         val density = LocalDensity.current
-        val indicatorShape = RoundedCornerShape(16.dp)
-        Box(
-            Modifier
-                .offset { IntOffset(selectedPosition.roundToInt(), 0) }
-                .size(with(density) { (cellSize ?: IntSize(0, 0)).toSize().toDpSize() })
-                .clip(indicatorShape)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            glow.waterSurface.copy(alpha = 0.28f),
-                            glow.primaryGlow.copy(alpha = 0.12f)
+        val indicatorShape = RoundedCornerShape(14.dp)
+        if (cellSize.width > 0 && cellSize.height > 0) {
+            Box(
+                Modifier
+                    .offset { IntOffset(animatedX.roundToInt(), 0) }
+                    .size(with(density) { cellSize.toSize().toDpSize() })
+                    .clip(indicatorShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.16f),
+                                Color.White.copy(alpha = 0.06f)
+                            )
                         )
                     )
-                )
-                .border(
-                    1.dp,
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.65f),
-                            glow.waterSurface.copy(alpha = 0.45f)
-                        )
-                    ),
-                    indicatorShape,
-                )
-        )
-        Row {
-            weekdays.forEach { weekday ->
-                val cellDate = (date.clone() as Calendar).apply {
-                    if (weekStartsAlwaysMonday) firstDayOfWeek = Calendar.MONDAY
-                    set(Calendar.DAY_OF_WEEK, weekday)
+                    .border(
+                        0.75.dp,
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.36f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        ),
+                        indicatorShape,
+                    )
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            weekDays.forEachIndexed { idx, dayDate ->
+                val cal = remember(dayDate) {
+                    Calendar.getInstance().apply { time = dayDate }
                 }
-                val isSelected = daySelected.value.formatToDay() == cellDate.time.formatToDay()
+                val isSelected = idx == selectedIndex
                 CalendarCell(
-                    date = cellDate,
+                    date = cal,
                     selected = isSelected,
                     modifier = Modifier
+                        .weight(1f)
                         .clip(indicatorShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
                             soundPlayer.play(CosmicSound.WaterDrop)
-                            onDaySelect(cellDate.time)
+                            onDaySelect(dayDate)
                         }
-                        .weight(1f)
-                        .onPlaced { coordinates ->
-                            cellSize = coordinates.size
-                            if (isSelected) {
-                                selectedPositionX = coordinates.positionInParent().x
+                        .onSizeChanged { sz ->
+                            if (sz.width > 0) {
+                                cellWidthPx = sz.width
+                                cellSize = sz
                             }
                         }
                 )
