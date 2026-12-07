@@ -82,11 +82,12 @@ import org.bxkr.octodiary.screens.navsections.daybook.computeLessonProgress
 import org.bxkr.octodiary.screens.navsections.profile.PeriodsAndHolidaysSheet
 import org.bxkr.octodiary.screens.navsections.profile.findUpcomingHoliday
 import org.bxkr.octodiary.screens.navsections.profile.parsedDate
+import org.bxkr.octodiary.toFontFamily
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
-import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.NothingDotMatrixClock
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
+import org.bxkr.octodiary.ui.cosmic.editableElement
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -121,9 +122,27 @@ fun DashboardScreen() {
         findUpcomingHoliday(DataService.periodsSchedules)
     }
 
-    val dashViewMode = LocalAppCustomization.current.dashboardViewMode
+    val custom = LocalAppCustomization.current
+    val dashViewMode = custom.dashboardViewMode
+    val fontFamily = custom.fontPreset.toFontFamily()
     val nowTimeText = remember(date.time) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    }
+    val todayKey = remember(date) { date.formatToDay() }
+    val todayLessonsCount = remember(events, todayKey) {
+        events.count { it.startAt.parseLongDateOrNull()?.formatToDay() == todayKey }
+    }
+    val activeHomeworks = remember(DataService.homeworks) {
+        DataService.homeworks.filter { !it.isDone }
+    }
+    val recentMarks = remember(DataService.marksDate) {
+        if (DataService.hasMarksDate) DataService.marksDate.payload.take(6) else emptyList()
+    }
+    val avgMarkText = remember(DataService.marksSubject) {
+        if (!DataService.hasMarksSubject) "—" else {
+            val avgs = DataService.marksSubject.mapNotNull { it.currentPeriod?.value?.toDoubleOrNull() }
+            if (avgs.isEmpty()) "—" else String.format(Locale.US, "%.2f", avgs.average())
+        }
     }
 
     LazyColumn(
@@ -133,60 +152,127 @@ fun DashboardScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(top = 6.dp, bottom = 110.dp)
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DashboardViewMode.values().forEach { mode ->
-                    LiquidGlassPill(
-                        selected = dashViewMode == mode,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        onClick = {
-                            CustomizationPrefs.update(context) { it.copy(dashboardViewMode = mode) }
-                        }
-                    ) {
-                        Text(mode.labelRu, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-        }
-
-        if (dashViewMode == DashboardViewMode.NOTHING) {
+        if (dashViewMode != DashboardViewMode.COMPACT) {
             item {
                 LiquidGlassCard(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .editableElement("dash_clock", "Часы и статус дня"),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NothingDotMatrixClock(
                             timeText = nowTimeText,
                             dotSize = 4.2.dp,
                             gap = 2.2.dp
                         )
+                        val dayStatus = remember(date, DataService.periodsSchedules) {
+                            org.bxkr.octodiary.screens.navsections.daybook.classifyDay(date, DataService.periodsSchedules)
+                        }
+                        val statusStr = when {
+                            currentOrNextEvent != null -> "Далее: ${currentOrNextEvent.subjectName ?: currentOrNextEvent.title.orEmpty()}"
+                            dayStatus.kind == org.bxkr.octodiary.screens.navsections.daybook.DayKind.HOLIDAY -> dayStatus.title ?: "Каникулы"
+                            dayStatus.kind == org.bxkr.octodiary.screens.navsections.daybook.DayKind.WEEKEND -> "Выходной день"
+                            else -> "Уроки на сегодня завершены"
+                        }
                         Text(
-                            text = if (currentOrNextEvent != null) {
-                                "СЕЙЧАС · ${currentOrNextEvent.subjectName ?: currentOrNextEvent.title.orEmpty()}"
+                            text = statusStr,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = fontFamily),
+                            color = if (dayStatus.kind != org.bxkr.octodiary.screens.navsections.daybook.DayKind.SCHOOL_DAY && currentOrNextEvent == null) {
+                                Color(0xFFE55353)
                             } else {
-                                "Уроки окончены"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.78f)
+                                Color.White.copy(alpha = 0.78f)
+                            }
                         )
                     }
                 }
             }
         }
 
-        // 1. Interactive Cosmic Water Ripple Orb (signature tactile trinket)
-        if (featureConfig.showModuleOrbCard && dashViewMode != DashboardViewMode.COMPACT) {
+        // Key metrics row: Уроков сегодня / Активных ДЗ / Средний балл
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .editableElement("dash_kpi_row", "Сводка показателей"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LiquidGlassCard(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(12.dp),
+                    onClick = { navControllerLive.value?.navigate(NavSection.Daybook.route) }
+                ) {
+                    Text("$todayLessonsCount", style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Уроков", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+                }
+                LiquidGlassCard(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(12.dp),
+                    onClick = { navControllerLive.value?.navigate(NavSection.Homeworks.route) }
+                ) {
+                    Text("${activeHomeworks.size}", style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Активных ДЗ", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+                }
+                LiquidGlassCard(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(12.dp),
+                    onClick = { navControllerLive.value?.navigate(NavSection.Marks.route) }
+                ) {
+                    Text(avgMarkText, style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Средний балл", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+                }
+            }
+        }
+
+        // Upcoming Homeworks card
+        if (activeHomeworks.isNotEmpty() && dashViewMode != DashboardViewMode.COMPACT) {
             item {
-                OrganicAppear(visible = true, index = 0) {
-                    AstroWaterRippleOrbCard()
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .editableElement("dash_homeworks", "Ближайшие задания"),
+                    onClick = { navControllerLive.value?.navigate(NavSection.Homeworks.route) }
+                ) {
+                    Text("Ближайшие задания", style = MaterialTheme.typography.titleSmall.copy(fontFamily = fontFamily), fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Spacer(Modifier.height(6.dp))
+                    activeHomeworks.take(3).forEach { hw ->
+                        Text(
+                            text = "${hw.subjectName.orEmpty()} — ${hw.homework.orEmpty()}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Recent marks strip
+        if (recentMarks.isNotEmpty()) {
+            item {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .editableElement("dash_marks", "Последние оценки"),
+                    onClick = { navControllerLive.value?.navigate(NavSection.Marks.route) }
+                ) {
+                    Text("Последние оценки", style = MaterialTheme.typography.titleSmall.copy(fontFamily = fontFamily), fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Spacer(Modifier.height(6.dp))
+                    recentMarks.take(4).forEach { m ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(m.subjectName, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(m.value, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
                 }
             }
         }

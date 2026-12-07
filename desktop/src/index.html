@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MySchool Clean</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="weather-canvas"></canvas>
+
+  <header class="titlebar">
+    <div class="titlebar-drag">
+      <span class="brand-dot"></span>
+      <span class="brand-title">MySchool Clean</span>
+      <span id="offline-badge" class="badge hidden">Офлайн · кэш</span>
+    </div>
+    <div class="titlebar-actions">
+      <button id="btn-sync" class="win-btn" title="Обновить данные">Обновить</button>
+      <button id="btn-min" class="win-btn" title="Свернуть">_</button>
+      <button id="btn-max" class="win-btn" title="Развернуть">[ ]</button>
+      <button id="btn-close" class="win-btn win-close" title="Закрыть">X</button>
+    </div>
+  </header>
+
+  <main id="app-root">
+    <!-- Login View -->
+    <section id="view-login" class="view active">
+      <div class="login-card glass-panel">
+        <div id="login-clock" class="dot-clock"></div>
+        <h1>Вход в дневник</h1>
+        <p class="muted">Выберите платформу или войдите по токену</p>
+        <div class="btn-row">
+          <button id="login-mosreg" class="btn-primary">Моя школа МО (Госуслуги)</button>
+          <button id="login-mes" class="btn-secondary">МЭШ (school.mos.ru)</button>
+        </div>
+        <div class="token-box">
+          <input id="token-input" type="password" placeholder="Вставьте Bearer-токен (опционально)" />
+          <div class="btn-row">
+            <button id="login-token" class="btn-secondary">Войти по токену</button>
+            <button id="login-demo" class="btn-ghost">Демо-режим</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Loading View -->
+    <section id="view-loading" class="view">
+      <div class="loading-wrap">
+        <div id="loading-clock" class="dot-clock"></div>
+        <div class="loading-center">
+          <span id="loading-title" class="loading-word">Loading</span><span id="loading-dots" class="loading-dots"></span>
+          <div class="progress-track"><div id="loading-bar" class="progress-fill"></div></div>
+        </div>
+        <p id="loading-fact" class="loading-fact"></p>
+      </div>
+    </section>
+
+    <!-- Main App Shell -->
+    <section id="view-main" class="view">
+      <div class="shell-layout">
+        <nav class="sidebar glass-panel">
+          <button class="nav-item active" data-tab="lessons">Уроки</button>
+          <button class="nav-item" data-tab="homeworks">Задания</button>
+          <button class="nav-item" data-tab="home">Главная</button>
+          <button class="nav-item" data-tab="marks">Оценки 3D</button>
+          <button class="nav-item" data-tab="settings">Настройки</button>
+          <div class="nav-spacer"></div>
+          <button id="btn-logout" class="nav-item nav-danger">Выйти</button>
+        </nav>
+
+        <div class="content-area">
+          <!-- Lessons -->
+          <div id="tab-lessons" class="tab-pane active">
+            <div class="week-header glass-panel">
+              <button id="week-prev" class="pill-btn">&lt;</button>
+              <div id="week-days" class="week-days"></div>
+              <button id="week-next" class="pill-btn">&gt;</button>
+            </div>
+            <div id="lessons-stage" class="lessons-stage"></div>
+          </div>
+
+          <!-- Homeworks -->
+          <div id="tab-homeworks" class="tab-pane">
+            <div class="toolbar">
+              <button class="pill-btn hw-filter active" data-filter="all">Все</button>
+              <button class="pill-btn hw-filter" data-filter="active">Активные</button>
+              <button class="pill-btn hw-filter" data-filter="done">Выполнено</button>
+            </div>
+            <div id="homeworks-list" class="cards-grid"></div>
+          </div>
+
+          <!-- Home Cockpit -->
+          <div id="tab-home" class="tab-pane">
+            <div class="home-cockpit">
+              <div class="glass-panel clock-panel">
+                <div id="home-clock" class="dot-clock"></div>
+                <div id="home-status" class="muted"></div>
+              </div>
+              <div class="kpi-row">
+                <div class="glass-panel kpi-card" data-jump="lessons">
+                  <div id="kpi-lessons" class="kpi-val">0</div>
+                  <div class="kpi-label">Уроков</div>
+                </div>
+                <div class="glass-panel kpi-card" data-jump="homeworks">
+                  <div id="kpi-hw" class="kpi-val">0</div>
+                  <div class="kpi-label">Активных ДЗ</div>
+                </div>
+                <div class="glass-panel kpi-card" data-jump="marks">
+                  <div id="kpi-avg" class="kpi-val">—</div>
+                  <div class="kpi-label">Средний балл</div>
+                </div>
+              </div>
+              <div class="home-two-col">
+                <div class="glass-panel list-panel">
+                  <h3>Ближайшие задания</h3>
+                  <div id="home-hw-list"></div>
+                </div>
+                <div class="glass-panel list-panel">
+                  <h3>Последние оценки</h3>
+                  <div id="home-marks-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3D Solar Marks -->
+          <div id="tab-marks" class="tab-pane">
+            <div class="solar-wrap">
+              <canvas id="solar-canvas"></canvas>
+              <div id="solar-hud" class="solar-hud glass-panel"></div>
+              <div class="solar-controls">
+                <button id="solar-zoom-in" class="pill-btn">+</button>
+                <button id="solar-zoom-out" class="pill-btn">-</button>
+                <button id="solar-reset" class="pill-btn">Сброс</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Settings -->
+          <div id="tab-settings" class="tab-pane">
+            <div id="settings-container" class="settings-grid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Morph Modal -->
+  <div id="detail-modal" class="modal-backdrop hidden">
+    <div id="detail-card" class="modal-card glass-panel">
+      <div class="modal-head">
+        <h2 id="modal-title"></h2>
+        <button id="modal-close" class="pill-btn">Закрыть</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="api.js"></script>
+  <script src="solar3d.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

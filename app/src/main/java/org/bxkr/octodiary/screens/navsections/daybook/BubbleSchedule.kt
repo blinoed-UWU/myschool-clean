@@ -5,7 +5,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -14,26 +13,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +54,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import org.bxkr.octodiary.FeaturePrefs
 import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.audio.CosmicSound
@@ -80,11 +71,11 @@ import org.bxkr.octodiary.ui.cosmic.WaterRippleOverlay
 import org.bxkr.octodiary.ui.cosmic.chaosDetachable
 import org.bxkr.octodiary.ui.cosmic.computeRubberPull
 import org.bxkr.octodiary.ui.cosmic.rememberWaterRippleController
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 internal data class BubbleLessonNode(
     val event: Event,
@@ -96,7 +87,11 @@ internal data class BubbleLessonNode(
     val isFocus: Boolean,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+fun safeCoerce(value: Float, minVal: Float, maxVal: Float): Float {
+    if (maxVal <= minVal) return (minVal + maxVal) * 0.5f
+    return value.coerceIn(minVal, maxVal)
+}
+
 @Composable
 fun BubbleSchedule(
     dayEvents: List<Event>,
@@ -107,8 +102,8 @@ fun BubbleSchedule(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val featureConfig by FeaturePrefs.state(context).collectAsState()
     val customization = LocalAppCustomization.current
+    val effects = customization.effects
     val lessonLayout = customization.lessonCustomLayout
     val fontFamily = customization.fontPreset.toFontFamily()
     val soundPlayer = rememberSoundPlayer()
@@ -117,6 +112,7 @@ fun BubbleSchedule(
     val density = LocalDensity.current
 
     var selectedEvent by remember { mutableStateOf<Event?>(null) }
+    var selectedOriginNorm by remember { mutableStateOf<Offset?>(null) }
     var nowMillis by remember(dayKey, context.isDemo) {
         mutableStateOf(
             if (context.isDemo) {
@@ -170,7 +166,6 @@ fun BubbleSchedule(
             .fillMaxSize()
             .padding(bottom = 86.dp)
     ) {
-        // Nothing-style compact status header
         val activeEvent = sortedEvents.getOrNull(activeIndex)
         val isCurrentlyInLesson = activeEvent?.let { ev ->
             val s = ev.startAt.parseLongDateOrNull()?.time ?: 0L
@@ -197,11 +192,10 @@ fun BubbleSchedule(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (isCurrentlyInLesson) "СЕЙЧАС" else "УРОКИ",
+                        text = if (isCurrentlyInLesson) "Сейчас" else "Уроки",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
+                            fontFamily = fontFamily,
+                            fontWeight = FontWeight.SemiBold
                         ),
                         color = Color.White
                     )
@@ -210,7 +204,7 @@ fun BubbleSchedule(
                     text = if (isCurrentlyInLesson && activeEvent != null) {
                         activeEvent.subjectName ?: activeEvent.title ?: ""
                     } else {
-                        "${sortedEvents.size} ур. · по порядку 01–${sortedEvents.size.toString().padStart(2, '0')}"
+                        "${sortedEvents.size} ур. · порядок 01–${sortedEvents.size.toString().padStart(2, '0')}"
                     },
                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = fontFamily),
                     color = Color.White.copy(alpha = 0.72f),
@@ -218,15 +212,6 @@ fun BubbleSchedule(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Text(
-                text = ":: ${if (customMode) "СВОЙ" else "ПУЗЫРИ"}",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp
-                ),
-                color = Color.White.copy(alpha = 0.45f)
-            )
         }
 
         if (!customMode || lessonLayout.showDayProgress) {
@@ -249,13 +234,13 @@ fun BubbleSchedule(
         }
 
         val rippleMaxRadiusPx = with(density) { 175.dp.toPx() }
-        val gyroShiftPx = with(density) { 7.dp.toPx() }
+        val gyroShiftPx = with(density) { if (effects.gyroscopeEnabled) 7.dp.toPx() else 0f }
 
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(dayKey, featureConfig.interactiveEffectsEnabled) {
-                    if (!featureConfig.interactiveEffectsEnabled) return@pointerInput
+                .pointerInput(dayKey, effects.waveRepulsionEnabled) {
+                    if (!effects.waveRepulsionEnabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         waterController.spawn(down.position)
@@ -265,9 +250,10 @@ fun BubbleSchedule(
             val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
             val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-            val nodes = remember(sortedEvents, widthPx, heightPx, activeIndex) {
+            val nodes = remember(sortedEvents, dayKey, widthPx, heightPx, activeIndex) {
                 computeConnectedBubbleNodes(
                     events = sortedEvents,
+                    dayKey = dayKey,
                     widthPx = widthPx,
                     heightPx = heightPx,
                     focusIndex = activeIndex,
@@ -275,14 +261,14 @@ fun BubbleSchedule(
                 )
             }
 
-            // Connected lines, metaball bridges, break labels, and Liquid Glass wave
+            // Smooth continuous sequential bezier connectors + directional dots (no abrupt merge popping)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val gx = gyroTilt.x * gyroShiftPx
                 val gy = gyroTilt.y * gyroShiftPx
 
                 fun effectiveCenter(node: BubbleLessonNode): Offset {
                     val drag = dragOffsets[node.event.id] ?: Offset.Zero
-                    val wavePush = if (featureConfig.interactiveEffectsEnabled) {
+                    val wavePush = if (effects.waveRepulsionEnabled) {
                         waterController.computeDisplacementFor(
                             targetCenter = node.center,
                             maxRadiusPx = rippleMaxRadiusPx,
@@ -297,10 +283,8 @@ fun BubbleSchedule(
 
                 val centers = nodes.map { effectiveCenter(it) }
 
-                // Draw sequential connector lines & metaball bridges between consecutive lessons
                 if ((!customMode || lessonLayout.showConnectorLines) && nodes.size > 1) {
                     for (i in 0 until nodes.size - 1) {
-                        val a = nodes[i]
                         val b = nodes[i + 1]
                         val ca = centers[i]
                         val cb = centers[i + 1]
@@ -312,38 +296,25 @@ fun BubbleSchedule(
                         val px = -uy
                         val py = ux
 
-                        // Gooey white metaball bridge if bubbles are close, plus crisp connector line
-                        val gap = dist - a.radiusPx - b.radiusPx
-                        if (gap < a.radiusPx * 0.95f && !customMode) {
-                            val neckHalf = (minOf(a.radiusPx, b.radiusPx) * 0.30f).coerceAtLeast(7f)
-                            val p1 = Offset(ca.x + px * a.radiusPx * 0.62f, ca.y + py * a.radiusPx * 0.62f)
-                            val p2 = Offset(cb.x + px * b.radiusPx * 0.62f, cb.y + py * b.radiusPx * 0.62f)
-                            val p3 = Offset(cb.x - px * b.radiusPx * 0.62f, cb.y - py * b.radiusPx * 0.62f)
-                            val p4 = Offset(ca.x - px * a.radiusPx * 0.62f, ca.y - py * a.radiusPx * 0.62f)
-                            val mid = Offset((ca.x + cb.x) * 0.5f, (ca.y + cb.y) * 0.5f)
-                            val bridge = Path().apply {
-                                moveTo(p1.x, p1.y)
-                                quadraticBezierTo(mid.x + px * neckHalf * 0.45f, mid.y + py * neckHalf * 0.45f, p2.x, p2.y)
-                                lineTo(p3.x, p3.y)
-                                quadraticBezierTo(mid.x - px * neckHalf * 0.45f, mid.y - py * neckHalf * 0.45f, p4.x, p4.y)
-                                close()
-                            }
-                            drawPath(bridge, color = Color.White.copy(alpha = 0.88f))
+                        val curveOffset = (dist * 0.14f).coerceAtMost(26f) * if (i % 2 == 0) 1f else -1f
+                        val ctrl = Offset((ca.x + cb.x) * 0.5f + px * curveOffset, (ca.y + cb.y) * 0.5f + py * curveOffset)
+                        val linkPath = Path().apply {
+                            moveTo(ca.x, ca.y)
+                            quadraticBezierTo(ctrl.x, ctrl.y, cb.x, cb.y)
                         }
 
-                        // Always draw crisp sequential order line so "what follows what" is unmistakable
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.45f),
-                            start = ca,
-                            end = cb,
-                            strokeWidth = 2.2f,
-                            cap = StrokeCap.Round,
-                            pathEffect = if (showBreaks && (!customMode || lessonLayout.showBreakLine)) {
-                                PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                            } else null
+                        drawPath(
+                            path = linkPath,
+                            color = Color.White.copy(alpha = 0.42f),
+                            style = Stroke(
+                                width = 2.2f,
+                                cap = StrokeCap.Round,
+                                pathEffect = if (showBreaks && (!customMode || lessonLayout.showBreakLine)) {
+                                    PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)
+                                } else null
+                            )
                         )
 
-                        // Small directional arrowhead dot near target bubble
                         val arrowCenter = Offset(
                             x = cb.x - ux * (b.radiusPx + 7f),
                             y = cb.y - uy * (b.radiusPx + 7f)
@@ -353,13 +324,11 @@ fun BubbleSchedule(
                 }
             }
 
-            // Liquid Glass shockwave overlay
             WaterRippleOverlay(
                 controller = waterController,
-                enabled = featureConfig.interactiveEffectsEnabled
+                enabled = effects.waveRepulsionEnabled
             )
 
-            // Interactive Lesson Bubbles / Custom Nodes
             val customShape = remember(
                 lessonLayout.shapePreset,
                 lessonLayout.cornerRadiusDp,
@@ -372,12 +341,12 @@ fun BubbleSchedule(
                 )
             }
 
-            nodes.forEachIndexed { idx, node ->
+            nodes.forEach { node ->
                 val ev = node.event
                 var isDraggingNode by remember(ev.id) { mutableStateOf(false) }
                 var rawDrag by remember(ev.id) { mutableStateOf(Offset.Zero) }
                 val maxStretchPx = with(density) { RubberMass.CableNode.maxStretchDp.dp.toPx() }
-                val targetPull = if (featureConfig.rubberPhysicsEnabled && isDraggingNode) {
+                val targetPull = if (effects.rubberPhysicsEnabled && isDraggingNode) {
                     Offset(
                         computeRubberPull(rawDrag.x, maxStretchPx, RubberMass.CableNode.resistance),
                         computeRubberPull(rawDrag.y, maxStretchPx, RubberMass.CableNode.resistance)
@@ -405,7 +374,7 @@ fun BubbleSchedule(
                     if (cur == Offset.Zero) dragOffsets.remove(ev.id) else dragOffsets[ev.id] = cur
                 }
 
-                val wavePush = if (featureConfig.interactiveEffectsEnabled) {
+                val wavePush = if (effects.waveRepulsionEnabled) {
                     waterController.computeDisplacementFor(
                         targetCenter = node.center,
                         maxRadiusPx = rippleMaxRadiusPx,
@@ -414,7 +383,7 @@ fun BubbleSchedule(
                 } else Offset.Zero
 
                 val scale by animateFloatAsState(
-                    targetValue = if (isDraggingNode) 1.08f else 1f,
+                    targetValue = if (isDraggingNode) 1.07f else 1f,
                     animationSpec = spring(dampingRatio = 0.65f, stiffness = 360f),
                     label = "bubble_press_scale"
                 )
@@ -442,7 +411,6 @@ fun BubbleSchedule(
                             scaleY = scale
                         }
                 ) {
-                    // Subtle outer focus halo for the active/center lesson
                     if (node.isFocus) {
                         Box(
                             modifier = Modifier
@@ -469,7 +437,7 @@ fun BubbleSchedule(
                                 color = Color.White,
                                 shape = shape
                             )
-                            .pointerInput(ev.id, featureConfig.rubberPhysicsEnabled) {
+                            .pointerInput(ev.id, effects.rubberPhysicsEnabled) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     var totalDrag = Offset.Zero
@@ -482,9 +450,9 @@ fun BubbleSchedule(
                                         totalDrag += delta
                                         if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
                                             moved = true
-                                            if (featureConfig.rubberPhysicsEnabled) isDraggingNode = true
+                                            if (effects.rubberPhysicsEnabled) isDraggingNode = true
                                         }
-                                        if (moved && featureConfig.rubberPhysicsEnabled) {
+                                        if (moved && effects.rubberPhysicsEnabled) {
                                             rawDrag = totalDrag
                                             change.consume()
                                         }
@@ -493,6 +461,10 @@ fun BubbleSchedule(
                                     rawDrag = Offset.Zero
                                     if (!moved) {
                                         soundPlayer.play(CosmicSound.WaterSpread)
+                                        selectedOriginNorm = Offset(
+                                            x = (cx / widthPx).coerceIn(0.1f, 0.9f),
+                                            y = (cy / heightPx).coerceIn(0.15f, 0.85f)
+                                        )
                                         selectedEvent = ev
                                     }
                                 }
@@ -618,7 +590,6 @@ fun BubbleSchedule(
                         }
                     }
 
-                    // Mark badge on rim
                     if (!firstMark.isNullOrBlank() && (!customMode || lessonLayout.showHomeworkBadge)) {
                         Box(
                             modifier = Modifier
@@ -649,12 +620,12 @@ fun BubbleSchedule(
         DropletSpreadOverlay(
             event = ev,
             nowMillis = nowMillis,
+            originNormalized = selectedOriginNorm,
             onDismiss = { selectedEvent = null }
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListSchedule(
     dayEvents: List<Event>,
@@ -663,7 +634,6 @@ fun ListSchedule(
     showBreaks: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val customization = LocalAppCustomization.current
     val fontFamily = customization.fontPreset.toFontFamily()
     val soundPlayer = rememberSoundPlayer()
@@ -791,60 +761,99 @@ fun ListSchedule(
         DropletSpreadOverlay(
             event = ev,
             nowMillis = System.currentTimeMillis(),
+            originNormalized = null,
             onDismiss = { selectedEvent = null }
         )
     }
 }
 
-private fun computeConnectedBubbleNodes(
+/**
+ * Deterministic organic scattered bubble layout (seeded by [dayKey]) with pairwise
+ * repulsion relaxation so bubbles are organically distributed (never a rigid ring) and
+ * never crash even when widthPx/heightPx is tiny during pager transition frames.
+ */
+internal fun computeConnectedBubbleNodes(
     events: List<Event>,
+    dayKey: String,
     widthPx: Float,
     heightPx: Float,
     focusIndex: Int,
     densityScale: Float,
 ): List<BubbleLessonNode> {
-    if (events.isEmpty()) return emptyList()
+    if (events.isEmpty() || widthPx < 40f || heightPx < 40f) return emptyList()
     val count = events.size
     val cx = widthPx * 0.5f
     val cy = heightPx * 0.48f
 
-    val baseR = (minOf(widthPx, heightPx) * when {
+    val maxPossibleR = minOf(widthPx, heightPx) * 0.38f
+    val rawBaseR = minOf(widthPx, heightPx) * when {
         count <= 4 -> 0.145f
         count <= 6 -> 0.125f
-        else -> 0.108f
-    }).coerceIn(28f * densityScale, 52f * densityScale)
+        else -> 0.105f
+    }
+    val baseR = safeCoerce(rawBaseR, (24f * densityScale).coerceAtMost(maxPossibleR), maxOf(24f * densityScale, 48f * densityScale).coerceAtMost(maxPossibleR))
 
-    // Place the focus lesson near the center-top/mid like the Nothing Bubbles reference,
-    // and arrange all remaining lessons in an orbital/serpentine connected loop around it.
     val safeFocus = focusIndex.coerceIn(0, count - 1)
-    val othersCount = (count - 1).coerceAtLeast(1)
-    val orbitRx = (widthPx * 0.31f).coerceAtLeast(baseR * 2.1f)
-    val orbitRy = (heightPx * 0.30f).coerceAtLeast(baseR * 2.1f)
+    val rng = Random(dayKey.hashCode().toLong() * 31L + count)
 
-    var otherCursor = 0
+    val radii = FloatArray(count) { idx ->
+        if (idx == safeFocus) baseR * 1.18f else baseR * (0.86f + rng.nextFloat() * 0.14f)
+    }
+
+    // Initial organic scatter along top-to-bottom progression with random horizontal jitter
+    val xs = FloatArray(count)
+    val ys = FloatArray(count)
+    for (idx in 0 until count) {
+        val t = if (count == 1) 0.5f else idx.toFloat() / (count - 1).toFloat()
+        val r = radii[idx]
+        if (idx == safeFocus) {
+            xs[idx] = safeCoerce(cx + (rng.nextFloat() - 0.5f) * widthPx * 0.16f, r + 10f, widthPx - r - 10f)
+            ys[idx] = safeCoerce(cy + (rng.nextFloat() - 0.5f) * heightPx * 0.16f, r + 10f, heightPx - r - 10f)
+        } else {
+            val laneJitter = (if (idx % 2 == 0) -1f else 1f) * (0.14f + rng.nextFloat() * 0.24f) * widthPx
+            val rawX = cx + laneJitter
+            val rawY = heightPx * (0.12f + t * 0.76f) + (rng.nextFloat() - 0.5f) * heightPx * 0.08f
+            xs[idx] = safeCoerce(rawX, r + 10f, widthPx - r - 10f)
+            ys[idx] = safeCoerce(rawY, r + 10f, heightPx - r - 10f)
+        }
+    }
+
+    // 18 relaxation passes to push overlapping bubbles cleanly apart
+    val paddingGap = 14f * densityScale
+    repeat(18) {
+        for (i in 0 until count) {
+            for (j in i + 1 until count) {
+                val dx = xs[j] - xs[i]
+                val dy = ys[j] - ys[i]
+                val dist = hypot(dx, dy).coerceAtLeast(0.5f)
+                val minDist = radii[i] + radii[j] + paddingGap
+                if (dist < minDist) {
+                    val push = (minDist - dist) * 0.5f
+                    val ux = dx / dist
+                    val uy = dy / dist
+                    xs[i] -= ux * push
+                    ys[i] -= uy * push
+                    xs[j] += ux * push
+                    ys[j] += uy * push
+                }
+            }
+            val r = radii[i]
+            xs[i] = safeCoerce(xs[i], r + 10f, widthPx - r - 10f)
+            ys[i] = safeCoerce(ys[i], r + 10f, heightPx - r - 10f)
+        }
+    }
+
     return events.mapIndexed { idx, ev ->
         val s = ev.startAt.parseLongDateOrNull()?.time ?: 0L
         val f = ev.finishAt.parseLongDateOrNull()?.time ?: 0L
-        val isFocus = idx == safeFocus
-        val r = if (isFocus) baseR * 1.24f else baseR * 0.92f
-        val pos = if (isFocus) {
-            Offset(cx, cy)
-        } else {
-            val frac = otherCursor.toFloat() / othersCount.toFloat()
-            otherCursor++
-            val angle = -Math.PI * 0.72 + frac * Math.PI * 2.0
-            val px = (cx + cos(angle).toFloat() * orbitRx).coerceIn(r + 12f, widthPx - r - 12f)
-            val py = (cy + sin(angle).toFloat() * orbitRy).coerceIn(r + 12f, heightPx - r - 12f)
-            Offset(px, py)
-        }
         BubbleLessonNode(
             event = ev,
             orderNumber = idx + 1,
-            center = pos,
-            radiusPx = r,
+            center = Offset(xs[idx], ys[idx]),
+            radiusPx = radii[idx],
             startMs = s,
             finishMs = f,
-            isFocus = isFocus
+            isFocus = idx == safeFocus
         )
     }
 }

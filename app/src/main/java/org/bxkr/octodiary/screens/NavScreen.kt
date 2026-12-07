@@ -302,6 +302,16 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                         }
                     }
 
+                    // Offline-first fallback: if network failed but ANY cache exists, open offline automatically
+                    LaunchedEffect(loadError) {
+                        if (loadError != null && !DataService.loadedEverything.value && !isDemo) {
+                            if (DataService.loadFromCache { cachePrefs.get<String>(it) ?: "" }) {
+                                DataService.loadError.value = null
+                                DataService.loadedEverything.value = true
+                            }
+                        }
+                    }
+
                     Column(
                         Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -348,7 +358,8 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
 fun FragmentActivity.registerNotifier() {
     runCatching {
         val context = this
-        val enabled = notificationPrefs.get<Boolean>("enabled") ?: true
+        val netCfg = org.bxkr.octodiary.CustomizationPrefs.state(context).value.network
+        val enabled = (notificationPrefs.get<Boolean>("enabled") ?: true) && netCfg.bgSyncEnabled
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             0,
@@ -372,7 +383,7 @@ fun FragmentActivity.registerNotifier() {
                 "total_count" to 0
             )
         }
-        val intervalMinutes = (notificationPrefs.get<Int>("interval_minutes") ?: 15).coerceAtLeast(1)
+        val intervalMinutes = netCfg.bgSyncIntervalMinutes.coerceIn(2, 60)
         alarmManager.setInexactRepeating(
             AlarmManager.RTC_WAKEUP,
             Calendar.getInstance().timeInMillis + intervalMinutes * 60_000L,

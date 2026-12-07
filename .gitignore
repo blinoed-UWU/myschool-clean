@@ -13,3 +13,5 @@ keystore.properties
 *.jks
 *.keystore
 /*.apk
+desktop/node_modules/
+desktop/dist/

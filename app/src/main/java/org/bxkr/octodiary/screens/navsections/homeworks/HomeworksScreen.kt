@@ -226,25 +226,6 @@ fun HomeworksScreen() {
     val hwViewMode = custom.homeworksViewMode
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // View mode selector: Созвездия / Список / Свой
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            HomeworksViewMode.values().forEach { mode ->
-                LiquidGlassPill(
-                    selected = hwViewMode == mode,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    onClick = {
-                        CustomizationPrefs.update(context) { it.copy(homeworksViewMode = mode) }
-                    }
-                ) {
-                    Text(mode.labelRu, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
-                }
-            }
-        }
         // Compact status + date-sector controls
         Row(
             modifier = Modifier
@@ -456,7 +437,7 @@ fun HomeworksScreen() {
             }
 
             val context = LocalContext.current
-            val featureConfig by FeaturePrefs.state(context).collectAsState()
+            val effects = LocalAppCustomization.current.effects
             val gyroTilt = LocalGyroTilt.current
             var constellationTouch by remember { mutableStateOf<Offset?>(null) }
 
@@ -466,8 +447,8 @@ fun HomeworksScreen() {
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(start = 12.dp, end = 12.dp, bottom = 92.dp)
-                    .pointerInput(featureConfig.interactiveEffectsEnabled) {
-                        if (!featureConfig.interactiveEffectsEnabled) return@pointerInput
+                    .pointerInput(effects.constellationThreadsEnabled) {
+                        if (!effects.constellationThreadsEnabled) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             constellationTouch = down.position
@@ -493,7 +474,7 @@ fun HomeworksScreen() {
                 ConstellationTouchCanvas(
                     touchPos = constellationTouch,
                     gyroTilt = gyroTilt,
-                    enabled = featureConfig.interactiveEffectsEnabled
+                    enabled = effects.constellationThreadsEnabled
                 )
 
                 if (dayHomeworks.size > 1) {
@@ -554,7 +535,7 @@ fun HomeworksScreen() {
                         var rawStarDrag by remember(hw.homeworkEntryStudentId) { mutableStateOf(Offset.Zero) }
                         var isDraggingStar by remember(hw.homeworkEntryStudentId) { mutableStateOf(false) }
                         val starMaxStretchPx = with(density) { RubberMass.Star.maxStretchDp.dp.toPx() }
-                        val targetStarPull = if (featureConfig.rubberPhysicsEnabled && isDraggingStar) {
+                        val targetStarPull = if (effects.rubberPhysicsEnabled && isDraggingStar) {
                             Offset(
                                 computeRubberPull(rawStarDrag.x, starMaxStretchPx, RubberMass.Star.resistance),
                                 computeRubberPull(rawStarDrag.y, starMaxStretchPx, RubberMass.Star.resistance)
@@ -602,7 +583,7 @@ fun HomeworksScreen() {
                                     scaleX = s.coerceAtLeast(0.1f)
                                     scaleY = s.coerceAtLeast(0.1f)
                                 }
-                                .pointerInput(hw.homeworkEntryStudentId, featureConfig.rubberPhysicsEnabled) {
+                                .pointerInput(hw.homeworkEntryStudentId, effects.rubberPhysicsEnabled) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         var totalDrag = Offset.Zero
@@ -615,11 +596,11 @@ fun HomeworksScreen() {
                                             totalDrag += delta
                                             if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
                                                 moved = true
-                                                if (featureConfig.rubberPhysicsEnabled) {
+                                                if (effects.rubberPhysicsEnabled) {
                                                     isDraggingStar = true
                                                 }
                                             }
-                                            if (moved && featureConfig.rubberPhysicsEnabled) {
+                                            if (moved && effects.rubberPhysicsEnabled) {
                                                 rawStarDrag = totalDrag
                                                 change.consume()
                                             }

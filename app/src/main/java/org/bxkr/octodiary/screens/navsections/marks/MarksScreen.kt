@@ -97,7 +97,6 @@ fun MarksScreen() {
                 }
             }
         }
-        val context = LocalContext.current
         val marksViewMode = LocalAppCustomization.current.marksViewMode
         AnimatedContent(
             targetState = currentTab,
@@ -108,37 +107,14 @@ fun MarksScreen() {
         ) { tab ->
             when (tab) {
                 MarksScreenTab.ByDate -> {
-                    Column(Modifier.fillMaxSize()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            MarksViewMode.values().forEach { mode ->
-                                LiquidGlassPill(
-                                    selected = marksViewMode == mode,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    onClick = {
-                                        CustomizationPrefs.update(context) { it.copy(marksViewMode = mode) }
-                                    }
-                                ) {
-                                    Text(
-                                        text = mode.labelRu,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
-                                    )
-                                }
+                    when (marksViewMode) {
+                        MarksViewMode.SOLAR_3D, MarksViewMode.CUSTOM -> CosmicSolarMarks(
+                            onOpenSubjectTab = { subjectId ->
+                                scrollToSubjectIdLive.value = subjectId
+                                currentTab = MarksScreenTab.BySubject
                             }
-                        }
-                        when (marksViewMode) {
-                            MarksViewMode.SOLAR_3D, MarksViewMode.CUSTOM -> CosmicSolarMarks(
-                                onOpenSubjectTab = { subjectId ->
-                                    scrollToSubjectIdLive.value = subjectId
-                                    currentTab = MarksScreenTab.BySubject
-                                }
-                            )
-                            MarksViewMode.LIST -> MarksByDate()
-                        }
+                        )
+                        MarksViewMode.LIST -> MarksByDate()
                     }
                 }
                 MarksScreenTab.BySubject -> MarksBySubject(scrollToSubjectId)

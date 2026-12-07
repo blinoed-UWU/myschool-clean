@@ -105,14 +105,20 @@ import org.bxkr.octodiary.audio.OrganicSoundEngine
 import org.bxkr.octodiary.audio.rememberSoundPlayer
 import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
 import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
+import org.bxkr.octodiary.ui.cosmic.ElementEditInspectorOverlay
+import org.bxkr.octodiary.ui.cosmic.ElementEditState
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassSurface
+import org.bxkr.octodiary.ui.cosmic.LocalElementEditState
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.cosmic.ProvideGravityChaos
 import org.bxkr.octodiary.ui.cosmic.ProvideGyroscopeTilt
 import org.bxkr.octodiary.ui.cosmic.WeatherOverlay
 import org.bxkr.octodiary.ui.cosmic.chaosDetachable
+import org.bxkr.octodiary.ui.cosmic.editableElement
+import org.bxkr.octodiary.components.tourTarget
+import org.bxkr.octodiary.components.settings.requestOpenElementEditorLive
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import androidx.core.app.ActivityCompat
 import androidx.core.graphics.scale
@@ -292,9 +298,14 @@ class MainActivity : FragmentActivity() {
         runCatching { enableEdgeToEdge() }
         setContent {
             val customization by CustomizationPrefs.state(this@MainActivity).collectAsState()
+            val editState = remember { ElementEditState() }
+            LaunchedEffect(customization.network) {
+                org.bxkr.octodiary.network.NetworkService.applyNetworkConfig(customization.network)
+            }
             CompositionLocalProvider(
                 LocalActivity provides this@MainActivity,
-                LocalAppCustomization provides customization
+                LocalAppCustomization provides customization,
+                LocalElementEditState provides editState
             ) {
                 val sysDark = isSystemInDarkTheme()
                 LaunchedEffect(Unit) {
@@ -342,12 +353,13 @@ class MainActivity : FragmentActivity() {
                             }
                         )
                     } else {
-                        ProvideGyroscopeTilt(enabled = featureConfig.gyroscopeEnabled) {
+                        ProvideGyroscopeTilt(enabled = customization.effects.gyroscopeEnabled) {
                             ProvideGravityChaos(enabled = customization.shakeChaosEnabled) {
                                 CosmicWaterBackdrop {
                                     Box(Modifier.fillMaxSize()) {
                                         MyApp(modifier = Modifier.fillMaxSize())
                                         WeatherOverlay(config = customization.weather)
+                                        ElementEditInspectorOverlay()
                                     }
                                 }
                             }
@@ -431,6 +443,15 @@ class MainActivity : FragmentActivity() {
         var localLoadedState by remember { mutableStateOf(false) }
         var settingsShown by remember { mutableStateOf(false) }
         val showOnboardingGuide by showOnboardingGuideLive.observeAsState(false)
+        val openEditorReq by requestOpenElementEditorLive.observeAsState(false)
+        val editState = LocalElementEditState.current
+        LaunchedEffect(openEditorReq) {
+            if (openEditorReq) {
+                settingsShown = false
+                editState.enterEditMode()
+                requestOpenElementEditorLive.value = false
+            }
+        }
         LaunchedEffect(Unit) {
             snapshotFlow { DataService.loadedEverything.value }.onEach { localLoadedState = it }
                 .launchIn(this)
@@ -475,6 +496,7 @@ class MainActivity : FragmentActivity() {
                             title = {
                                 KineticLetterText(
                                     text = stringResource(titleRes),
+                                    modifier = Modifier.editableElement("top_title", "Заголовок экрана"),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
@@ -503,7 +525,9 @@ class MainActivity : FragmentActivity() {
                                                 }
                                             }
                                             LiquidGlassIconButton(
-                                                modifier = Modifier.chaosDetachable("top_settings"),
+                                                modifier = Modifier
+                                                    .tourTarget("profile_section")
+                                                    .chaosDetachable("top_settings"),
                                                 sound = CosmicSound.CosmicChime,
                                                 onClick = { settingsShown = true }
                                             ) {
@@ -519,7 +543,10 @@ class MainActivity : FragmentActivity() {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             if (btnCfg.showTopAddEventBtn) {
                                                 LiquidGlassIconButton(
-                                                    modifier = Modifier.chaosDetachable("top_add_event"),
+                                                    modifier = Modifier
+                                                        .tourTarget("top_add_event")
+                                                        .editableElement("top_add_event", "Кнопка + событие")
+                                                        .chaosDetachable("top_add_event"),
                                                     sound = CosmicSound.WaterDrop,
                                                     accentGlow = glow.waterSurface,
                                                     onClick = {
@@ -536,7 +563,10 @@ class MainActivity : FragmentActivity() {
                                             }
                                             if (btnCfg.showTopCalendarBtn) {
                                                 LiquidGlassIconButton(
-                                                    modifier = Modifier.chaosDetachable("top_calendar"),
+                                                    modifier = Modifier
+                                                        .tourTarget("top_calendar")
+                                                        .editableElement("top_calendar", "Кнопка календаря")
+                                                        .chaosDetachable("top_calendar"),
                                                     sound = CosmicSound.SoftTap,
                                                     onClick = {
                                                         modalDialogContentLive.value = { DayChooser() }
@@ -667,6 +697,8 @@ class MainActivity : FragmentActivity() {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
+                                    .tourTarget("bottom_nav")
+                                    .editableElement("bottom_nav", "Нижняя панель")
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {

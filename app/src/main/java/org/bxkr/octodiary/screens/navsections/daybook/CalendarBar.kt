@@ -1,6 +1,8 @@
 package org.bxkr.octodiary.screens.navsections.daybook
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -19,17 +22,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.LocalAppCustomization
+import org.bxkr.octodiary.components.tourTarget
 import org.bxkr.octodiary.formatToDay
 import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.chaosDetachable
+import org.bxkr.octodiary.ui.cosmic.editableElement
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -66,12 +73,14 @@ fun CalendarBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .tourTarget("calendar_bar")
             .padding(horizontal = 12.dp, vertical = 2.dp)
     ) {
         // Week switcher header: < | 7 – 13 дек [Сегодня] | >
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .editableElement("calendar_week_bar", "Полоса недели")
                 .padding(horizontal = 2.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -148,6 +157,7 @@ fun CalendarBar(
             onSelect = { idx ->
                 weekDays.getOrNull(idx)?.let(onDateSelected)
             },
+            modifier = Modifier.editableElement("calendar_days_strip", "Дни недели"),
             barHeight = 48.dp,
             cornerRadius = 18.dp
         ) { idx, isSelected, _ ->
@@ -156,6 +166,11 @@ fun CalendarBar(
             val number = cal.get(Calendar.DAY_OF_MONTH).toString()
             val shortName = cal.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale) ?: ""
             val isToday = dayDate.formatToDay() == todayDate.formatToDay()
+            val dayStatus = remember(dayDate, DataService.periodsSchedules) {
+                classifyDay(dayDate, DataService.periodsSchedules)
+            }
+            val isRedDay = dayStatus.kind != DayKind.SCHOOL_DAY
+            val redInk = Color(0xFFE55353)
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -164,17 +179,31 @@ fun CalendarBar(
                         fontFeatureSettings = "tnum",
                         fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
                     ),
-                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.72f)
+                    color = when {
+                        isRedDay -> if (isSelected) redInk else redInk.copy(alpha = 0.88f)
+                        isSelected -> Color.White
+                        else -> Color.White.copy(alpha = 0.72f)
+                    }
                 )
                 Text(
                     text = shortName.lowercase(),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = when {
+                        isRedDay -> redInk.copy(alpha = if (isSelected) 0.96f else 0.72f)
                         isSelected -> Color.White.copy(alpha = 0.92f)
                         isToday -> Color.White.copy(alpha = 0.75f)
                         else -> Color.White.copy(alpha = 0.42f)
                     }
                 )
+                if (isRedDay) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(3.5.dp)
+                            .clip(CircleShape)
+                            .background(redInk)
+                    )
+                }
             }
         }
     }

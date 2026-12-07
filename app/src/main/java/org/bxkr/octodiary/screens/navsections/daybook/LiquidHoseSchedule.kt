@@ -350,7 +350,7 @@ fun LiquidHoseSchedule(
             // 3. Continuous progress fill inside cable & circles above waterY
             val firstTop = bulges.first().topY
             if (waterY > firstTop + 1f) {
-                val clampedY = waterY.coerceIn(firstTop, bulges.last().bottomY)
+                val clampedY = waterY.coerceIn(firstTop, bulges.last().bottomY.coerceAtLeast(firstTop))
                 // Progress inside cable backbone
                 if (bulges.size > 1) {
                     drawContext.canvas.save()

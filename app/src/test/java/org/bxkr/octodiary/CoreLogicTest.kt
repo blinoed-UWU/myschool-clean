@@ -394,6 +394,68 @@ class CoreLogicTest {
         assertTrue(poly.all { it.x in 0.02f..0.98f && it.y in 0.02f..0.98f })
     }
 
+    @Test
+    fun bubbleLayout_handlesTinyDimensionsWithoutCrashingAndScatters() {
+        val dummyEvent = com.google.gson.Gson().fromJson("{\"id\":1}", org.bxkr.octodiary.models.events.Event::class.java)
+        val tiny = org.bxkr.octodiary.screens.navsections.daybook.computeConnectedBubbleNodes(
+            events = listOf(dummyEvent, dummyEvent),
+            dayKey = "2026-12-07",
+            widthPx = 1f,
+            heightPx = 1f,
+            focusIndex = 0,
+            densityScale = 3f
+        )
+        assertTrue(tiny.isEmpty())
+
+        val events = (1..6).map { i ->
+            com.google.gson.Gson().fromJson("{\"id\":$i}", org.bxkr.octodiary.models.events.Event::class.java)
+        }
+        val nodes = org.bxkr.octodiary.screens.navsections.daybook.computeConnectedBubbleNodes(
+            events = events,
+            dayKey = "2026-12-08",
+            widthPx = 1080f,
+            heightPx = 1500f,
+            focusIndex = 1,
+            densityScale = 2.5f
+        )
+        assertEquals(6, nodes.size)
+        assertEquals(5f, org.bxkr.octodiary.screens.navsections.daybook.safeCoerce(10f, 10f, 0f), 0.01f)
+    }
+
+    @Test
+    fun classifyDay_detectsWeekendHolidayAndSchoolDay() {
+        val sat = "2026-12-12".parseFromDayOrNull()!!
+        val mon = "2026-12-14".parseFromDayOrNull()!!
+        assertEquals(org.bxkr.octodiary.screens.navsections.daybook.DayKind.WEEKEND, org.bxkr.octodiary.screens.navsections.daybook.classifyDay(sat, emptyList()).kind)
+        assertEquals(org.bxkr.octodiary.screens.navsections.daybook.DayKind.SCHOOL_DAY, org.bxkr.octodiary.screens.navsections.daybook.classifyDay(mon, emptyList()).kind)
+
+        val holidayItem = org.bxkr.octodiary.models.periods.PeriodScheduleItem(
+            type = "holiday",
+            title = "Зимние каникулы",
+            description = null,
+            date = "2026-12-14"
+        )
+        val status = org.bxkr.octodiary.screens.navsections.daybook.classifyDay(mon, listOf(holidayItem))
+        assertEquals(org.bxkr.octodiary.screens.navsections.daybook.DayKind.HOLIDAY, status.kind)
+        assertEquals("Зимние каникулы", status.title)
+    }
+
+    @Test
+    fun configJsonExportImport_roundTripsAndRejectsInvalidJson() {
+        val cfg = AppCustomization(
+            lessonsViewMode = LessonsViewMode.LIST,
+            effects = EffectsConfig(liquidGlassEnabled = false, windowAnimationsEnabled = false),
+            elementOverrides = mapOf("top_title" to ElementOverride(visible = false, offsetX = 12f, offsetY = -8f, scale = 0.85f))
+        )
+        val json = CustomizationPrefs.exportToJson(cfg)
+        val parsed = CustomizationPrefs.importFromJson(json)
+        assertNotNull(parsed)
+        assertEquals(LessonsViewMode.LIST, parsed!!.lessonsViewMode)
+        assertFalse(parsed.effects.liquidGlassEnabled)
+        assertEquals(false, parsed.elementOverrides["top_title"]?.visible)
+        assertNull(CustomizationPrefs.importFromJson("{not-valid-json"))
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

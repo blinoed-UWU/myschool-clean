@@ -408,3 +408,52 @@ private fun ThreeDotsPulse(phase: Float) {
 
 private fun formatCurrentTime(): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+@Composable
+fun InlineLoadingIndicator(
+    label: String = "Loading",
+    modifier: Modifier = Modifier,
+) {
+    val infinite = rememberInfiniteTransition(label = "inline_loading_dots")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "inline_loading_phase"
+    )
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.sp
+                ),
+                color = Color.White.copy(alpha = 0.88f)
+            )
+            ThreeDotsPulse(phase = phase)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (i in 0 until 6) {
+                val active = ((phase * 6f).toInt() % 6) == i
+                Box(
+                    modifier = Modifier
+                        .size(if (active) 5.dp else 3.5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (active) 0.92f else 0.22f))
+                )
+            }
+        }
+    }
+}

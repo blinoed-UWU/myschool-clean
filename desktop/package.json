@@ -1,0 +1,42 @@
+{
+  "name": "myschool-clean-desktop",
+  "version": "6.0.0",
+  "description": "MySchool Clean — клиент МЭШ и Моей школы МО для Arch Linux и Windows",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:linux": "electron-builder --linux AppImage",
+    "build:win": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "ru.myschool.clean.desktop",
+    "productName": "MySchool Clean",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "assets/**/*"
+    ],
+    "icon": "assets/icon.png",
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Education",
+      "artifactName": "MySchool-Clean-${version}.AppImage"
+    },
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "artifactName": "MySchool-Clean-${version}.exe"
+    }
+  }
+}

@@ -198,7 +198,8 @@ fun CosmicSolarMarks(
     }
 
     // Interactive 3D orbital camera (1-finger orbit yaw/pitch, 2-finger pinch up to 10x + pan, double-tap reset)
-    val featureConfig by FeaturePrefs.state(context).collectAsState()
+    val customization = org.bxkr.octodiary.LocalAppCustomization.current
+    val effects = customization.effects
     val gyroTilt = LocalGyroTilt.current
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var yawDeg by remember { mutableFloatStateOf(24f) }
@@ -252,8 +253,8 @@ fun CosmicSolarMarks(
         modifier = Modifier
             .fillMaxSize()
             .padding(bottom = 86.dp)
-            .pointerInput(featureConfig.interactiveEffectsEnabled) {
-                if (!featureConfig.interactiveEffectsEnabled) return@pointerInput
+            .pointerInput(effects.blackHoleStarsEnabled) {
+                if (!effects.blackHoleStarsEnabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     blackHolePos = down.position
@@ -301,7 +302,7 @@ fun CosmicSolarMarks(
         val sunGyroY = gyroTilt.y * with(density) { 5.dp.toPx() }
 
         val sunMaxStretchPx = with(density) { RubberMass.Sun.maxStretchDp.dp.toPx() }
-        val targetSunPull = if (featureConfig.rubberPhysicsEnabled && isSunDragging) {
+        val targetSunPull = if (effects.rubberPhysicsEnabled && isSunDragging) {
             Offset(
                 computeRubberPull(sunRawDrag.x, sunMaxStretchPx, RubberMass.Sun.resistance),
                 computeRubberPull(sunRawDrag.y, sunMaxStretchPx, RubberMass.Sun.resistance)
@@ -349,7 +350,7 @@ fun CosmicSolarMarks(
         val sunCenterY = sunProj.y + animSunPullY
 
         val wellStrength by animateFloatAsState(
-            targetValue = if (featureConfig.interactiveEffectsEnabled && blackHoleActive && blackHolePos != null) 1f else 0f,
+            targetValue = if (effects.blackHoleStarsEnabled && blackHoleActive && blackHolePos != null) 1f else 0f,
             animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
             label = "bh_strength_3d"
         )
@@ -502,8 +503,8 @@ fun CosmicSolarMarks(
                 }
                 .size(sunTouchSize)
                 .clip(CircleShape)
-                .pointerInput(featureConfig.rubberPhysicsEnabled) {
-                    if (!featureConfig.rubberPhysicsEnabled) return@pointerInput
+                .pointerInput(effects.rubberPhysicsEnabled) {
+                    if (!effects.rubberPhysicsEnabled) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var total = Offset.Zero
@@ -543,7 +544,7 @@ fun CosmicSolarMarks(
                 var rawPlanetDrag by remember(planet) { mutableStateOf(Offset.Zero) }
                 var isDraggingPlanet by remember(planet) { mutableStateOf(false) }
                 val planetMaxStretchPx = with(density) { RubberMass.Planet.maxStretchDp.dp.toPx() }
-                val targetPlanetPull = if (featureConfig.rubberPhysicsEnabled && isDraggingPlanet) {
+                val targetPlanetPull = if (effects.rubberPhysicsEnabled && isDraggingPlanet) {
                     Offset(
                         computeRubberPull(rawPlanetDrag.x, planetMaxStretchPx, RubberMass.Planet.resistance),
                         computeRubberPull(rawPlanetDrag.y, planetMaxStretchPx, RubberMass.Planet.resistance)
@@ -588,7 +589,7 @@ fun CosmicSolarMarks(
                         .offset { IntOffset(leftPx, topPx) }
                         .size(hitSizeDp)
                         .clip(CircleShape)
-                        .pointerInput(planet, cluster, deg, featureConfig.rubberPhysicsEnabled) {
+                        .pointerInput(planet, cluster, deg, effects.rubberPhysicsEnabled) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 var totalDrag = Offset.Zero
@@ -601,11 +602,11 @@ fun CosmicSolarMarks(
                                     totalDrag += delta
                                     if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
                                         moved = true
-                                        if (featureConfig.rubberPhysicsEnabled) {
+                                        if (effects.rubberPhysicsEnabled) {
                                             isDraggingPlanet = true
                                         }
                                     }
-                                    if (moved && featureConfig.rubberPhysicsEnabled) {
+                                    if (moved && effects.rubberPhysicsEnabled) {
                                         rawPlanetDrag = totalDrag
                                         ch.consume()
                                     }
@@ -643,7 +644,7 @@ fun CosmicSolarMarks(
                         4f,
                         (maxWidthPx - with(density) { 126.dp.toPx() }).coerceAtLeast(4f)
                     )
-                    val labelTop = (py - with(density) { 26.dp.toPx() }).coerceIn(4f, maxHeightPx - 40f)
+                    val labelTop = (py - with(density) { 26.dp.toPx() }).coerceIn(4f, (maxHeightPx - 40f).coerceAtLeast(4f))
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(labelLeft.roundToInt(), labelTop.roundToInt()) }
@@ -716,11 +717,14 @@ fun CosmicSolarMarks(
                 .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
-            val statusText = if (todayMarks.isEmpty()) {
-                "Сегодня оценок нет · Солнечная система онлайн"
-            } else {
-                "Оценки за сегодня: ${todayMarks.size} · пинч-зум активен"
-            }
+            val statusText = String.format(
+                Locale.US,
+                "Оценок сегодня: %d · Азимут %.0f° · Наклон %.0f° · %.1f×",
+                todayMarks.size,
+                ((yawDeg % 360f) + 360f) % 360f,
+                pitchDeg,
+                zoomScale
+            )
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),

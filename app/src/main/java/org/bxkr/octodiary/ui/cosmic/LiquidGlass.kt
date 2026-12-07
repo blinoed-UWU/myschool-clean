@@ -155,7 +155,8 @@ fun LiquidGlassCard(
     )
     val feedback = rememberSoundPlayer()
     val effectiveShape = resolveButtonShape(shape)
-    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS || !custom.effects.liquidGlassEnabled
+    val animEnabled = custom.effects.animationsEnabled
     val borderColor = Color.White.copy(
         alpha = when {
             pressed && onClick != null -> 0.52f
@@ -183,8 +184,9 @@ fun LiquidGlassCard(
     Box(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = if (animEnabled) scale else 1f
+                scaleX = s
+                scaleY = s
             }
             .then(glassRimMod)
             .clip(effectiveShape)
@@ -207,9 +209,12 @@ fun LiquidGlassSurface(
 ) {
     val custom = LocalAppCustomization.current
     val effectiveShape = resolveButtonShape(shape)
+    val rimMod = if (custom.effects.liquidGlassEnabled) {
+        Modifier.liquidGlassOverflowRim(effectiveShape, custom.buttons.liquidGlassOverflow * 0.5f, pressed = false)
+    } else Modifier
     Box(
         modifier = modifier
-            .liquidGlassOverflowRim(effectiveShape, custom.buttons.liquidGlassOverflow * 0.5f, pressed = false)
+            .then(rimMod)
             .clip(effectiveShape)
             .background(Color(0xF5050505))
             .border(0.9.dp, Color.White.copy(alpha = 0.22f), effectiveShape)
@@ -244,7 +249,7 @@ fun LiquidGlassPill(
     )
     val feedback = rememberSoundPlayer()
     val shape = resolveButtonShape(CircleShape)
-    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS || !custom.effects.liquidGlassEnabled
 
     val clickMod = if (onClick != null) {
         Modifier.clickable(interactionSource = interactionSource, indication = null) {
@@ -309,7 +314,7 @@ fun LiquidGlassPrimaryButton(
     )
     val feedback = rememberSoundPlayer()
     val shape = resolveButtonShape(RoundedCornerShape(custom.buttons.cornerRadiusDp.coerceIn(4f, 32f).dp))
-    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS || !custom.effects.liquidGlassEnabled
     val rimMod = if (isNothing) Modifier else Modifier.liquidGlassOverflowRim(
         shape = shape,
         overflowStrength = custom.buttons.liquidGlassOverflow,
@@ -378,7 +383,7 @@ fun LiquidGlassButton(
     )
     val feedback = rememberSoundPlayer()
     val shape = resolveButtonShape(RoundedCornerShape(custom.buttons.cornerRadiusDp.coerceIn(4f, 32f).dp))
-    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS || !custom.effects.liquidGlassEnabled
     val rimMod = if (isNothing) Modifier else Modifier.liquidGlassOverflowRim(
         shape = shape,
         overflowStrength = custom.buttons.liquidGlassOverflow,
@@ -445,7 +450,7 @@ fun LiquidGlassIconButton(
         label = "bw_icon_btn"
     )
     val feedback = rememberSoundPlayer()
-    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS || !custom.effects.liquidGlassEnabled
     val rimMod = if (isNothing) Modifier else Modifier.liquidGlassOverflowRim(
         shape = CircleShape,
         overflowStrength = custom.buttons.liquidGlassOverflow,

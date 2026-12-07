@@ -58,8 +58,12 @@ import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.models.events.Event
 import org.bxkr.octodiary.models.localevents.LocalEventsStore
+import org.bxkr.octodiary.models.periods.PeriodScheduleItem
 import org.bxkr.octodiary.parseLongDate
 import org.bxkr.octodiary.parseLongDateOrNull
+import org.bxkr.octodiary.screens.navsections.profile.isHolidayEvent
+import org.bxkr.octodiary.screens.navsections.profile.parsedDate
+import org.bxkr.octodiary.ui.cosmic.InlineLoadingIndicator
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
@@ -110,6 +114,33 @@ fun offsetDateByDays(base: Date, days: Int): Date {
     }.time
 }
 
+enum class DayKind {
+    SCHOOL_DAY,
+    WEEKEND,
+    HOLIDAY,
+}
+
+data class DayStatus(
+    val kind: DayKind,
+    val title: String? = null,
+)
+
+fun classifyDay(date: Date, periodsSchedules: List<PeriodScheduleItem>): DayStatus {
+    val dayKey = date.formatToDay()
+    val holidayItem = periodsSchedules.firstOrNull { item ->
+        item.isHolidayEvent() && item.parsedDate()?.formatToDay() == dayKey
+    }
+    if (holidayItem != null) {
+        return DayStatus(DayKind.HOLIDAY, holidayItem.title?.takeIf { it.isNotBlank() } ?: "Каникулы")
+    }
+    val cal = Calendar.getInstance().apply { time = date }
+    val dow = cal.get(Calendar.DAY_OF_WEEK)
+    if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) {
+        return DayStatus(DayKind.WEEKEND, "Выходной день")
+    }
+    return DayStatus(DayKind.SCHOOL_DAY, null)
+}
+
 private fun normalizeNoon(date: Date): Long {
     return Calendar.getInstance().apply {
         time = date
@@ -142,7 +173,6 @@ fun ScheduleScreen() {
             if (showOnlyPlan) combined.filter { it.source == "PLAN" || it.authorId == "local" }
             else combined
         }
-        val currentMode = LocalAppCustomization.current.lessonsViewMode
         Column(Modifier.fillMaxSize()) {
             CalendarBar(
                 selectedDate = selectedDate,
@@ -158,28 +188,6 @@ fun ScheduleScreen() {
                     daySelectedLive.value = offsetDateByDays(selectedDate, 7)
                 }
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LessonsViewMode.values().forEach { mode ->
-                    LiquidGlassPill(
-                        selected = currentMode == mode,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        onClick = {
-                            CustomizationPrefs.update(context) { it.copy(lessonsViewMode = mode) }
-                        }
-                    ) {
-                        Text(
-                            text = mode.labelRu,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
-                        )
-                    }
-                }
-            }
             WeekPager(
                 anchorBaseDate = todayDate,
                 eventsLoaded = initialEvents,
@@ -312,11 +320,8 @@ fun WeekPager(
                 triggerKey = dayKey
             )
             AnimatedVisibility(visible = isLoadingThisWeek) {
-                Box(Modifier.fillMaxSize()) {
-                    CircularProgressIndicator(
-                        Modifier.align(Alignment.Center),
-                        color = Color.White
-                    )
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    InlineLoadingIndicator(label = "Loading")
                 }
             }
             AnimatedVisibility(visible = !isLoadingThisWeek && weekLoadError != null && !weekCache.containsKey(weekStartKey)) {
@@ -367,6 +372,15 @@ fun WeekPager(
                         )
                     }
                 } else {
+                    val dayStatus = remember(dayKey, DataService.periodsSchedules) {
+                        classifyDay(date, DataService.periodsSchedules)
+                    }
+                    val isRedDay = dayStatus.kind != DayKind.SCHOOL_DAY
+                    val emptyTitle = when (dayStatus.kind) {
+                        DayKind.HOLIDAY -> dayStatus.title ?: "Каникулы"
+                        DayKind.WEEKEND -> "Выходной день"
+                        DayKind.SCHOOL_DAY -> stringResource(id = R.string.free_day)
+                    }
                     Column(
                         Modifier
                             .fillMaxSize()
@@ -377,19 +391,20 @@ fun WeekPager(
                     ) {
                         LiquidGlassCard {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    Icons.Rounded.WaterDrop,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.65f),
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Spacer(Modifier.height(8.dp))
                                 KineticLetterText(
-                                    text = stringResource(id = R.string.free_day),
+                                    text = emptyTitle,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White,
+                                    color = if (isRedDay) Color(0xFFE55353) else Color.White,
                                     triggerKey = dayKey
                                 )
+                                if (isRedDay) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = if (dayStatus.kind == DayKind.HOLIDAY) "Каникулы · уроков нет" else "Выходной · уроков нет",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.62f)
+                                    )
+                                }
                             }
                         }
                     }

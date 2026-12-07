@@ -31,14 +31,16 @@ class UpdateReceiver : BroadcastReceiver() {
         val diary = Diary.values()[subsystem]
         val api = NetworkService.mainSchoolApi(MainSchoolAPI.getBaseUrl(diary))
 
-        Log.d(TAG, "Checking for new marks...")
+        Log.d(TAG, "Checking for new marks and homeworks...")
         api.subjectMarksShort(
             accessToken = token,
             studentId = studentId,
         ).baseEnqueue(
             errorFunction = { errorBody, httpCode, _ ->
                 Log.e(TAG, "Error $httpCode: ${runCatching { errorBody.string() }.getOrDefault("")}")
-                pendingResult.finish()
+                syncHomeworksInBackground(context, api, token, studentId) {
+                    pendingResult.finish()
+                }
             },
             noConnectionFunction = { t, _ ->
                 Log.e(TAG, "Connection error: ${t.message}")
@@ -83,11 +85,47 @@ class UpdateReceiver : BroadcastReceiver() {
 
             if (hasNewMarks) {
                 refreshCachedMarks(context, api, token, studentId) {
-                    pendingResult.finish()
+                    syncHomeworksInBackground(context, api, token, studentId) {
+                        pendingResult.finish()
+                    }
                 }
             } else {
-                pendingResult.finish()
+                syncHomeworksInBackground(context, api, token, studentId) {
+                    pendingResult.finish()
+                }
             }
+        }
+    }
+
+    private fun syncHomeworksInBackground(
+        context: Context,
+        api: MainSchoolAPI,
+        token: String,
+        studentId: Long,
+        onDone: () -> Unit,
+    ) {
+        val fromDate = Date().formatToDay()
+        val toDate = Calendar.getInstance().apply { add(Calendar.WEEK_OF_YEAR, 2) }.time.formatToDay()
+        api.homeworks(
+            accessToken = token,
+            studentId = studentId,
+            fromDate = fromDate,
+            toDate = toDate
+        ).baseEnqueue(
+            errorFunction = { _, _, _ -> onDone() },
+            noConnectionFunction = { _, _ -> onDone() }
+        ) { hwResp ->
+            val list = hwResp.payload
+            if (list.isNotEmpty()) {
+                context.cachePrefs.save(
+                    "homeworks" to Gson().toJson(list),
+                    "age" to System.currentTimeMillis()
+                )
+                if (DataService.hasHomeworks) {
+                    DataService.homeworks = list
+                }
+            }
+            onDone()
         }
     }
 

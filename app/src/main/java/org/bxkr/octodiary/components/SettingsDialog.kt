@@ -61,10 +61,14 @@ import org.bxkr.octodiary.components.settings.About
 import org.bxkr.octodiary.components.settings.Appearance
 import org.bxkr.octodiary.components.settings.AudioAndMotion
 import org.bxkr.octodiary.components.settings.Common
+import org.bxkr.octodiary.components.settings.ConfigsSettings
+import org.bxkr.octodiary.components.settings.EffectsTogglesSettings
+import org.bxkr.octodiary.components.settings.ElementEditorSettings
+import org.bxkr.octodiary.components.settings.NetworkAndSyncSettings
 import org.bxkr.octodiary.components.settings.Notifications
+import org.bxkr.octodiary.components.settings.ScreenViewsSettings
 import org.bxkr.octodiary.components.settings.Security
-import org.bxkr.octodiary.components.settings.StudioCustomizerSettings
-import org.bxkr.octodiary.components.settings.WeatherAndChaosSettings
+import org.bxkr.octodiary.components.settings.WeatherSettings
 import org.bxkr.octodiary.logOut
 import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
@@ -96,13 +100,15 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
         val glow = LocalAmoledGlow.current
 
         val modules = listOf(
-            BridgeModule(Icons.Rounded.Tune, "Конструктор", "Виды меню, формы, шрифты, кнопки", { Color.White }) { StudioCustomizerSettings() },
-            BridgeModule(Icons.Rounded.Cloud, "Погода и хаос", "Снег, дождь, сакура, тряска 5с", { Color.White }) { WeatherAndChaosSettings() },
-            BridgeModule(Icons.Rounded.Settings, stringResource(R.string.common), stringResource(R.string.common_desc), { glow.primaryGlow }) { Common() },
-            BridgeModule(Icons.Rounded.GraphicEq, stringResource(R.string.audio_motion_title), stringResource(R.string.audio_motion_desc), { glow.waterSurface }) { AudioAndMotion() },
+            BridgeModule(Icons.Rounded.Brush, "Экраны и вид", "Режимы разделов, шрифт, загрузка", { Color.White }) { ScreenViewsSettings() },
+            BridgeModule(Icons.Rounded.Tune, "Редактор экрана", "Перемещение, размер и скрытие блоков", { Color.White }) { ElementEditorSettings() },
+            BridgeModule(Icons.Rounded.AutoAwesome, "Эффекты и физика", "Отдельные переключатели анимаций", { Color.White }) { EffectsTogglesSettings() },
+            BridgeModule(Icons.Rounded.Cloud, "Погода", "Снег, дождь, листья, сакура, бабочки", { Color.White }) { WeatherSettings() },
+            BridgeModule(Icons.Rounded.Settings, "Конфиги", "Пресеты, сохранение и JSON-экспорт", { Color.White }) { ConfigsSettings() },
+            BridgeModule(Icons.Rounded.GraphicEq, "Сеть и фон", "Синхронизация, офлайн-кэш, VPN/прокси", { Color.White }) { NetworkAndSyncSettings() },
             BridgeModule(Icons.Rounded.Notifications, stringResource(R.string.notifications), stringResource(R.string.notifications_desc), { glow.secondaryGlow }) { Notifications() },
-            BridgeModule(Icons.Rounded.Brush, stringResource(R.string.appearance), stringResource(R.string.appearance_desc), { glow.tertiaryGlow }) { Appearance() },
             BridgeModule(Icons.Rounded.Lock, stringResource(R.string.security), stringResource(R.string.security_desc), { Color.White }) { Security() },
+            BridgeModule(Icons.Rounded.Settings, stringResource(R.string.common), stringResource(R.string.common_desc), { glow.primaryGlow }) { Common() },
             BridgeModule(Icons.Rounded.Info, stringResource(R.string.about), stringResource(R.string.about_desc), { Color.White }) { About() },
         )
 

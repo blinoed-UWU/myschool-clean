@@ -21,51 +21,51 @@ import kotlin.math.sin
 enum class LessonsViewMode(val labelRu: String) {
     BUBBLES("Пузыри"),
     LIST("Список"),
-    CABLE("Кабель"),
-    CUSTOM("Свой"),
+    CABLE("Лента"),
+    CUSTOM("Конструктор"),
 }
 
 @Keep
 enum class MarksViewMode(val labelRu: String) {
-    SOLAR_3D("3D Космос"),
+    SOLAR_3D("Планеты 3D"),
     LIST("Список"),
-    CUSTOM("Свой"),
+    CUSTOM("Конструктор"),
 }
 
 @Keep
 enum class HomeworksViewMode(val labelRu: String) {
-    CONSTELLATION("Созвездия"),
+    CONSTELLATION("Звёзды"),
     LIST("Список"),
-    CUSTOM("Свой"),
+    CUSTOM("Конструктор"),
 }
 
 @Keep
 enum class DashboardViewMode(val labelRu: String) {
-    NOTHING("Nothing"),
-    COMPACT("Компакт"),
-    CUSTOM("Свой"),
+    NOTHING("Сводка"),
+    COMPACT("Компактно"),
+    CUSTOM("Конструктор"),
 }
 
 @Keep
 enum class ButtonVisualStyle(val labelRu: String) {
-    LIQUID_GLASS("Liquid Glass"),
-    NOTHING_DOTS("Nothing"),
+    LIQUID_GLASS("Стекло"),
+    NOTHING_DOTS("Контур"),
     CUSTOM("Свой"),
 }
 
 @Keep
 enum class FontPreset(val labelRu: String) {
-    NOTHING_TECH("Nothing Tech"),
+    NOTHING_TECH("Технический"),
     SYSTEM("Системный"),
     MONOSPACE("Моноширинный"),
-    SERIF("С засечками"),
+    SERIF("Классический"),
 }
 
 @Keep
 enum class LoadingStyle(val labelRu: String) {
-    NOTHING_DOTS("Nothing точки"),
-    MINIMAL("Минимал"),
-    COMPACT("Компакт"),
+    NOTHING_DOTS("Точечная матрица"),
+    MINIMAL("Минимализм"),
+    COMPACT("Компактный"),
 }
 
 @Keep
@@ -89,6 +89,13 @@ enum class WeatherType(val labelRu: String) {
 }
 
 @Keep
+enum class NetworkRouteMode(val labelRu: String) {
+    AUTO("Авто"),
+    VPN_COMPAT("Совместимость с VPN"),
+    CUSTOM_PROXY("Свой прокси"),
+}
+
+@Keep
 data class NormalizedPoint(
     val x: Float = 0.5f,
     val y: Float = 0.5f,
@@ -100,6 +107,36 @@ data class FieldSlotConfig(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
     val scale: Float = 1f,
+)
+
+@Keep
+data class ElementOverride(
+    val visible: Boolean = true,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val scale: Float = 1.0f,
+)
+
+@Keep
+data class EffectsConfig(
+    val liquidGlassEnabled: Boolean = true,
+    val animationsEnabled: Boolean = true,
+    val windowAnimationsEnabled: Boolean = true,
+    val waveRepulsionEnabled: Boolean = true,
+    val blackHoleStarsEnabled: Boolean = true,
+    val constellationThreadsEnabled: Boolean = true,
+    val gyroscopeEnabled: Boolean = true,
+    val rubberPhysicsEnabled: Boolean = true,
+)
+
+@Keep
+data class NetworkSyncConfig(
+    val routeMode: NetworkRouteMode = NetworkRouteMode.AUTO,
+    val proxyHost: String = "",
+    val proxyPort: Int = 8080,
+    val proxyIsSocks: Boolean = false,
+    val bgSyncEnabled: Boolean = true,
+    val bgSyncIntervalMinutes: Int = 5,
 )
 
 @Keep
@@ -162,8 +199,17 @@ data class AppCustomization(
     val buttons: ButtonsCustomConfig = ButtonsCustomConfig(),
     val loadingScreen: LoadingScreenConfig = LoadingScreenConfig(),
     val weather: WeatherConfig = WeatherConfig(),
+    val effects: EffectsConfig = EffectsConfig(),
+    val network: NetworkSyncConfig = NetworkSyncConfig(),
+    val elementOverrides: Map<String, ElementOverride> = emptyMap(),
     val drawnPolygon: List<NormalizedPoint> = emptyList(),
     val shakeChaosEnabled: Boolean = true,
+)
+
+@Keep
+data class NamedConfig(
+    val name: String = "",
+    val config: AppCustomization = AppCustomization(),
 )
 
 val LocalAppCustomization = compositionLocalOf { AppCustomization() }
@@ -262,11 +308,74 @@ private fun defaultFallbackHex(): List<NormalizedPoint> = List(6) { i ->
 }
 
 object CustomizationPrefs {
-    private const val KEY_CUSTOMIZATION_JSON = "app_customization_v5"
+    private const val KEY_CUSTOMIZATION_JSON = "app_customization_v6"
+    private const val KEY_LEGACY_V5_JSON = "app_customization_v5"
+    private const val KEY_SAVED_CONFIGS_JSON = "saved_named_configs_v6"
     private val gson = Gson()
 
     @Volatile
     private var flow: MutableStateFlow<AppCustomization>? = null
+
+    fun builtInPresets(): List<NamedConfig> = listOf(
+        NamedConfig("Стандартный", AppCustomization()),
+        NamedConfig(
+            "Минимализм",
+            AppCustomization(
+                lessonsViewMode = LessonsViewMode.LIST,
+                marksViewMode = MarksViewMode.LIST,
+                homeworksViewMode = HomeworksViewMode.LIST,
+                dashboardViewMode = DashboardViewMode.COMPACT,
+                buttons = ButtonsCustomConfig(
+                    style = ButtonVisualStyle.NOTHING_DOTS,
+                    liquidGlassOverflow = 0f,
+                    showBottomNavLabels = true
+                ),
+                effects = EffectsConfig(
+                    liquidGlassEnabled = false,
+                    animationsEnabled = true,
+                    windowAnimationsEnabled = true,
+                    waveRepulsionEnabled = false,
+                    blackHoleStarsEnabled = false,
+                    constellationThreadsEnabled = false,
+                    gyroscopeEnabled = false,
+                    rubberPhysicsEnabled = false
+                ),
+                shakeChaosEnabled = false
+            )
+        ),
+        NamedConfig(
+            "Компактный",
+            AppCustomization(
+                buttons = ButtonsCustomConfig(
+                    scale = 0.88f,
+                    showBottomNavLabels = false,
+                    showWeekArrows = false
+                ),
+                dashboardViewMode = DashboardViewMode.COMPACT
+            )
+        ),
+        NamedConfig(
+            "Максимум эффектов",
+            AppCustomization(
+                buttons = ButtonsCustomConfig(liquidGlassOverflow = 1.35f),
+                weather = WeatherConfig(type = WeatherType.SNOW, particleCount = 60, reactToGyro = true)
+            )
+        )
+    )
+
+    fun exportToJson(config: AppCustomization): String = gson.toJson(config)
+
+    fun importFromJson(raw: String): AppCustomization? {
+        if (raw.isBlank()) return null
+        return runCatching {
+            val parsed = gson.fromJson(raw.trim(), AppCustomization::class.java)
+            if (parsed == null) null else parsed.copy(
+                effects = parsed.effects,
+                network = parsed.network,
+                elementOverrides = parsed.elementOverrides
+            )
+        }.getOrNull()
+    }
 
     fun state(context: Context): StateFlow<AppCustomization> {
         val existing = flow
@@ -291,15 +400,39 @@ object CustomizationPrefs {
         }
     }
 
+    fun applyConfig(context: Context, config: AppCustomization) {
+        update(context) { config }
+    }
+
     fun reset(context: Context) {
         update(context) { AppCustomization() }
     }
 
+    fun loadNamedConfigs(context: Context): List<NamedConfig> {
+        val raw = context.mainPrefs.get<String>(KEY_SAVED_CONFIGS_JSON) ?: return emptyList()
+        return runCatching {
+            gson.fromJson(raw, Array<NamedConfig>::class.java)?.toList() ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveNamedConfig(context: Context, name: String, config: AppCustomization): List<NamedConfig> {
+        val cleanName = name.trim().ifBlank { "Конфиг" }
+        val current = loadNamedConfigs(context).filterNot { it.name.equals(cleanName, ignoreCase = true) }
+        val updated = (listOf(NamedConfig(cleanName, config)) + current).take(12)
+        context.mainPrefs.save(KEY_SAVED_CONFIGS_JSON to gson.toJson(updated))
+        return updated
+    }
+
+    fun deleteNamedConfig(context: Context, name: String): List<NamedConfig> {
+        val updated = loadNamedConfigs(context).filterNot { it.name == name }
+        context.mainPrefs.save(KEY_SAVED_CONFIGS_JSON to gson.toJson(updated))
+        return updated
+    }
+
     private fun load(context: Context): AppCustomization {
         val raw = context.mainPrefs.get<String>(KEY_CUSTOMIZATION_JSON)
+            ?: context.mainPrefs.get<String>(KEY_LEGACY_V5_JSON)
         if (raw.isNullOrBlank()) return AppCustomization()
-        return runCatching {
-            gson.fromJson(raw, AppCustomization::class.java) ?: AppCustomization()
-        }.getOrDefault(AppCustomization())
+        return importFromJson(raw) ?: AppCustomization()
     }
 }

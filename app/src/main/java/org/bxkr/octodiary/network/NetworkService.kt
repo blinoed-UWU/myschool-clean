@@ -1,5 +1,10 @@
 package org.bxkr.octodiary.network
 
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import org.bxkr.octodiary.NetworkRouteMode
+import org.bxkr.octodiary.NetworkSyncConfig
 import org.bxkr.octodiary.network.interfaces.DSchoolAPI
 import org.bxkr.octodiary.network.interfaces.MainSchoolAPI
 import org.bxkr.octodiary.network.interfaces.MosAuthAPI
@@ -8,6 +13,12 @@ import org.bxkr.octodiary.network.interfaces.SecondaryAPI
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
+import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.util.concurrent.TimeUnit
 
 object NetworkService {
     object MESAPIConfig {
@@ -55,9 +66,69 @@ object NetworkService {
         const val MOSREG_DNEVNIK = "https://myschool.mosreg.ru/"
     }
 
+    @Volatile
+    var activeNetworkConfig: NetworkSyncConfig = NetworkSyncConfig()
+        private set
+
+    @Volatile
+    private var sharedClient: OkHttpClient = buildHttpClient(NetworkSyncConfig())
+
+    fun applyNetworkConfig(config: NetworkSyncConfig) {
+        activeNetworkConfig = config
+        sharedClient = buildHttpClient(config)
+    }
+
+    private fun buildHttpClient(config: NetworkSyncConfig): OkHttpClient {
+        val ipv4FirstDns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                val all = Dns.SYSTEM.lookup(hostname)
+                val v4 = all.filterIsInstance<Inet4Address>()
+                return if (v4.isNotEmpty()) v4 + all.filter { it !is Inet4Address } else all
+            }
+        }
+
+        val builder = OkHttpClient.Builder()
+            .dns(ipv4FirstDns)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .addInterceptor { chain ->
+                val req = chain.request()
+                var lastEx: IOException? = null
+                for (attempt in 0..1) {
+                    try {
+                        return@addInterceptor chain.proceed(req)
+                    } catch (e: IOException) {
+                        lastEx = e
+                        if (attempt == 1) throw e
+                    }
+                }
+                throw lastEx ?: IOException("Network request failed")
+            }
+
+        when (config.routeMode) {
+            NetworkRouteMode.AUTO -> Unit
+            NetworkRouteMode.VPN_COMPAT -> {
+                builder.protocols(listOf(Protocol.HTTP_1_1))
+            }
+            NetworkRouteMode.CUSTOM_PROXY -> {
+                val host = config.proxyHost.trim()
+                val port = config.proxyPort.coerceIn(1, 65535)
+                if (host.isNotEmpty()) {
+                    val type = if (config.proxyIsSocks) Proxy.Type.SOCKS else Proxy.Type.HTTP
+                    builder.proxy(Proxy(type, InetSocketAddress(host, port)))
+                }
+            }
+        }
+
+        return builder.build()
+    }
+
     private inline fun <reified T> baseApiConstructor(baseUrl: String): T {
         val retrofit = Retrofit.Builder()
             .baseUrl(baseUrl)
+            .client(sharedClient)
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(GsonConverterFactory.create())
             .build()

@@ -1,0 +1,58 @@
+name: Desktop Release Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v6.0.0)"
+        required: true
+        default: "v6.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  linux-appimage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install & build AppImage
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npm run build:linux
+      - name: Upload AppImage to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release upload "$TAG" desktop/dist/*.AppImage --clobber
+
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install & build Windows portable exe
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npm run build:win
+      - name: Upload Windows exe to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path "desktop/dist/*.exe"
+          foreach ($f in $files) {
+            gh release upload "$env:TAG" $f.FullName --clobber
+          }

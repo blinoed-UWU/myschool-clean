@@ -220,22 +220,27 @@ fun DrawScope.drawDetailedPlanet3D(
             }
         }
 
-        // Earth continents, clouds & polar caps
+        // Earth continents, specular ocean glint, clouds & polar caps
         if (planet == SolarPlanet.Earth) {
             val shift = sin((phase * 2f * PI).toFloat()) * r * 0.55f
+            drawCircle(
+                color = Color.White.copy(alpha = 0.24f),
+                radius = r * 0.26f,
+                center = Offset(center.x + ux * r * 0.34f, center.y + uy * r * 0.34f)
+            )
             drawOval(
-                color = Color(0xFF3DA668).copy(alpha = 0.65f),
+                color = Color(0xFF3DA668).copy(alpha = 0.72f),
                 topLeft = Offset(center.x - r * 0.45f + shift, center.y - r * 0.32f),
                 size = Size(r * 0.55f, r * 0.42f)
             )
             drawOval(
-                color = Color(0xFF4FB874).copy(alpha = 0.55f),
+                color = Color(0xFF4FB874).copy(alpha = 0.62f),
                 topLeft = Offset(center.x + r * 0.05f - shift * 0.7f, center.y + r * 0.04f),
                 size = Size(r * 0.42f, r * 0.36f)
             )
             // Polar ice cap
             drawOval(
-                color = Color.White.copy(alpha = 0.85f),
+                color = Color.White.copy(alpha = 0.88f),
                 topLeft = Offset(center.x - r * 0.42f, center.y - r * 0.96f),
                 size = Size(r * 0.84f, r * 0.24f)
             )
@@ -252,26 +257,26 @@ fun DrawScope.drawDetailedPlanet3D(
             craters.forEach { (cxF, cyF, crF) ->
                 val cr = r * crF
                 val cPos = Offset(center.x + cxF * r + sin((phase * 2f * PI).toFloat()) * r * 0.25f, center.y + cyF * r)
-                drawCircle(color = Color.Black.copy(alpha = 0.28f), radius = cr, center = cPos)
+                drawCircle(color = Color.Black.copy(alpha = 0.34f), radius = cr, center = cPos)
                 drawCircle(
-                    color = rim.copy(alpha = 0.32f),
+                    color = rim.copy(alpha = 0.38f),
                     radius = cr,
                     center = cPos,
-                    style = Stroke(width = (r * 0.03f).coerceAtLeast(0.8f))
+                    style = Stroke(width = (r * 0.035f).coerceAtLeast(0.8f))
                 )
             }
         }
 
-        // Night-side shadow terminator
+        // Deep 3D terminator shadow on the unlit hemisphere
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.Black.copy(alpha = 0.22f),
-                    Color.Black.copy(alpha = 0.78f)
+                    Color.Black.copy(alpha = 0.28f),
+                    Color.Black.copy(alpha = 0.88f)
                 ),
                 center = lightSpot,
-                radius = r * 1.45f
+                radius = r * 1.38f
             ),
             radius = r,
             center = center
@@ -280,7 +285,7 @@ fun DrawScope.drawDetailedPlanet3D(
 
     // Crisp Fresnel rim crescent
     drawCircle(
-        color = rim.copy(alpha = 0.55f),
+        color = rim.copy(alpha = 0.58f),
         radius = r,
         center = center,
         style = Stroke(width = (r * 0.045f).coerceIn(0.8f, 2.0f))
@@ -311,7 +316,7 @@ private fun DrawScope.drawRingArc3D(
     val startAngle = if (frontHalf) 0f else 180f
     rotate(degrees = -14f, pivot = center) {
         drawArc(
-            color = rim.copy(alpha = if (frontHalf) 0.62f else 0.30f),
+            color = rim.copy(alpha = if (frontHalf) 0.68f else 0.30f),
             startAngle = startAngle,
             sweepAngle = 180f,
             useCenter = false,
@@ -321,7 +326,7 @@ private fun DrawScope.drawRingArc3D(
         )
         // Cassini division inner ring
         drawArc(
-            color = Color.White.copy(alpha = if (frontHalf) 0.36f else 0.16f),
+            color = Color.White.copy(alpha = if (frontHalf) 0.38f else 0.16f),
             startAngle = startAngle,
             sweepAngle = 180f,
             useCenter = false,
@@ -329,5 +334,17 @@ private fun DrawScope.drawRingArc3D(
             size = Size(innerRx * 2f, innerRy * 2f),
             style = Stroke(width = (planetRadius * 0.11f).coerceAtLeast(1.0f))
         )
+        // Planet shadow cast onto back ring arc
+        if (!frontHalf) {
+            drawArc(
+                color = Color.Black.copy(alpha = 0.65f),
+                startAngle = 248f,
+                sweepAngle = 44f,
+                useCenter = false,
+                topLeft = Offset(center.x - outerRx, center.y - outerRy),
+                size = Size(outerRx * 2f, outerRy * 2f),
+                style = Stroke(width = (planetRadius * 0.30f).coerceAtLeast(2.0f))
+            )
+        }
     }
 }

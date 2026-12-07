@@ -1,5 +1,6 @@
 package org.bxkr.octodiary.components.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,17 +39,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.MutableLiveData
 import org.bxkr.octodiary.ButtonVisualStyle
 import org.bxkr.octodiary.CustomShapePreset
 import org.bxkr.octodiary.CustomizationPrefs
@@ -60,157 +63,28 @@ import org.bxkr.octodiary.LessonsViewMode
 import org.bxkr.octodiary.LoadingStyle
 import org.bxkr.octodiary.LocalActivity
 import org.bxkr.octodiary.MarksViewMode
+import org.bxkr.octodiary.NetworkRouteMode
 import org.bxkr.octodiary.NormalizedPoint
 import org.bxkr.octodiary.WeatherType
+import org.bxkr.octodiary.components.showOnboardingGuideLive
+import org.bxkr.octodiary.network.NetworkService
 import org.bxkr.octodiary.normalizeDrawnPolygon
 import org.bxkr.octodiary.resolveCustomShape
+import org.bxkr.octodiary.screens.registerNotifier
 import org.bxkr.octodiary.toFontFamily
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPrimaryButton
 import org.bxkr.octodiary.ui.cosmic.LocalGravityChaos
 import kotlin.math.roundToInt
 
-@Composable
-fun WeatherAndChaosSettings() {
-    val activity = LocalActivity.current
-    val custom by CustomizationPrefs.state(activity).collectAsState()
-    val weather = custom.weather
-    val chaos = LocalGravityChaos.current
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        StudioHeader("Погода поверх интерфейса")
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            WeatherType.values().forEach { type ->
-                LiquidGlassPill(
-                    selected = weather.type == type,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                    onClick = {
-                        CustomizationPrefs.update(activity) {
-                            it.copy(weather = it.weather.copy(type = type))
-                        }
-                    }
-                ) {
-                    Text(
-                        text = type.labelRu,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
-        }
-
-        LiquidGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-        ) {
-            SliderRow(
-                label = "Количество частиц",
-                valueText = "${weather.particleCount}",
-                value = weather.particleCount.toFloat(),
-                range = 12f..140f,
-                onChange = { v ->
-                    CustomizationPrefs.update(activity) {
-                        it.copy(weather = it.weather.copy(particleCount = v.roundToInt()))
-                    }
-                }
-            )
-            SliderRow(
-                label = "Скорость",
-                valueText = String.format("%.1f×", weather.speed),
-                value = weather.speed,
-                range = 0.3f..2.5f,
-                onChange = { v ->
-                    CustomizationPrefs.update(activity) {
-                        it.copy(weather = it.weather.copy(speed = v))
-                    }
-                }
-            )
-            SliderRow(
-                label = "Размер",
-                valueText = String.format("%.1f×", weather.sizeScale),
-                value = weather.sizeScale,
-                range = 0.5f..2.2f,
-                onChange = { v ->
-                    CustomizationPrefs.update(activity) {
-                        it.copy(weather = it.weather.copy(sizeScale = v))
-                    }
-                }
-            )
-            SliderRow(
-                label = "Яркость",
-                valueText = "${(weather.brightness * 100).roundToInt()}%",
-                value = weather.brightness,
-                range = 0.15f..1.0f,
-                onChange = { v ->
-                    CustomizationPrefs.update(activity) {
-                        it.copy(weather = it.weather.copy(brightness = v))
-                    }
-                }
-            )
-            SliderRow(
-                label = "Ветер",
-                valueText = String.format("%.2f", weather.wind),
-                value = weather.wind,
-                range = -1.0f..1.0f,
-                onChange = { v ->
-                    CustomizationPrefs.update(activity) {
-                        it.copy(weather = it.weather.copy(wind = v))
-                    }
-                }
-            )
-            ToggleRow(
-                title = "Реакция на гироскоп",
-                checked = weather.reactToGyro
-            ) { checked ->
-                CustomizationPrefs.update(activity) {
-                    it.copy(weather = it.weather.copy(reactToGyro = checked))
-                }
-            }
-        }
-
-        StudioHeader("Гравитационный хаос (5 сек тряски)")
-
-        LiquidGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-        ) {
-            ToggleRow(
-                title = "Отцеплять кнопки при тряске 5 сек",
-                checked = custom.shakeChaosEnabled
-            ) { checked ->
-                CustomizationPrefs.update(activity) { it.copy(shakeChaosEnabled = checked) }
-            }
-            Spacer(Modifier.height(8.dp))
-            LiquidGlassButton(
-                text = if (chaos.isChaosActive) "Собрать кнопки обратно" else "Запустить отцепление (тест)",
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    if (chaos.isChaosActive) chaos.restoreAll() else chaos.triggerChaos()
-                }
-            )
-        }
-    }
-}
+val requestOpenElementEditorLive = MutableLiveData(false)
 
 @Composable
-fun StudioCustomizerSettings() {
+fun ScreenViewsSettings() {
     val activity = LocalActivity.current
     val custom by CustomizationPrefs.state(activity).collectAsState()
-    var activeFieldTab by remember { mutableIntStateOf(0) } // 0=title, 1=room, 2=time, 3=number
 
     Column(
         modifier = Modifier
@@ -218,119 +92,160 @@ fun StudioCustomizerSettings() {
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        StudioHeader("Вид каждого меню")
+        StudioHeader("Отображение разделов")
 
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            EnumPillGroup(
-                title = "Уроки",
-                items = LessonsViewMode.values().toList(),
-                selected = custom.lessonsViewMode,
-                labelOf = { it.labelRu },
-                onSelect = { m -> CustomizationPrefs.update(activity) { it.copy(lessonsViewMode = m) } }
-            )
-            EnumPillGroup(
-                title = "Оценки",
-                items = MarksViewMode.values().toList(),
-                selected = custom.marksViewMode,
-                labelOf = { it.labelRu },
-                onSelect = { m -> CustomizationPrefs.update(activity) { it.copy(marksViewMode = m) } }
-            )
-            EnumPillGroup(
-                title = "Задания",
-                items = HomeworksViewMode.values().toList(),
-                selected = custom.homeworksViewMode,
-                labelOf = { it.labelRu },
-                onSelect = { m -> CustomizationPrefs.update(activity) { it.copy(homeworksViewMode = m) } }
-            )
-            EnumPillGroup(
-                title = "Дашборд",
-                items = DashboardViewMode.values().toList(),
-                selected = custom.dashboardViewMode,
-                labelOf = { it.labelRu },
-                onSelect = { m -> CustomizationPrefs.update(activity) { it.copy(dashboardViewMode = m) } }
-            )
-            EnumPillGroup(
-                title = "Стиль кнопок",
-                items = ButtonVisualStyle.values().toList(),
-                selected = custom.buttons.style,
-                labelOf = { it.labelRu },
-                onSelect = { s -> CustomizationPrefs.update(activity) { it.copy(buttons = it.buttons.copy(style = s)) } }
-            )
-            EnumPillGroup(
-                title = "Шрифт",
-                items = FontPreset.values().toList(),
-                selected = custom.fontPreset,
-                labelOf = { it.labelRu },
-                onSelect = { f -> CustomizationPrefs.update(activity) { it.copy(fontPreset = f) } }
-            )
+            EnumPillGroup("Уроки", LessonsViewMode.values().toList(), custom.lessonsViewMode, { it.labelRu }) { m ->
+                CustomizationPrefs.update(activity) { it.copy(lessonsViewMode = m) }
+            }
+            EnumPillGroup("Оценки", MarksViewMode.values().toList(), custom.marksViewMode, { it.labelRu }) { m ->
+                CustomizationPrefs.update(activity) { it.copy(marksViewMode = m) }
+            }
+            EnumPillGroup("Задания", HomeworksViewMode.values().toList(), custom.homeworksViewMode, { it.labelRu }) { m ->
+                CustomizationPrefs.update(activity) { it.copy(homeworksViewMode = m) }
+            }
+            EnumPillGroup("Главная", DashboardViewMode.values().toList(), custom.dashboardViewMode, { it.labelRu }) { m ->
+                CustomizationPrefs.update(activity) { it.copy(dashboardViewMode = m) }
+            }
+            EnumPillGroup("Стиль кнопок", ButtonVisualStyle.values().toList(), custom.buttons.style, { it.labelRu }) { s ->
+                CustomizationPrefs.update(activity) { it.copy(buttons = it.buttons.copy(style = s)) }
+            }
+            EnumPillGroup("Шрифт", FontPreset.values().toList(), custom.fontPreset, { it.labelRu }) { f ->
+                CustomizationPrefs.update(activity) { it.copy(fontPreset = f) }
+            }
         }
 
-        StudioHeader("Конструктор формы и рисование («Свой»)")
+        StudioHeader("Экран загрузки")
 
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            EnumPillGroup(
-                title = "Форма узла урока",
-                items = CustomShapePreset.values().toList(),
-                selected = custom.lessonCustomLayout.shapePreset,
-                labelOf = { it.labelRu },
-                onSelect = { p ->
-                    CustomizationPrefs.update(activity) {
-                        it.copy(lessonCustomLayout = it.lessonCustomLayout.copy(shapePreset = p))
-                    }
-                }
+            val ls = custom.loadingScreen
+            EnumPillGroup("Стиль загрузки", LoadingStyle.values().toList(), ls.style, { it.labelRu }) { st ->
+                CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(style = st)) }
+            }
+            ToggleRow("Точечные часы сверху", ls.showClock) { v ->
+                CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(showClock = v)) }
+            }
+            ToggleRow("Фразы снизу", ls.showFacts) { v ->
+                CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(showFacts = v)) }
+            }
+            var titleDraft by remember(ls.customTitle) { mutableStateOf(ls.customTitle) }
+            OutlinedTextField(
+                value = titleDraft,
+                onValueChange = { txt ->
+                    titleDraft = txt
+                    CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(customTitle = txt)) }
+                },
+                label = { Text("Заголовок загрузки") },
+                singleLine = true,
+                colors = customFieldColors(),
+                modifier = Modifier.fillMaxWidth()
             )
+            Spacer(Modifier.height(8.dp))
+            var factsDraft by remember(ls.customFactsRaw) { mutableStateOf(ls.customFactsRaw) }
+            OutlinedTextField(
+                value = factsDraft,
+                onValueChange = { txt ->
+                    factsDraft = txt
+                    CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(customFactsRaw = txt)) }
+                },
+                label = { Text("Свои фразы (с новой строки)") },
+                minLines = 2,
+                maxLines = 4,
+                colors = customFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
 
-            if (custom.lessonCustomLayout.shapePreset == CustomShapePreset.ROUNDED_RECT) {
-                SliderRow(
-                    label = "Скругление формы",
-                    valueText = "${custom.lessonCustomLayout.cornerRadiusDp.roundToInt()} dp",
-                    value = custom.lessonCustomLayout.cornerRadiusDp,
-                    range = 2f..36f,
-                    onChange = { v ->
-                        CustomizationPrefs.update(activity) {
-                            it.copy(lessonCustomLayout = it.lessonCustomLayout.copy(cornerRadiusDp = v))
-                        }
+@Composable
+fun ElementEditorSettings() {
+    val activity = LocalActivity.current
+    val custom by CustomizationPrefs.state(activity).collectAsState()
+    var activeFieldTab by remember { mutableIntStateOf(0) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        StudioHeader("Свободное редактирование экрана")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            Text(
+                text = "Позволяет двигать любые блоки и кнопки пальцем, менять их размер и полностью скрывать ненужные элементы.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.78f)
+            )
+            Spacer(Modifier.height(10.dp))
+            LiquidGlassPrimaryButton(
+                text = "Редактировать элементы на экране",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { requestOpenElementEditorLive.value = true }
+            )
+            if (custom.elementOverrides.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                LiquidGlassButton(
+                    text = "Вернуть все скрытые и сдвинутые элементы (${custom.elementOverrides.size})",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        CustomizationPrefs.update(activity) { it.copy(elementOverrides = emptyMap()) }
                     }
                 )
+            }
+        }
+
+        StudioHeader("Форма и макет урока (режим «Конструктор»)")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            EnumPillGroup("Форма узла урока", CustomShapePreset.values().toList(), custom.lessonCustomLayout.shapePreset, { it.labelRu }) { p ->
+                CustomizationPrefs.update(activity) {
+                    it.copy(lessonCustomLayout = it.lessonCustomLayout.copy(shapePreset = p))
+                }
+            }
+
+            if (custom.lessonCustomLayout.shapePreset == CustomShapePreset.ROUNDED_RECT) {
+                SliderRow("Скругление формы", "${custom.lessonCustomLayout.cornerRadiusDp.roundToInt()} dp", custom.lessonCustomLayout.cornerRadiusDp, 2f..36f) { v ->
+                    CustomizationPrefs.update(activity) {
+                        it.copy(lessonCustomLayout = it.lessonCustomLayout.copy(cornerRadiusDp = v))
+                    }
+                }
             }
 
             if (custom.lessonCustomLayout.shapePreset == CustomShapePreset.DRAWN) {
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Нарисуй форму пальцем внутри рамки:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.78f)
-                )
+                Text("Нарисуй форму пальцем внутри рамки:", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.78f))
                 Spacer(Modifier.height(6.dp))
-                DrawShapePad(
-                    savedPolygon = custom.drawnPolygon,
-                    onSavePolygon = { poly ->
-                        CustomizationPrefs.update(activity) {
-                            it.copy(
-                                drawnPolygon = poly,
-                                lessonCustomLayout = it.lessonCustomLayout.copy(shapePreset = CustomShapePreset.DRAWN)
-                            )
-                        }
+                DrawShapePad(savedPolygon = custom.drawnPolygon) { poly ->
+                    CustomizationPrefs.update(activity) {
+                        it.copy(
+                            drawnPolygon = poly,
+                            lessonCustomLayout = it.lessonCustomLayout.copy(shapePreset = CustomShapePreset.DRAWN)
+                        )
                     }
-                )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
 
-            // Live mini-preview of the custom lesson node
-            val previewShape = resolveCustomShape(
-                preset = custom.lessonCustomLayout.shapePreset,
-                cornerDp = custom.lessonCustomLayout.cornerRadiusDp,
-                drawnPolygon = custom.drawnPolygon
-            )
+            val previewShape = resolveCustomShape(custom.lessonCustomLayout.shapePreset, custom.lessonCustomLayout.cornerRadiusDp, custom.drawnPolygon)
             val l = custom.lessonCustomLayout
             val fontFamily = custom.fontPreset.toFontFamily()
             Box(
@@ -404,16 +319,9 @@ fun StudioCustomizerSettings() {
 
             Spacer(Modifier.height(8.dp))
             val fieldNames = listOf("Название", "Кабинет", "Время", "Номер")
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 fieldNames.forEachIndexed { idx, name ->
-                    LiquidGlassPill(
-                        selected = activeFieldTab == idx,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                        onClick = { activeFieldTab = idx }
-                    ) {
+                    LiquidGlassPill(selected = activeFieldTab == idx, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp), onClick = { activeFieldTab = idx }) {
                         Text(name, style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -436,21 +344,13 @@ fun StudioCustomizerSettings() {
                     cur.copy(lessonCustomLayout = updatedLay)
                 }
             }
-            ToggleRow("Показывать поле «${fieldNames[activeFieldTab]}»", currentSlot.visible) { vis ->
-                updateSlot { it.copy(visible = vis) }
-            }
-            SliderRow("Сдвиг X", String.format("%.2f", currentSlot.offsetX), currentSlot.offsetX, -0.45f..0.45f) { v ->
-                updateSlot { it.copy(offsetX = v) }
-            }
-            SliderRow("Сдвиг Y", String.format("%.2f", currentSlot.offsetY), currentSlot.offsetY, -0.45f..0.45f) { v ->
-                updateSlot { it.copy(offsetY = v) }
-            }
-            SliderRow("Размер шрифта", String.format("%.2f×", currentSlot.scale), currentSlot.scale, 0.7f..1.5f) { v ->
-                updateSlot { it.copy(scale = v) }
-            }
+            ToggleRow("Показывать «${fieldNames[activeFieldTab]}»", currentSlot.visible) { vis -> updateSlot { it.copy(visible = vis) } }
+            SliderRow("Сдвиг X", String.format("%.2f", currentSlot.offsetX), currentSlot.offsetX, -0.45f..0.45f) { v -> updateSlot { it.copy(offsetX = v) } }
+            SliderRow("Сдвиг Y", String.format("%.2f", currentSlot.offsetY), currentSlot.offsetY, -0.45f..0.45f) { v -> updateSlot { it.copy(offsetY = v) } }
+            SliderRow("Размер шрифта", String.format("%.2f×", currentSlot.scale), currentSlot.scale, 0.7f..1.5f) { v -> updateSlot { it.copy(scale = v) } }
         }
 
-        StudioHeader("Кнопки и Liquid Glass")
+        StudioHeader("Кнопки и панель навигации")
 
         LiquidGlassCard(
             modifier = Modifier
@@ -489,81 +389,418 @@ fun StudioCustomizerSettings() {
                 CustomizationPrefs.update(activity) { it.copy(buttons = it.buttons.copy(showBottomNavLabels = v)) }
             }
         }
+    }
+}
 
-        StudioHeader("Экран загрузки")
+@Composable
+fun EffectsTogglesSettings() {
+    val activity = LocalActivity.current
+    val custom by CustomizationPrefs.state(activity).collectAsState()
+    val ef = custom.effects
+    val chaos = LocalGravityChaos.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        StudioHeader("Переключатели визуальных эффектов")
 
         LiquidGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            val ls = custom.loadingScreen
-            EnumPillGroup(
-                title = "Стиль загрузки",
-                items = LoadingStyle.values().toList(),
-                selected = ls.style,
-                labelOf = { it.labelRu },
-                onSelect = { st ->
-                    CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(style = st)) }
-                }
-            )
-            ToggleRow("Точечные часы сверху", ls.showClock) { v ->
-                CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(showClock = v)) }
+            ToggleRow("Эффект Liquid Glass", ef.liquidGlassEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(liquidGlassEnabled = v)) }
             }
-            ToggleRow("Факты и фразы снизу", ls.showFacts) { v ->
-                CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(showFacts = v)) }
+            ToggleRow("Анимации интерфейса", ef.animationsEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(animationsEnabled = v)) }
             }
-            var titleDraft by remember(ls.customTitle) { mutableStateOf(ls.customTitle) }
-            OutlinedTextField(
-                value = titleDraft,
-                onValueChange = { txt ->
-                    titleDraft = txt
-                    CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(customTitle = txt)) }
-                },
-                label = { Text("Текст загрузки (по умолчанию Loading)") },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color.White,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                    focusedLabelColor = Color.White,
-                    unfocusedLabelColor = Color.White.copy(alpha = 0.6f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+            ToggleRow("Анимации открытия окон", ef.windowAnimationsEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(windowAnimationsEnabled = v)) }
+            }
+            ToggleRow("Гироскоп (3D-параллакс)", ef.gyroscopeEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(gyroscopeEnabled = v)) }
+            }
+            ToggleRow("Упругое перетягивание элементов", ef.rubberPhysicsEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(rubberPhysicsEnabled = v)) }
+            }
+            ToggleRow("Волна от нажатия в уроках", ef.waveRepulsionEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(waveRepulsionEnabled = v)) }
+            }
+            ToggleRow("Притягивание звёзд в оценках", ef.blackHoleStarsEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(blackHoleStarsEnabled = v)) }
+            }
+            ToggleRow("Нити созвездий в заданиях", ef.constellationThreadsEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(constellationThreadsEnabled = v)) }
+            }
+        }
+
+        StudioHeader("Гравитационный хаос (тряска 5 сек)")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            ToggleRow("Отцеплять кнопки при тряске 5 сек", custom.shakeChaosEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(shakeChaosEnabled = v) }
+            }
             Spacer(Modifier.height(8.dp))
-            var factsDraft by remember(ls.customFactsRaw) { mutableStateOf(ls.customFactsRaw) }
-            OutlinedTextField(
-                value = factsDraft,
-                onValueChange = { txt ->
-                    factsDraft = txt
-                    CustomizationPrefs.update(activity) { it.copy(loadingScreen = it.loadingScreen.copy(customFactsRaw = txt)) }
-                },
-                label = { Text("Свои фразы (каждая с новой строки)") },
-                minLines = 2,
-                maxLines = 4,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color.White,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                    focusedLabelColor = Color.White,
-                    unfocusedLabelColor = Color.White.copy(alpha = 0.6f)
-                ),
-                modifier = Modifier.fillMaxWidth()
+            LiquidGlassButton(
+                text = if (chaos.isChaosActive) "Собрать кнопки обратно" else "Запустить отцепление (тест)",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { if (chaos.isChaosActive) chaos.restoreAll() else chaos.triggerChaos() }
             )
         }
 
+        StudioHeader("Обучение")
+
         LiquidGlassButton(
-            text = "Сбросить всю кастомизацию",
+            text = "Запустить интерактивный гид",
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            onClick = { CustomizationPrefs.reset(activity) }
+                .padding(horizontal = 16.dp),
+            onClick = { showOnboardingGuideLive.value = true }
         )
     }
 }
+
+@Composable
+fun WeatherSettings() {
+    val activity = LocalActivity.current
+    val custom by CustomizationPrefs.state(activity).collectAsState()
+    val weather = custom.weather
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        StudioHeader("Погода поверх экрана")
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            WeatherType.values().forEach { type ->
+                LiquidGlassPill(
+                    selected = weather.type == type,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                    onClick = {
+                        CustomizationPrefs.update(activity) {
+                            it.copy(weather = it.weather.copy(type = type))
+                        }
+                    }
+                ) {
+                    Text(type.labelRu, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            SliderRow("Количество частиц", "${weather.particleCount}", weather.particleCount.toFloat(), 12f..140f) { v ->
+                CustomizationPrefs.update(activity) { it.copy(weather = it.weather.copy(particleCount = v.roundToInt())) }
+            }
+            SliderRow("Скорость", String.format("%.1f×", weather.speed), weather.speed, 0.3f..2.5f) { v ->
+                CustomizationPrefs.update(activity) { it.copy(weather = it.weather.copy(speed = v)) }
+            }
+            SliderRow("Размер", String.format("%.1f×", weather.sizeScale), weather.sizeScale, 0.5f..2.2f) { v ->
+                CustomizationPrefs.update(activity) { it.copy(weather = it.weather.copy(sizeScale = v)) }
+            }
+            SliderRow("Яркость", "${(weather.brightness * 100).roundToInt()}%", weather.brightness, 0.15f..1.0f) { v ->
+                CustomizationPrefs.update(activity) { it.copy(weather = it.weather.copy(brightness = v)) }
+            }
+            SliderRow("Ветер", String.format("%.2f", weather.wind), weather.wind, -1.0f..1.0f) { v ->
+                CustomizationPrefs.update(activity) { it.copy(weather = it.weather.copy(wind = v)) }
+            }
+            ToggleRow("Реакция на гироскоп", weather.reactToGyro) { checked ->
+                CustomizationPrefs.update(activity) { it.copy(weather = it.weather.copy(reactToGyro = checked)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConfigsSettings() {
+    val activity = LocalActivity.current
+    val clipboard = LocalClipboardManager.current
+    val custom by CustomizationPrefs.state(activity).collectAsState()
+    var savedConfigs by remember { mutableStateOf(CustomizationPrefs.loadNamedConfigs(activity)) }
+    var newName by remember { mutableStateOf("") }
+    var importText by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        StudioHeader("Готовые профили")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CustomizationPrefs.builtInPresets().forEach { preset ->
+                    LiquidGlassPill(
+                        onClick = {
+                            CustomizationPrefs.applyConfig(activity, preset.config)
+                            Toast.makeText(activity, "Применён профиль «${preset.name}»", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Text(preset.name, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        StudioHeader("Мои конфиги")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            OutlinedTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                label = { Text("Название нового конфига") },
+                singleLine = true,
+                colors = customFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            LiquidGlassPrimaryButton(
+                text = "Сохранить текущие настройки",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val title = newName.trim().ifBlank { "Мой конфиг" }
+                    savedConfigs = CustomizationPrefs.saveNamedConfig(activity, title, custom)
+                    newName = ""
+                    Toast.makeText(activity, "Сохранено: $title", Toast.LENGTH_SHORT).show()
+                }
+            )
+            if (savedConfigs.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                savedConfigs.forEach { cfg ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(cfg.name, style = MaterialTheme.typography.bodyMedium, color = Color.White, modifier = Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LiquidGlassPill(
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                onClick = {
+                                    CustomizationPrefs.applyConfig(activity, cfg.config)
+                                    Toast.makeText(activity, "Загружен «${cfg.name}»", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Text("Применить", style = MaterialTheme.typography.labelSmall)
+                            }
+                            LiquidGlassPill(
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                onClick = {
+                                    savedConfigs = CustomizationPrefs.deleteNamedConfig(activity, cfg.name)
+                                }
+                            ) {
+                                Text("Удалить", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        StudioHeader("Экспорт и импорт JSON")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            LiquidGlassButton(
+                text = "Скопировать JSON-конфиг",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    clipboard.setText(AnnotatedString(CustomizationPrefs.exportToJson(custom)))
+                    Toast.makeText(activity, "JSON скопирован в буфер", Toast.LENGTH_SHORT).show()
+                }
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = importText,
+                onValueChange = { importText = it },
+                label = { Text("Вставьте JSON для импорта") },
+                minLines = 2,
+                maxLines = 4,
+                colors = customFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            LiquidGlassButton(
+                text = "Импортировать JSON",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val parsed = CustomizationPrefs.importFromJson(importText)
+                    if (parsed != null) {
+                        CustomizationPrefs.applyConfig(activity, parsed)
+                        importText = ""
+                        Toast.makeText(activity, "Конфиг импортирован", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(activity, "Некорректный JSON", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun NetworkAndSyncSettings() {
+    val activity = LocalActivity.current
+    val custom by CustomizationPrefs.state(activity).collectAsState()
+    val net = custom.network
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        StudioHeader("Фоновая синхронизация и офлайн-кэш")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            ToggleRow("Проверять оценки и ДЗ в фоне", net.bgSyncEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(network = it.network.copy(bgSyncEnabled = v)) }
+                activity.registerNotifier()
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Интервал проверки (мин)", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.72f))
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(2, 5, 10, 15, 30).forEach { mins ->
+                    LiquidGlassPill(
+                        selected = net.bgSyncIntervalMinutes == mins,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                        onClick = {
+                            CustomizationPrefs.update(activity) { it.copy(network = it.network.copy(bgSyncIntervalMinutes = mins)) }
+                            activity.registerNotifier()
+                        }
+                    ) {
+                        Text("$mins мин", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "При отключении интернета или сбое портала приложение автоматически открывает последние сохранённые оценки, расписание и ДЗ из кэша.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.65f)
+            )
+        }
+
+        StudioHeader("Сеть, VPN и прокси")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            EnumPillGroup("Режим маршрутизации", NetworkRouteMode.values().toList(), net.routeMode, { it.labelRu }) { mode ->
+                CustomizationPrefs.update(activity) {
+                    val next = it.network.copy(routeMode = mode)
+                    NetworkService.applyNetworkConfig(next)
+                    it.copy(network = next)
+                }
+            }
+            Text(
+                text = "«Совместимость с VPN» отключает HTTP/2 и использует IPv4-приоритет, помогая при зависаниях через VPN или блокировках.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.65f)
+            )
+            if (net.routeMode == NetworkRouteMode.CUSTOM_PROXY) {
+                Spacer(Modifier.height(8.dp))
+                var hostDraft by remember(net.proxyHost) { mutableStateOf(net.proxyHost) }
+                var portDraft by remember(net.proxyPort) { mutableStateOf(net.proxyPort.toString()) }
+                OutlinedTextField(
+                    value = hostDraft,
+                    onValueChange = { h ->
+                        hostDraft = h
+                        val next = net.copy(proxyHost = h)
+                        CustomizationPrefs.update(activity) { it.copy(network = next) }
+                        NetworkService.applyNetworkConfig(next)
+                    },
+                    label = { Text("Хост прокси (например 127.0.0.1)") },
+                    singleLine = true,
+                    colors = customFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = portDraft,
+                    onValueChange = { p ->
+                        portDraft = p
+                        val parsedPort = p.toIntOrNull()?.coerceIn(1, 65535) ?: 8080
+                        val next = net.copy(proxyPort = parsedPort)
+                        CustomizationPrefs.update(activity) { it.copy(network = next) }
+                        NetworkService.applyNetworkConfig(next)
+                    },
+                    label = { Text("Порт прокси") },
+                    singleLine = true,
+                    colors = customFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                ToggleRow("Использовать SOCKS5 вместо HTTP", net.proxyIsSocks) { s ->
+                    val next = net.copy(proxyIsSocks = s)
+                    CustomizationPrefs.update(activity) { it.copy(network = next) }
+                    NetworkService.applyNetworkConfig(next)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun customFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White,
+    unfocusedTextColor = Color.White,
+    focusedBorderColor = Color.White,
+    unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+    focusedLabelColor = Color.White,
+    unfocusedLabelColor = Color.White.copy(alpha = 0.6f)
+)
 
 @Composable
 private fun DrawShapePad(

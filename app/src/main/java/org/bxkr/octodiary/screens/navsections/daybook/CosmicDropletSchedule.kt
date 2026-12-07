@@ -572,8 +572,8 @@ private fun BreakThreadConnector(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val h = size.height
-            val sx = startX.coerceIn(24f, size.width - 24f)
-            val ex = endX.coerceIn(24f, size.width - 24f)
+            val sx = startX.coerceIn(24f, (size.width - 24f).coerceAtLeast(24f))
+            val ex = endX.coerceIn(24f, (size.width - 24f).coerceAtLeast(24f))
             val path = Path().apply {
                 moveTo(sx, 0f)
                 cubicTo(
@@ -638,6 +638,7 @@ private fun BreakThreadConnector(
 internal fun DropletSpreadOverlay(
     event: Event,
     nowMillis: Long,
+    originNormalized: Offset? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -645,17 +646,22 @@ internal fun DropletSpreadOverlay(
     val glow = LocalAmoledGlow.current
     val soundPlayer = rememberSoundPlayer()
     val markConfig = getMarkConfig()
+    val effects = org.bxkr.octodiary.LocalAppCustomization.current.effects
 
-    val expandAnim = remember(event.id) { Animatable(0f) }
-    LaunchedEffect(event.id) {
-        expandAnim.snapTo(0f)
-        expandAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.72f,
-                stiffness = Spring.StiffnessMediumLow
+    val expandAnim = remember(event.id) { Animatable(if (effects.windowAnimationsEnabled) 0f else 1f) }
+    LaunchedEffect(event.id, effects.windowAnimationsEnabled) {
+        if (effects.windowAnimationsEnabled) {
+            expandAnim.snapTo(0f)
+            expandAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
             )
-        )
+        } else {
+            expandAnim.snapTo(1f)
+        }
     }
 
     var lessonInfo by remember(event.id) { mutableStateOf<LessonResponse?>(null) }
@@ -730,8 +736,12 @@ internal fun DropletSpreadOverlay(
                     .heightIn(max = 640.dp)
                     .graphicsLayer {
                         val p = expandAnim.value
-                        scaleX = 0.42f + 0.58f * p
-                        scaleY = 0.30f + 0.70f * p
+                        val ox = ((originNormalized?.x ?: 0.5f) - 0.5f) * size.width * 0.75f
+                        val oy = ((originNormalized?.y ?: 0.5f) - 0.5f) * size.height * 0.75f
+                        translationX = ox * (1f - p)
+                        translationY = oy * (1f - p)
+                        scaleX = 0.16f + 0.84f * p
+                        scaleY = 0.12f + 0.88f * p
                         alpha = p.coerceIn(0f, 1f)
                     }
                     .clickable(
@@ -888,21 +898,12 @@ internal fun DropletSpreadOverlay(
                                     }
                                 }
                                 if (isLoading) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 2.dp,
-                                            color = glow.waterSurface
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.loading_lesson_details),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.65f)
-                                        )
-                                    }
+                                    org.bxkr.octodiary.ui.cosmic.InlineLoadingIndicator(
+                                        label = "Loading",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp)
+                                    )
                                 }
                                 val themeText = (lessonInfo?.details?.theme?.title as? String)?.takeIf { it.isNotBlank() }
                                     ?: event.lessonTheme?.takeIf { it.isNotBlank() }
