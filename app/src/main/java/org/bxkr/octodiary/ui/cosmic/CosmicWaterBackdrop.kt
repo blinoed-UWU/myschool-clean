@@ -9,7 +9,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import org.bxkr.octodiary.get
@@ -67,20 +66,8 @@ fun CosmicWaterBackdrop(
                     return@drawWithCache onDrawBehind {}
                 }
 
-                // Subtle zenith atmospheric depth (monochrome obsidian-silver sheen, not neon)
-                val topRad = (maxOf(w, h) * 0.65f).coerceAtLeast(1f)
-                val topCenter = Offset(w * 0.50f, -h * 0.08f)
-                val topWash = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF141B24).copy(alpha = (0.36f * intensity).coerceAtMost(0.42f)),
-                        Color.Transparent
-                    ),
-                    center = topCenter,
-                    radius = topRad
-                )
-
+                // Pure #000000 AMOLED backdrop: only neutral star dust, pre-cached once per size.
                 onDrawBehind {
-                    drawCircle(brush = topWash, radius = topRad, center = topCenter)
                     stars.forEach { star ->
                         val a = (star.alpha * intensity).coerceIn(0.03f, 0.45f)
                         val color = if (star.isAccent) glow.primaryGlow.copy(alpha = a * 0.75f)

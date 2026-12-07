@@ -52,6 +52,7 @@ import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.models.events.Event
 import org.bxkr.octodiary.models.localevents.LocalEventsStore
 import org.bxkr.octodiary.parseLongDate
+import org.bxkr.octodiary.parseLongDateOrNull
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
@@ -128,7 +129,7 @@ fun ScheduleScreen() {
         }
         val initialEvents = remember(DataService.eventCalendar, personalEvents, showOnlyPlan) {
             val combined = (DataService.eventCalendar + personalEvents).sortedBy {
-                it.startAt.parseLongDate().time
+                it.startAt.parseLongDateOrNull()?.time ?: 0L
             }
             if (showOnlyPlan) combined.filter { it.source == "PLAN" || it.authorId == "local" }
             else combined
@@ -192,7 +193,7 @@ fun WeekPager(
 
     val baseNoon = remember(anchorBaseDate.formatToDay()) { normalizeNoon(anchorBaseDate) }
     val selectedPage = remember(selectedDate.formatToDay(), baseNoon) {
-        val diffDays = TimeUnit.MILLISECONDS.toDays(normalizeNoon(selectedDate) - baseNoon).toInt()
+        val diffDays = kotlin.math.round((normalizeNoon(selectedDate) - baseNoon) / 86_400_000.0).toInt()
         (CENTER_PAGER_DAY + diffDays).coerceIn(0, TOTAL_PAGER_DAYS - 1)
     }
 
@@ -233,7 +234,7 @@ fun WeekPager(
                 }
             ) { eventsResponse, _ ->
                 val combined = (eventsResponse + personalEvents).sortedBy {
-                    it.startAt.parseLongDate().time
+                    it.startAt.parseLongDateOrNull()?.time ?: 0L
                 }
                 weekCache[weekStartKey] = if (showOnlyPlan) {
                     combined.filter { it.source == "PLAN" || it.authorId == "local" }
@@ -262,7 +263,7 @@ fun WeekPager(
         }
         val weekEvents = weekCache[weekStartKey] ?: eventsLoaded
         val dayEvents = remember(weekEvents, dayKey) {
-            weekEvents.filter { it.startAt.parseLongDate().formatToDay() == dayKey }
+            weekEvents.filter { it.startAt.parseLongDateOrNull()?.formatToDay() == dayKey }
         }
         val isLoadingThisWeek = loadingWeekKey == weekStartKey
         val dateHeader = SimpleDateFormat("d MMMM, EEEE", LocalConfiguration.current.locales[0]).format(date)

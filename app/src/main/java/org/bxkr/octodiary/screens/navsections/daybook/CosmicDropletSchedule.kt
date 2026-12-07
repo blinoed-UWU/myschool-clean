@@ -693,8 +693,8 @@ internal fun DropletSpreadOverlay(
     val startMs = event.startAt.parseLongDateOrNull()?.time ?: 0L
     val finishMs = event.finishAt.parseLongDateOrNull()?.time ?: 0L
     val progress = computeLessonProgress(startMs, finishMs, nowMillis)
-    val startTime = event.startAt.parseLongDate().formatToTime()
-    val finishTime = event.finishAt.parseLongDate().formatToTime()
+    val startTime = event.startAt.parseLongDateOrNull()?.formatToTime() ?: ""
+    val finishTime = event.finishAt.parseLongDateOrNull()?.formatToTime() ?: ""
 
     val fallbackTeacher = remember(event.subjectName) {
         if (DataService.hasSchoolInfo) {
@@ -760,34 +760,11 @@ internal fun DropletSpreadOverlay(
                     )
                     drawPath(
                         path = puddlePath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xF00B1320),
-                                Color(0xFA03060B)
-                            )
-                        )
+                        color = Color(0xF5070707)
                     )
                     drawPath(
                         path = puddlePath,
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                glow.waterSurface.copy(alpha = 0.16f),
-                                Color.Transparent
-                            ),
-                            center = Offset(w * 0.25f, h * 0.15f),
-                            radius = w * 0.85f
-                        )
-                    )
-                    drawPath(
-                        path = puddlePath,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.55f),
-                                glow.waterSurface.copy(alpha = 0.42f),
-                                glow.tertiaryGlow.copy(alpha = 0.25f),
-                                Color.White.copy(alpha = 0.16f)
-                            )
-                        ),
+                        color = Color.White.copy(alpha = 0.28f),
                         style = Stroke(width = 2.0f)
                     )
                 }

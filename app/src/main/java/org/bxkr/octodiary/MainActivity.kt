@@ -689,7 +689,7 @@ class MainActivity : FragmentActivity() {
                         ModalBottomSheet(
                             onDismissRequest = { modalBottomSheetStateLive.postValue(false) },
                             sheetState = sheetState,
-                            containerColor = Color(0xF2080D16),
+                            containerColor = Color(0xF5080808),
                             contentColor = Color.White
                         ) {
                             bottomSheetContent?.invoke()

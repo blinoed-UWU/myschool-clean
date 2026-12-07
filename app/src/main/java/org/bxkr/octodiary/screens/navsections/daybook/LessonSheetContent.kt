@@ -45,7 +45,7 @@ import org.bxkr.octodiary.getMarkConfig
 import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.models.lesson2.LessonResponse
 import org.bxkr.octodiary.openUri
-import org.bxkr.octodiary.parseFromDay
+import org.bxkr.octodiary.parseFromDayOrNull
 import org.bxkr.octodiary.webViewDialogLive
 
 @Composable
@@ -78,7 +78,12 @@ fun LessonSheetContent(lessonId: Long) {
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
-                    Text(teacher.run { fullName(lastName, firstName, middleName) })
+                    val teacherName = runCatching {
+                        teacher?.let { fullName(it.lastName, it.firstName, it.middleName) }
+                    }.getOrNull()
+                    if (!teacherName.isNullOrBlank()) {
+                        Text(teacherName)
+                    }
                     if (!roomNumber.isNullOrBlank()) {
                         Row {
                             Text(
@@ -93,7 +98,7 @@ fun LessonSheetContent(lessonId: Long) {
                     Text(
                         stringResource(
                             id = R.string.date_weekday,
-                            date.parseFromDay().formatToHumanDay(),
+                            date.parseFromDayOrNull()?.formatToHumanDay() ?: date,
                             stringResource(id = R.string.time_from_to, beginTime, endTime)
                         )
                     )

@@ -221,7 +221,7 @@ fun DraggableLiquidGlassBar(
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = activeRimAlpha),
-                                Color(0xFFDCEFFF).copy(alpha = activeRimAlpha * 0.45f),
+                                Color.White.copy(alpha = activeRimAlpha * 0.45f),
                                 Color.White.copy(alpha = activeRimAlpha * 0.28f)
                             )
                         ),

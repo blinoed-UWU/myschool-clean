@@ -44,7 +44,7 @@ import org.bxkr.octodiary.contentDependentActionLive
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.getMarkConfig
 import org.bxkr.octodiary.mainPrefs
-import org.bxkr.octodiary.parseFromDay
+import org.bxkr.octodiary.parseFromDayOrNull
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.util.Date
@@ -64,10 +64,11 @@ fun MarksBySubject(scrollToSubjectId: Long? = null) {
             .orEmpty()
     }
     val currentPeriod = remember(periods) {
+        val nowMs = Date().time
         periods.firstOrNull {
-            val start = it.second.first.parseFromDay().time
-            val end = it.second.second.parseFromDay().time
-            Date().time in start..end
+            val start = it.second.first.parseFromDayOrNull()?.time ?: return@firstOrNull false
+            val end = it.second.second.parseFromDayOrNull()?.time ?: return@firstOrNull false
+            nowMs in start..end
         }?.first ?: periods.lastOrNull()?.first
     }
     val markConfig = getMarkConfig()
@@ -95,7 +96,7 @@ fun MarksBySubject(scrollToSubjectId: Long? = null) {
                                     ?.firstOrNull { it.title == currentPeriod }
                                     ?.marks
                                     ?.maxOfOrNull { it1 ->
-                                        it1.date.parseFromDay().toInstant().toEpochMilli()
+                                        it1.date.parseFromDayOrNull()?.toInstant()?.toEpochMilli() ?: 0L
                                     } ?: 0L
                             }
                         }
@@ -153,7 +154,7 @@ fun MarksBySubject(scrollToSubjectId: Long? = null) {
                                         ?.firstOrNull { it.title == currentPeriod }
                                         ?.marks
                                         ?.maxOfOrNull { it1 ->
-                                            it1.date.parseFromDay().toInstant().toEpochMilli()
+                                            it1.date.parseFromDayOrNull()?.toInstant()?.toEpochMilli() ?: 0L
                                         } ?: 0L
                                 }
                             }

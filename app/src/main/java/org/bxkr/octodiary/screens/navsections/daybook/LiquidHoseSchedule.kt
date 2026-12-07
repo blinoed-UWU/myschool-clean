@@ -48,6 +48,9 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -142,11 +145,16 @@ fun LiquidHoseSchedule(
         )
     }
 
-    LaunchedEffect(dayKey, isDemo) {
+    @Suppress("DEPRECATION")
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(dayKey, isDemo, lifecycleOwner) {
         if (!isDemo) {
-            while (true) {
-                delay(15_000L)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 nowMillis = System.currentTimeMillis()
+                while (true) {
+                    delay(15_000L)
+                    nowMillis = System.currentTimeMillis()
+                }
             }
         }
     }
@@ -375,8 +383,9 @@ fun LiquidHoseSchedule(
                 label = "circle_lesson_press"
             )
 
-            val startStr = ev.startAt.parseLongDate().formatToTime()
+            val startStr = ev.startAt.parseLongDateOrNull()?.formatToTime() ?: ""
             val room = ev.roomNumber?.takeIf { it.isNotBlank() } ?: ev.place?.takeIf { it.isNotBlank() }
+            val metaText = if (!room.isNullOrBlank() && startStr.isNotBlank()) "$startStr · $room" else startStr.ifBlank { room ?: "" }
             val firstMark = ev.marks?.firstOrNull()?.value
             val compact = circleRadiusPx < with(density) { 36.dp.toPx() }
 
@@ -426,17 +435,19 @@ fun LiquidHoseSchedule(
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
                     )
-                    Text(
-                        text = if (!room.isNullOrBlank()) "$startStr · $room" else startStr,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = if (isLive) Color.White else Color.White.copy(alpha = 0.56f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
+                    if (metaText.isNotBlank()) {
+                        Text(
+                            text = metaText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (isLive) Color.White else Color.White.copy(alpha = 0.56f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
 
                 // Crisp circular grade badge on top-right rim of the lesson circle

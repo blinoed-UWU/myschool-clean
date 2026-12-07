@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
@@ -35,8 +37,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.bxkr.octodiary.R
@@ -50,6 +54,7 @@ import org.bxkr.octodiary.models.marklistsubject.Period
 import org.bxkr.octodiary.save
 import org.bxkr.octodiary.simpleMark
 import org.bxkr.octodiary.times
+import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 import kotlin.math.round
 import kotlin.math.roundToInt
 
@@ -78,9 +83,31 @@ fun MarkCalculator(
             val avg = calculateMarkAverage(marks)
             AnimatedVisibility(marks.isValid() && marks.isNotEmpty() && avg != null) {
                 val safeAvg = avg ?: 0.0
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    AverageChip(safeAvg.toString(), period.dynamic) {}
-                    FinalChip(safeAvg.roundToInt().toString())
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        AverageChip(safeAvg.toString(), period.dynamic) {}
+                        FinalChip(safeAvg.roundToInt().toString())
+                    }
+                    val targetHint = when {
+                        safeAvg >= 4.5 -> "Средний балл ≥ 4.5 (итоговая 5)"
+                        safeAvg >= 3.5 -> computeMarksNeededForTarget(marks, 4.5, 5)?.let { count ->
+                            "До 4.5 (итог 5): нужно ещё $count×«5»"
+                        }
+                        else -> computeMarksNeededForTarget(marks, 3.5, 4)?.let { count ->
+                            "До 3.5 (итог 4): нужно ещё $count×«4»"
+                        }
+                    }
+                    if (!targetHint.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = targetHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
                 }
             }
             AnimatedVisibility(!marks.isValid()) {
@@ -102,24 +129,29 @@ fun MarkCalculator(
                     }
                 }
             }
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    choice == "buttons",
-                    {
-                        choice = "buttons"
-                        mainPrefs.save("calculator_mode" to choice)
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2)
-                ) { Text(stringResource(R.string.buttons)) }
-                SegmentedButton(
-                    choice == "keyboard",
-                    {
-                        choice = "keyboard"
-                        mainPrefs.save("calculator_mode" to choice)
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2)
-                ) { Text(stringResource(R.string.keyboard)) }
+            Spacer(Modifier.height(8.dp))
+            val modeLabels = listOf(stringResource(R.string.buttons), stringResource(R.string.keyboard))
+            DraggableLiquidGlassBar(
+                itemCount = modeLabels.size,
+                selectedIndex = if (choice == "keyboard") 1 else 0,
+                onSelect = { idx ->
+                    choice = if (idx == 1) "keyboard" else "buttons"
+                    mainPrefs.save("calculator_mode" to choice)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                barHeight = 40.dp,
+                cornerRadius = 20.dp
+            ) { idx, isSelected, lensProximity ->
+                Text(
+                    text = modeLabels[idx],
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = Color.White.copy(alpha = 0.58f + 0.42f * lensProximity),
+                    maxLines = 1
+                )
             }
+            Spacer(Modifier.height(8.dp))
             AnimatedContent(choice, label = "mode_anim") { mode ->
                 when (mode) {
                     "buttons" -> {
@@ -207,6 +239,33 @@ internal fun calculateMarkAverage(marks: List<Mark>): Double? {
     val avg = weighted.sum().toDouble() / weighted.size
     if (avg.isNaN() || avg.isInfinite()) return null
     return round(avg * 100.0) / 100.0
+}
+
+/**
+ * Computes the minimum number of weight-1 [addedMarkValue] marks required
+ * for the rounded average of [marks] to reach at least [targetAvg].
+ */
+internal fun computeMarksNeededForTarget(
+    marks: List<Mark>,
+    targetAvg: Double,
+    addedMarkValue: Int,
+    maxAdditional: Int = 30,
+): Int? {
+    val currentAvg = calculateMarkAverage(marks) ?: return null
+    if (currentAvg >= targetAvg) return 0
+    if (addedMarkValue.toDouble() <= targetAvg) return null
+    var totalWeightedSum = 0.0
+    var totalWeight = 0
+    marks.forEach { m ->
+        val w = m.weight.coerceIn(1, 100)
+        totalWeightedSum += m.value.toInt() * w
+        totalWeight += w
+    }
+    for (n in 1..maxAdditional) {
+        val nextAvg = round(((totalWeightedSum + n * addedMarkValue) / (totalWeight + n)) * 100.0) / 100.0
+        if (nextAvg >= targetAvg) return n
+    }
+    return null
 }
 
 internal fun parseMarksInput(input: String): List<Mark> {

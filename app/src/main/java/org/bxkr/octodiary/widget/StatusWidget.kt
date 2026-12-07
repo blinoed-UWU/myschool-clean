@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.widget.RemoteViews
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
@@ -37,6 +38,7 @@ import androidx.glance.layout.size
 import androidx.glance.layout.wrapContentHeight
 import androidx.glance.text.FontStyle
 import androidx.glance.text.TextAlign
+import androidx.glance.unit.ColorProvider
 import org.bxkr.octodiary.CachePrefs
 import org.bxkr.octodiary.MainActivity
 import org.bxkr.octodiary.R
@@ -57,6 +59,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private val WIDGET_BG = ColorProvider(Color(0xFF000000))
 
 class StatusWidget : GlanceAppWidget() {
 	override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -113,7 +117,7 @@ private fun Content(cache: CachePrefs) {
 	}
 
 	Column(
-		GlanceModifier.fillMaxSize().background(GlanceTheme.colors.surface)
+		GlanceModifier.fillMaxSize().background(WIDGET_BG)
 			.cornerRadius(16.dp).clickable {
 				context.setUpdateFor(Date())
 			}
@@ -142,7 +146,7 @@ private fun Holidays() {
 		Image(
 			ImageProvider(R.drawable.rounded_weekend_24),
 			contentDescription = stringRes(R.string.no_event),
-			colorFilter = ColorFilter.tint(GlanceTheme.colors.secondary)
+			colorFilter = ColorFilter.tint(ColorProvider(Color(0xFFFFFFFF)))
 		)
 	}
 }
@@ -357,7 +361,7 @@ private fun stringRes(@StringRes resId: Int) = LocalContext.current.getString(re
 private fun NoAccountFound() {
 	val context = LocalContext.current
 	Box(
-		GlanceModifier.fillMaxSize().background(GlanceTheme.colors.surface)
+		GlanceModifier.fillMaxSize().background(WIDGET_BG)
 			.cornerRadius(16.dp).clickable {
 				context.startActivity(
 					Intent(context, MainActivity::class.java)
@@ -369,7 +373,7 @@ private fun NoAccountFound() {
 			Image(
 				ImageProvider(R.drawable.rounded_person_add_24),
 				contentDescription = stringRes(R.string.log_in),
-				colorFilter = ColorFilter.tint(GlanceTheme.colors.secondary)
+				colorFilter = ColorFilter.tint(ColorProvider(Color(0xFFFFFFFF)))
 			)
 			ThemedText(
 				stringRes(R.string.no_account_found_please_log_in),

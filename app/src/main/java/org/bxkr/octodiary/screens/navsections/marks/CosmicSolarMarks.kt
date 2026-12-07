@@ -1,6 +1,9 @@
 package org.bxkr.octodiary.screens.navsections.marks
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -70,6 +73,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +84,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.R
@@ -113,6 +119,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
+private const val REALTIME_TICK_MS = 60_000L
+
 @Composable
 fun CosmicSolarMarks(
     onOpenSubjectTab: (Long) -> Unit,
@@ -125,11 +133,16 @@ fun CosmicSolarMarks(
     var inspectedEmptyPlanet by remember { mutableStateOf<Pair<SolarPlanet, Double>?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    LaunchedEffect(Unit) {
+    @Suppress("DEPRECATION")
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
         contentDependentActionLive.postValue { DateMarkFilter(state = filterState) }
-        while (true) {
-            delay(60_000L)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             nowMillis = System.currentTimeMillis()
+            while (true) {
+                delay(REALTIME_TICK_MS)
+                nowMillis = System.currentTimeMillis()
+            }
         }
     }
 
@@ -377,6 +390,38 @@ fun CosmicSolarMarks(
                         maxLines = 1
                     )
                 }
+            }
+        }
+
+        // Floating camera reset pill when zoomed or panned
+        AnimatedVisibility(
+            visible = zoomScale != 1f || panOffset != Offset.Zero,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 10.dp, end = 12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xEB050505))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                    .clickable {
+                        soundPlayer.play(CosmicSound.SoftTap)
+                        zoomScale = 1f
+                        panOffset = Offset.Zero
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "1.0×",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = Color.White
+                )
             }
         }
 
@@ -990,7 +1035,7 @@ private fun PlanetMarksDetailDialog(
                                 Text(
                                     text = planet.nameRu,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color(planet.rimHex)
+                                    color = Color.White.copy(alpha = 0.62f)
                                 )
                                 KineticLetterText(
                                     text = cluster.subjectName,
@@ -1003,7 +1048,7 @@ private fun PlanetMarksDetailDialog(
                                     Text(
                                         text = "${stringResource(R.string.overall_gpa)}: $numericAvg",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = planetColor
+                                        color = Color.White
                                     )
                                 }
                             }
@@ -1054,7 +1099,7 @@ private fun PlanetMarksDetailDialog(
                                         Icon(
                                             Icons.Rounded.AutoAwesome,
                                             contentDescription = null,
-                                            tint = Color(planet.rimHex),
+                                            tint = Color.White.copy(alpha = 0.80f),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }

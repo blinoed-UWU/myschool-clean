@@ -220,7 +220,6 @@ fun HomeworksScreen() {
             }
             LiquidGlassPill(
                 selected = statusFilter == HwStatusFilter.ACTIVE,
-                accentGlow = glow.waterSurface,
                 sound = CosmicSound.SoftTap,
                 onClick = { statusFilter = HwStatusFilter.ACTIVE }
             ) {
@@ -229,7 +228,6 @@ fun HomeworksScreen() {
             }
             LiquidGlassPill(
                 selected = statusFilter == HwStatusFilter.DONE,
-                accentGlow = Color(0xFF69F0AE),
                 sound = CosmicSound.SoftTap,
                 onClick = { statusFilter = HwStatusFilter.DONE }
             ) {

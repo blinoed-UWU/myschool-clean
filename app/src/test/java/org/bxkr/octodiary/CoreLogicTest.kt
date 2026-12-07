@@ -281,6 +281,22 @@ class CoreLogicTest {
         assertEquals("2026-09-07", prevWeek.formatToDay())
     }
 
+    @Test
+    fun computeMarksNeededForTarget_calculatesExactCountAndHandlesEdgeCases() {
+        val marks = listOf(
+            simpleMark(4, weight = 1),
+            simpleMark(4, weight = 1),
+        )
+        // Average is 4.0; adding two 5s gives (8 + 10)/4 = 4.5
+        assertEquals(2, org.bxkr.octodiary.screens.navsections.marks.computeMarksNeededForTarget(marks, 4.5, 5))
+        // Already at or above 4.0 -> 0 needed
+        assertEquals(0, org.bxkr.octodiary.screens.navsections.marks.computeMarksNeededForTarget(marks, 4.0, 5))
+        // Cannot reach 4.5 by adding 4s
+        assertNull(org.bxkr.octodiary.screens.navsections.marks.computeMarksNeededForTarget(marks, 4.5, 4))
+        // Empty marks -> null
+        assertNull(org.bxkr.octodiary.screens.navsections.marks.computeMarksNeededForTarget(emptyList(), 4.5, 5))
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,
