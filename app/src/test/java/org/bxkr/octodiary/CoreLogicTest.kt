@@ -307,6 +307,28 @@ class CoreLogicTest {
         assertEquals("", sanitizeHttpHeaderToken("  \n\t  "))
     }
 
+    @Test
+    fun rubberPullAndBlackHoleAndFeatureConfig_behaveAccurately() {
+        // Zero delta -> zero pull
+        assertEquals(0f, org.bxkr.octodiary.ui.cosmic.computeRubberPull(0f, 30f, 1.5f), 0.001f)
+        // Heavy Sun (high resistance, low max) pulls less than Star (low resistance, high max)
+        val sunPull = org.bxkr.octodiary.ui.cosmic.computeRubberPull(100f, 16f, 3.8f)
+        val starPull = org.bxkr.octodiary.ui.cosmic.computeRubberPull(100f, 44f, 0.85f)
+        assertTrue(sunPull < starPull && sunPull > 0f && starPull <= 44f)
+
+        // Black hole well pulls nearby star closer to well center, leaves distant star untouched
+        val (nx, ny) = org.bxkr.octodiary.ui.cosmic.computeBlackHoleDisplacedPoint(100f, 100f, 200f, 100f, 250f, 1f)
+        assertTrue(nx > 100f && nx < 200f)
+        assertTrue(ny != 100f)
+        val (farX, farY) = org.bxkr.octodiary.ui.cosmic.computeBlackHoleDisplacedPoint(0f, 0f, 500f, 500f, 200f, 1f)
+        assertEquals(0f, farX, 0.001f)
+        assertEquals(0f, farY, 0.001f)
+
+        // FeatureConfig keeps Daybook & Profile always visible while toggling optional tabs
+        val custom = FeatureConfig(showTabHomeworks = false, showTabDashboard = false, showTabMarks = true)
+        assertEquals(listOf(NavSection.Daybook, NavSection.Marks, NavSection.Profile), custom.visibleNavSections())
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

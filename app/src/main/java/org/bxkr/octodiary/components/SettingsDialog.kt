@@ -96,7 +96,7 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
             BridgeModule(Icons.Rounded.GraphicEq, R.string.audio_motion_title, R.string.audio_motion_desc, { glow.waterSurface }) { AudioAndMotion() },
             BridgeModule(Icons.Rounded.Notifications, R.string.notifications, R.string.notifications_desc, { glow.secondaryGlow }) { Notifications() },
             BridgeModule(Icons.Rounded.Brush, R.string.appearance, R.string.appearance_desc, { glow.tertiaryGlow }) { Appearance() },
-            BridgeModule(Icons.Rounded.Lock, R.string.security, R.string.security_desc, { Color(0xFF7BE8B4) }) { Security() },
+            BridgeModule(Icons.Rounded.Lock, R.string.security, R.string.security_desc, { Color.White }) { Security() },
             BridgeModule(Icons.Rounded.Info, R.string.about, R.string.about_desc, { Color.White }) { About() },
         )
 

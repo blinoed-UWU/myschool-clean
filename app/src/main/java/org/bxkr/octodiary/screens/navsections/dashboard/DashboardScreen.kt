@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +91,7 @@ import kotlin.math.sin
 @Composable
 fun DashboardScreen() {
     val context = LocalContext.current
+    val featureConfig by org.bxkr.octodiary.FeaturePrefs.state(context).collectAsState()
     val glow = LocalAmoledGlow.current
     val soundPlayer = rememberSoundPlayer()
     val date = if (context.isDemo) demoScheduleDate else Date()
@@ -120,9 +122,11 @@ fun DashboardScreen() {
         contentPadding = PaddingValues(top = 6.dp, bottom = 110.dp)
     ) {
         // 1. Interactive Cosmic Water Ripple Orb (signature tactile trinket)
-        item {
-            OrganicAppear(visible = true, index = 0) {
-                AstroWaterRippleOrbCard()
+        if (featureConfig.showModuleOrbCard) {
+            item {
+                OrganicAppear(visible = true, index = 0) {
+                    AstroWaterRippleOrbCard()
+                }
             }
         }
 
@@ -203,7 +207,7 @@ fun DashboardScreen() {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (context.mainPrefs.get<Boolean>(CommonPrefs.mainRating.prefKey) != false) {
+                    if (featureConfig.showModuleRating && context.mainPrefs.get<Boolean>(CommonPrefs.mainRating.prefKey) != false) {
                         val place = if (DataService.hasRanking && DataService.hasProfile) {
                             DataService.ranking.firstOrNull {
                                 it.personId == DataService.profile.children.getOrNull(DataService.currentProfile)?.contingentGuid
@@ -234,7 +238,7 @@ fun DashboardScreen() {
                         }
                     }
 
-                    if (DataService.hasVisits && DataService.visits.payload.isNotEmpty()) {
+                    if (featureConfig.showModuleVisits && DataService.hasVisits && DataService.visits.payload.isNotEmpty()) {
                         val lastVisit = DataService.visits.payload
                             .filter { day -> day.visits.isNotEmpty() && day.visits.any { it.inX != "-" } }
                             .maxByOrNull { it.date.parseFromDayOrNull()?.time ?: 0L }
@@ -343,7 +347,7 @@ fun DashboardScreen() {
         }
 
         // 5. Upcoming Holidays Card
-        if (upcomingHoliday != null) {
+        if (featureConfig.showModuleHolidays && upcomingHoliday != null) {
             item {
                 OrganicAppear(visible = true, index = 4) {
                     LiquidGlassCard(

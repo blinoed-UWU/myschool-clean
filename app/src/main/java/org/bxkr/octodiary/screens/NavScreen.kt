@@ -172,10 +172,8 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                     LaunchedEffect(Unit) {
                         screenLive.postValue(Screen.Login)
                     }
-                    return@Surface
-                }
-
-                val diary = Diary.values()[savedSubsystem]
+                } else {
+                    val diary = Diary.values()[savedSubsystem]
                 remember(diary, savedToken) {
                     DataService.token = savedToken
                     DataService.subsystem = diary
@@ -332,6 +330,7 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                             CosmicWaterLoadingOrb(progress = progressAnimated)
                         }
                     }
+                }
                 }
             } else if (mainPrefs.get<Boolean>("has_pin") == true && !pinFinished.value) {
                 EnterPinDialog(pinFinished = pinFinished)

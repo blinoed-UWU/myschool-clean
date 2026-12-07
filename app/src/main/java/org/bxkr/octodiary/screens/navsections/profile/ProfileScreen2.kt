@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.remember
@@ -355,24 +356,29 @@ private data class BentoProfileItem(
 
 @Composable
 private fun Cards() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val featureConfig by org.bxkr.octodiary.FeaturePrefs.state(context).collectAsState()
     val is77 = remember { DataService.subsystem == Diary.MES }
-    val glow = LocalAmoledGlow.current
 
     val items = buildList {
-        add(BentoProfileItem(R.string.personal_data, Icons.Rounded.Person, glow.primaryGlow) { openBottomSheet { PersonalData() } })
-        add(BentoProfileItem(R.string.class_label, Icons.Rounded.Group, glow.secondaryGlow) { openBottomSheet { ClassInfo() } })
-        add(BentoProfileItem(R.string.school_and_teachers, Icons.Rounded.School, glow.tertiaryGlow) { openBottomSheet { School() } })
-        add(BentoProfileItem(R.string.portfolio_and_analytics, Icons.Rounded.BarChart, glow.waterSurface) { openBottomSheet { PortfolioAnalyticsSheet() } })
-        add(BentoProfileItem(R.string.curriculum_title, Icons.Rounded.MenuBook, Color(0xFF7CE8FF)) { openBottomSheet { CurriculumSheet() } })
-        add(BentoProfileItem(R.string.periods_and_holidays, Icons.Rounded.CalendarMonth, Color(0xFFFFCB6B)) { openBottomSheet { PeriodsAndHolidaysSheet() } })
-        if (isExamsNotEmpty()) {
-            add(BentoProfileItem(R.string.exam_results, Icons.Rounded.Grade, Color(0xFFFFD86B)) { openBottomSheet { ExamResults() } })
+        add(BentoProfileItem(R.string.personal_data, Icons.Rounded.Person, Color.White) { openBottomSheet { PersonalData() } })
+        add(BentoProfileItem(R.string.class_label, Icons.Rounded.Group, Color.White) { openBottomSheet { ClassInfo() } })
+        add(BentoProfileItem(R.string.school_and_teachers, Icons.Rounded.School, Color.White) { openBottomSheet { School() } })
+        add(BentoProfileItem(R.string.portfolio_and_analytics, Icons.Rounded.BarChart, Color.White) { openBottomSheet { PortfolioAnalyticsSheet() } })
+        add(BentoProfileItem(R.string.curriculum_title, Icons.Rounded.MenuBook, Color.White) { openBottomSheet { CurriculumSheet() } })
+        if (featureConfig.showModuleHolidays) {
+            add(BentoProfileItem(R.string.periods_and_holidays, Icons.Rounded.CalendarMonth, Color.White) { openBottomSheet { PeriodsAndHolidaysSheet() } })
         }
-        if (is77) {
-            add(BentoProfileItem(R.string.wallet, Icons.Rounded.Wallet, Color(0xFF69F0AE)) { openBottomSheet { Wallet() } })
+        if (featureConfig.showModuleExams && isExamsNotEmpty()) {
+            add(BentoProfileItem(R.string.exam_results, Icons.Rounded.Grade, Color.White) { openBottomSheet { ExamResults() } })
         }
-        add(BentoProfileItem(R.string.meal, Icons.Rounded.Restaurant, Color(0xFFFF9E72), ::mealOnClick))
-        add(BentoProfileItem(R.string.documents, Icons.Rounded.Description, glow.primaryGlow) { openBottomSheet { Documents() } })
+        if (featureConfig.showModuleMeals && is77) {
+            add(BentoProfileItem(R.string.wallet, Icons.Rounded.Wallet, Color.White) { openBottomSheet { Wallet() } })
+        }
+        if (featureConfig.showModuleMeals) {
+            add(BentoProfileItem(R.string.meal, Icons.Rounded.Restaurant, Color.White, ::mealOnClick))
+        }
+        add(BentoProfileItem(R.string.documents, Icons.Rounded.Description, Color.White) { openBottomSheet { Documents() } })
     }
 
     Column(

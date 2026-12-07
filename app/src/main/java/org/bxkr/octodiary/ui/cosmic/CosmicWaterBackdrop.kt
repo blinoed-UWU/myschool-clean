@@ -11,6 +11,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
@@ -41,6 +43,9 @@ fun CosmicWaterBackdrop(
         (context.mainPrefs.get<Float>(PREF_COSMIC_INTENSITY) ?: 0.85f).coerceIn(0.25f, 1.3f)
     }
     val glow = LocalAmoledGlow.current
+    val gyroTilt = LocalGyroTilt.current
+    val density = LocalDensity.current
+    val parallaxPx = with(density) { 9.dp.toPx() }
 
     val stars = remember(starCount) {
         val rng = Random(2026042)
@@ -75,7 +80,10 @@ fun CosmicWaterBackdrop(
                         drawCircle(
                             color = color,
                             radius = star.radiusPx,
-                            center = Offset(star.xFrac * w, star.yFrac * h)
+                            center = Offset(
+                                x = star.xFrac * w + gyroTilt.x * parallaxPx * (0.4f + star.radiusPx * 0.45f),
+                                y = star.yFrac * h + gyroTilt.y * parallaxPx * (0.4f + star.radiusPx * 0.45f)
+                            )
                         )
                     }
                 }

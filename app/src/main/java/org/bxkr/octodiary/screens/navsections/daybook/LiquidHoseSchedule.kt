@@ -13,6 +13,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -30,8 +32,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,10 +52,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import org.bxkr.octodiary.FeaturePrefs
 import org.bxkr.octodiary.LocalActivity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +76,13 @@ import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.models.events.Event
 import org.bxkr.octodiary.parseLongDate
 import org.bxkr.octodiary.parseLongDateOrNull
+import org.bxkr.octodiary.ui.cosmic.LocalGyroTilt
+import org.bxkr.octodiary.ui.cosmic.RubberMass
+import org.bxkr.octodiary.ui.cosmic.WaterRippleOverlay
+import org.bxkr.octodiary.ui.cosmic.computeRubberPull
+import org.bxkr.octodiary.ui.cosmic.rememberWaterRippleController
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -169,16 +183,29 @@ fun LiquidHoseSchedule(
 
     var selectedEvent by remember { mutableStateOf<Event?>(null) }
     val planEvents = remember(dayEvents) { dayEvents.filter { it.source == "PLAN" } }
+    val featureConfig by FeaturePrefs.state(context).collectAsState()
+    val gyroTilt = LocalGyroTilt.current
+    val rippleController = rememberWaterRippleController()
+    val dragOffsets = remember(dayKey) { mutableStateMapOf<Long, Offset>() }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(bottom = 86.dp)
+            .pointerInput(featureConfig.interactiveEffectsEnabled) {
+                if (!featureConfig.interactiveEffectsEnabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    rippleController.spawn(down.position)
+                }
+            }
     ) {
         val density = LocalDensity.current
         val w = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val h = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val count = dayEvents.size.coerceAtLeast(1)
+        val gyroOffsetX = gyroTilt.x * with(density) { 6.dp.toPx() }
+        val gyroOffsetY = gyroTilt.y * with(density) { 4.dp.toPx() }
 
         val circleRadiusPx = remember(w, h, count) {
             val maxRByHeight = (h / (count * 2.15f)).coerceIn(with(density) { 28.dp.toPx() }, with(density) { 46.dp.toPx() })
@@ -189,7 +216,7 @@ fun LiquidHoseSchedule(
         val topCenterY = circleRadiusPx + with(density) { 6.dp.toPx() }
         val botCenterY = (h - circleRadiusPx - with(density) { 6.dp.toPx() }).coerceAtLeast(topCenterY)
 
-        val bulges = remember(dayEvents, w, h, circleRadiusPx, showLessonNumbers) {
+        val baseBulges = remember(dayEvents, w, h, circleRadiusPx, showLessonNumbers) {
             dayEvents.mapIndexed { idx, ev ->
                 val startMs = ev.startAt.parseLongDateOrNull()?.time ?: 0L
                 val finishMs = ev.finishAt.parseLongDateOrNull()?.time ?: 0L
@@ -221,12 +248,22 @@ fun LiquidHoseSchedule(
             }
         }
 
-        val waists = remember(bulges, nowMillis, showBreaks) {
-            if (!showBreaks || bulges.size < 2) emptyList()
+        // Apply live rubber-pull + gyroscope parallax offsets so the S-cable bends with stretched nodes
+        val bulges = baseBulges.map { b ->
+            val pull = dragOffsets[b.event.id] ?: Offset.Zero
+            b.copy(
+                centerX = b.centerX + gyroOffsetX + pull.x,
+                topY = b.topY + gyroOffsetY + pull.y,
+                bottomY = b.bottomY + gyroOffsetY + pull.y
+            )
+        }
+
+        val waists = remember(baseBulges, nowMillis, showBreaks) {
+            if (!showBreaks || baseBulges.size < 2) emptyList()
             else {
-                (0 until bulges.lastIndex).mapNotNull { idx ->
-                    val curr = bulges[idx]
-                    val next = bulges[idx + 1]
+                (0 until baseBulges.lastIndex).mapNotNull { idx ->
+                    val curr = baseBulges[idx]
+                    val next = baseBulges[idx + 1]
                     val brk = computeBreakInfo(curr.finishMs, next.startMs, nowMillis) ?: return@mapNotNull null
                     HoseWaist(
                         centerX = (curr.centerX + next.centerX) * 0.5f,
@@ -244,16 +281,14 @@ fun LiquidHoseSchedule(
                 waists.any { it.breakInfo.isActive }
         }
 
-        val wavePhase = if (isAnythingLive) {
-            val inf = rememberInfiniteTransition(label = "cable_meniscus_wave")
-            val p by inf.animateFloat(
-                initialValue = 0f,
-                targetValue = (2.0 * PI).toFloat(),
-                animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
-                label = "wave"
-            )
-            p
-        } else 0.5f
+        val inf = rememberInfiniteTransition(label = "cable_meniscus_wave")
+        val animatedWavePhase by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+            label = "wave"
+        )
+        val wavePhase = if (isAnythingLive && isResumed) animatedWavePhase else 0.5f
 
         val waterY = computeHoseWaterPositionY(bulges, waists, nowMillis) ?: 0f
         val cableCorePath = remember { Path() }
@@ -375,145 +410,202 @@ fun LiquidHoseSchedule(
             }
         }
 
-        // Interactive circular lesson content
-        bulges.forEach { bulge ->
-            val ev = bulge.event
-            val isLive = nowMillis in bulge.startMs..bulge.finishMs
-            val boxSizeDp = with(density) { (bulge.halfWidth * 2f).toDp() }
-            val leftPx = (bulge.centerX - bulge.halfWidth).roundToInt()
-            val topPx = bulge.topY.roundToInt()
+        // Interactive circular lesson content with rubber-band stretch + tap
+        bulges.forEachIndexed { bIdx, bulge ->
+            key(bulge.event.id, bIdx) {
+                val ev = bulge.event
+                val isLive = nowMillis in bulge.startMs..bulge.finishMs
+                val boxSizeDp = with(density) { (bulge.halfWidth * 2f).toDp() }
+                val leftPx = (bulge.centerX - bulge.halfWidth).roundToInt()
+                val topPx = bulge.topY.roundToInt()
 
-            val interactionSource = remember { MutableInteractionSource() }
-            val pressed by interactionSource.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (pressed) 0.92f else 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-                label = "circle_lesson_press"
-            )
-
-            val startStr = ev.startAt.parseLongDateOrNull()?.formatToTime() ?: ""
-            val room = ev.roomNumber?.takeIf { it.isNotBlank() } ?: ev.place?.takeIf { it.isNotBlank() }
-            val metaText = if (!room.isNullOrBlank() && startStr.isNotBlank()) "$startStr · $room" else startStr.ifBlank { room ?: "" }
-            val firstMark = ev.marks?.firstOrNull()?.value
-            val compact = circleRadiusPx < with(density) { 36.dp.toPx() }
-
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(leftPx, topPx) }
-                    .size(boxSizeDp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null
-                        ) {
-                            soundPlayer.play(CosmicSound.WaterSpread)
-                            selectedEvent = ev
-                        }
-                        .padding(horizontal = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    if (bulge.lessonIndex != null && !compact) {
-                        Text(
-                            text = "${bulge.lessonIndex}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = Color.White.copy(alpha = 0.48f)
-                        )
-                    }
-                    Text(
-                        text = ev.subjectName ?: ev.title ?: stringResource(R.string.event),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = if (compact) 10.sp else 11.sp,
-                            lineHeight = if (compact) 11.sp else 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
+                var rawDrag by remember(ev.id) { mutableStateOf(Offset.Zero) }
+                var isDraggingNode by remember(ev.id) { mutableStateOf(false) }
+                val maxStretchPx = with(density) { RubberMass.CableNode.maxStretchDp.dp.toPx() }
+                val targetPull = if (featureConfig.rubberPhysicsEnabled && isDraggingNode) {
+                    Offset(
+                        computeRubberPull(rawDrag.x, maxStretchPx, RubberMass.CableNode.resistance),
+                        computeRubberPull(rawDrag.y, maxStretchPx, RubberMass.CableNode.resistance)
                     )
-                    if (metaText.isNotBlank()) {
+                } else Offset.Zero
+
+                val animPullX by animateFloatAsState(
+                    targetValue = targetPull.x,
+                    animationSpec = spring(
+                        dampingRatio = RubberMass.CableNode.damping,
+                        stiffness = RubberMass.CableNode.stiffness
+                    ),
+                    label = "node_rubber_x"
+                )
+                val animPullY by animateFloatAsState(
+                    targetValue = targetPull.y,
+                    animationSpec = spring(
+                        dampingRatio = RubberMass.CableNode.damping,
+                        stiffness = RubberMass.CableNode.stiffness
+                    ),
+                    label = "node_rubber_y"
+                )
+                LaunchedEffect(animPullX, animPullY) {
+                    val cur = Offset(animPullX, animPullY)
+                    if (cur == Offset.Zero) dragOffsets.remove(ev.id) else dragOffsets[ev.id] = cur
+                }
+
+                val scale by animateFloatAsState(
+                    targetValue = if (isDraggingNode) 1.07f else 1f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 360f),
+                    label = "circle_lesson_press"
+                )
+
+                val startStr = ev.startAt.parseLongDateOrNull()?.formatToTime() ?: ""
+                val room = ev.roomNumber?.takeIf { it.isNotBlank() } ?: ev.place?.takeIf { it.isNotBlank() }
+                val metaText = if (!room.isNullOrBlank() && startStr.isNotBlank()) "$startStr · $room" else startStr.ifBlank { room ?: "" }
+                val firstMark = ev.marks?.firstOrNull()?.value
+                val compact = circleRadiusPx < with(density) { 36.dp.toPx() }
+                val touchSlopPx = with(density) { 8.dp.toPx() }
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(leftPx, topPx) }
+                        .size(boxSizeDp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .pointerInput(ev.id, featureConfig.rubberPhysicsEnabled) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var totalDrag = Offset.Zero
+                                    var moved = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                        if (change == null || !change.pressed) break
+                                        val delta = change.position - change.previousPosition
+                                        totalDrag += delta
+                                        if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
+                                            moved = true
+                                            if (featureConfig.rubberPhysicsEnabled) {
+                                                isDraggingNode = true
+                                            }
+                                        }
+                                        if (moved && featureConfig.rubberPhysicsEnabled) {
+                                            rawDrag = totalDrag
+                                            change.consume()
+                                        }
+                                    }
+                                    isDraggingNode = false
+                                    rawDrag = Offset.Zero
+                                    if (!moved) {
+                                        soundPlayer.play(CosmicSound.WaterSpread)
+                                        selectedEvent = ev
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        if (bulge.lessonIndex != null && !compact) {
+                            Text(
+                                text = "${bulge.lessonIndex}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = Color.White.copy(alpha = 0.48f)
+                            )
+                        }
                         Text(
-                            text = metaText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                fontFeatureSettings = "tnum"
+                            text = ev.subjectName ?: ev.title ?: stringResource(R.string.event),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = if (compact) 10.sp else 11.sp,
+                                lineHeight = if (compact) 11.sp else 12.sp,
+                                fontWeight = FontWeight.SemiBold
                             ),
-                            color = if (isLive) Color.White else Color.White.copy(alpha = 0.56f),
-                            maxLines = 1,
+                            color = Color.White,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
+                        if (metaText.isNotBlank()) {
+                            Text(
+                                text = metaText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (isLive) Color.White else Color.White.copy(alpha = 0.56f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
-                }
 
-                // Crisp circular grade badge on top-right rim of the lesson circle
-                if (!firstMark.isNullOrBlank()) {
-                    val markColor = when (firstMark.trim()) {
-                        "5" -> Color(0xFF69F0AE)
-                        "4" -> Color(0xFF88CCFF)
-                        "3" -> Color(0xFFF5C842)
-                        else -> Color(0xFFFF6B81)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black)
-                            .border(1.dp, markColor, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = firstMark,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = markColor
-                        )
+                    // Crisp circular grade badge on top-right rim of the lesson circle
+                    if (!firstMark.isNullOrBlank()) {
+                        val markColor = when (firstMark.trim()) {
+                            "5" -> Color(0xFF69F0AE)
+                            "4" -> Color(0xFF88CCFF)
+                            "3" -> Color(0xFFF5C842)
+                            else -> Color(0xFFFF6B81)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black)
+                                .border(1.dp, markColor, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = firstMark,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = markColor
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Break pills anchored cleanly at midpoint of the thin cable bridges
-        if (showBreaks && bulges.size > 1) {
-            for (idx in 0 until bulges.lastIndex) {
+        // Rigid break pills anchored cleanly at midpoint (non-draggable anchor contrast, zero continue!)
+        val breakBadges = remember(bulges, nowMillis, showBreaks) {
+            if (!showBreaks || bulges.size < 2) emptyList()
+            else (0 until bulges.lastIndex).mapNotNull { idx ->
                 val a = bulges[idx]
                 val b = bulges[idx + 1]
-                val brk = computeBreakInfo(a.finishMs, b.startMs, nowMillis) ?: continue
+                val brk = computeBreakInfo(a.finishMs, b.startMs, nowMillis) ?: return@mapNotNull null
                 val midX = (a.centerX + b.centerX) * 0.5f
                 val midY = ((a.topY + a.bottomY) * 0.5f + (b.topY + b.bottomY) * 0.5f) * 0.5f
-                val pillW = with(density) { 46.dp.toPx() }
-                val pillH = with(density) { 18.dp.toPx() }
-                val label = if (brk.isActive) {
-                    formatRemainingBreakShort(brk.remainingSeconds)
-                } else {
-                    "${brk.durationMinutes}м"
-                }
-
+                val label = if (brk.isActive) formatRemainingBreakShort(brk.remainingSeconds) else "${brk.durationMinutes}м"
+                Triple(idx, Offset(midX, midY), label to brk.isActive)
+            }
+        }
+        val pillW = with(density) { 46.dp.toPx() }
+        val pillH = with(density) { 18.dp.toPx() }
+        breakBadges.forEach { (idx, mid, info) ->
+            key(idx) {
+                val (label, isActive) = info
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset((midX - pillW * 0.5f).roundToInt(), (midY - pillH * 0.5f).roundToInt()) }
+                        .offset { IntOffset((mid.x - pillW * 0.5f).roundToInt(), (mid.y - pillH * 0.5f).roundToInt()) }
                         .size(46.dp, 18.dp)
                         .clip(RoundedCornerShape(9.dp))
                         .background(Color.Black)
                         .border(
                             0.75.dp,
-                            Color.White.copy(alpha = if (brk.isActive) 0.85f else 0.28f),
+                            Color.White.copy(alpha = if (isActive) 0.85f else 0.28f),
                             RoundedCornerShape(9.dp)
                         ),
                     contentAlignment = Alignment.Center
@@ -524,12 +616,17 @@ fun LiquidHoseSchedule(
                             fontSize = 9.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = if (brk.isActive) Color.White else Color.White.copy(alpha = 0.65f),
+                        color = if (isActive) Color.White else Color.White.copy(alpha = 0.65f),
                         maxLines = 1
                     )
                 }
             }
         }
+
+        WaterRippleOverlay(
+            controller = rippleController,
+            enabled = featureConfig.interactiveEffectsEnabled
+        )
     }
 
     val activeEvent = selectedEvent

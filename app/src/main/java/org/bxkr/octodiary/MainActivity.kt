@@ -77,6 +77,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +109,7 @@ import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassSurface
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
+import org.bxkr.octodiary.ui.cosmic.ProvideGyroscopeTilt
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import androidx.core.app.ActivityCompat
 import androidx.core.graphics.scale
@@ -299,6 +301,7 @@ class MainActivity : FragmentActivity() {
                 colorSchemeIndex in CustomColorScheme.values().indices -> CustomColorScheme.values()[colorSchemeIndex]
                 else -> CustomColorScheme.Monochrome
             }
+            val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
             OctoDiaryTheme(
                 darkTheme = true,
                 dynamicColor = false,
@@ -306,8 +309,10 @@ class MainActivity : FragmentActivity() {
                 darkScheme = currentScheme.darkColorScheme,
                 glowPalette = currentScheme.glowPalette
             ) {
-                CosmicWaterBackdrop {
-                    MyApp(modifier = Modifier.fillMaxSize())
+                ProvideGyroscopeTilt(enabled = featureConfig.gyroscopeEnabled) {
+                    CosmicWaterBackdrop {
+                        MyApp(modifier = Modifier.fillMaxSize())
+                    }
                 }
             }
         }
@@ -605,75 +610,77 @@ class MainActivity : FragmentActivity() {
                     },
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
-                        if (currentScreen != Screen.MainNav || !localLoadedState) return@Scaffold
-                        val currentDestination = navBackStackEntry?.destination
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val sections = remember { NavSection.values() }
+                        if (currentScreen == Screen.MainNav && localLoadedState) {
+                            val currentDestination = navBackStackEntry?.destination
+                            val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
+                            val sections = remember(featureConfig) { featureConfig.visibleNavSections() }
                             val selectedSectionIndex = sections.indexOfFirst { section ->
                                 currentDestination?.hierarchy?.any { destination -> destination.route == section.route } == true
                             }.coerceAtLeast(0)
-                            DraggableLiquidGlassBar(
-                                itemCount = sections.size,
-                                selectedIndex = selectedSectionIndex,
-                                onSelect = { idx ->
-                                    val section = sections[idx]
-                                    val itemSound = when (section) {
-                                        NavSection.Daybook -> CosmicSound.WaterDrop
-                                        NavSection.Homeworks -> CosmicSound.StarChime
-                                        NavSection.Marks -> CosmicSound.PlanetWhoosh
-                                        else -> CosmicSound.SoftTap
-                                    }
-                                    soundPlayer.play(itemSound)
-                                    showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
-                                    runCatching {
-                                        navController.navigate(section.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DraggableLiquidGlassBar(
+                                    itemCount = sections.size,
+                                    selectedIndex = selectedSectionIndex,
+                                    onSelect = { idx ->
+                                        val section = sections.getOrNull(idx) ?: return@DraggableLiquidGlassBar
+                                        val itemSound = when (section) {
+                                            NavSection.Daybook -> CosmicSound.WaterDrop
+                                            NavSection.Homeworks -> CosmicSound.StarChime
+                                            NavSection.Marks -> CosmicSound.PlanetWhoosh
+                                            else -> CosmicSound.SoftTap
+                                        }
+                                        soundPlayer.play(itemSound)
+                                        showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
+                                        runCatching {
+                                            navController.navigate(section.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
                                             }
-                                            launchSingleTop = true
-                                            restoreState = true
                                         }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    barHeight = 58.dp,
+                                    cornerRadius = 29.dp
+                                ) { idx, isSelected, lensProximity ->
+                                    val section = sections[idx]
+                                    val itemScale = 0.94f + 0.12f * lensProximity
+                                    Column(
+                                        modifier = Modifier
+                                            .graphicsLayer {
+                                                scaleX = itemScale
+                                                scaleY = itemScale
+                                            }
+                                            .padding(horizontal = 2.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = section.icon,
+                                            contentDescription = stringResource(id = section.title),
+                                            tint = Color.White.copy(alpha = 0.54f + 0.46f * lensProximity),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = stringResource(id = section.title),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                            ),
+                                            color = Color.White.copy(alpha = 0.50f + 0.50f * lensProximity),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                barHeight = 58.dp,
-                                cornerRadius = 29.dp
-                            ) { idx, isSelected, lensProximity ->
-                                val section = sections[idx]
-                                val itemScale = 0.94f + 0.12f * lensProximity
-                                Column(
-                                    modifier = Modifier
-                                        .graphicsLayer {
-                                            scaleX = itemScale
-                                            scaleY = itemScale
-                                        }
-                                        .padding(horizontal = 2.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = section.icon,
-                                        contentDescription = stringResource(id = section.title),
-                                        tint = Color.White.copy(alpha = 0.54f + 0.46f * lensProximity),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = stringResource(id = section.title),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                        ),
-                                        color = Color.White.copy(alpha = 0.50f + 0.50f * lensProximity),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
                             }
                         }

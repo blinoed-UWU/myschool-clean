@@ -108,9 +108,22 @@ import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.util.Locale
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import org.bxkr.octodiary.FeaturePrefs
+import org.bxkr.octodiary.ui.cosmic.BlackHoleStarfieldCanvas
+import org.bxkr.octodiary.ui.cosmic.LocalGyroTilt
+import org.bxkr.octodiary.ui.cosmic.RubberMass
+import org.bxkr.octodiary.ui.cosmic.computeRubberPull
+import kotlin.math.hypot
 import org.bxkr.octodiary.demoScheduleDate
 import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.parseFromDay
@@ -184,9 +197,18 @@ fun CosmicSolarMarks(
         computeRealTimePlanetAngles(nowMillis)
     }
 
-    // Interactive satellite camera (pinch-to-zoom & pan + double-tap reset)
+    // Interactive satellite camera (pinch-to-zoom & pan + double-tap reset) + Black Hole + Gyro + Rubber Physics
+    val featureConfig by FeaturePrefs.state(context).collectAsState()
+    val gyroTilt = LocalGyroTilt.current
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var blackHolePos by remember { mutableStateOf<Offset?>(null) }
+    var blackHoleActive by remember { mutableStateOf(false) }
+
+    // Heavy rubber-band Sun pull state
+    var sunRawDrag by remember { mutableStateOf(Offset.Zero) }
+    var isSunDragging by remember { mutableStateOf(false) }
+    val planetDrags = remember { mutableStateMapOf<SolarPlanet, Offset>() }
 
     val eightPlanets = remember {
         listOf(
@@ -215,6 +237,21 @@ fun CosmicSolarMarks(
         modifier = Modifier
             .fillMaxSize()
             .padding(bottom = 86.dp)
+            .pointerInput(featureConfig.interactiveEffectsEnabled) {
+                if (!featureConfig.interactiveEffectsEnabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    blackHolePos = down.position
+                    blackHoleActive = true
+                    while (true) {
+                        val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
+                        if (ch == null || !ch.pressed) break
+                        blackHolePos = ch.position
+                    }
+                    blackHoleActive = false
+                }
+            }
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     zoomScale = (zoomScale * zoom).coerceIn(0.85f, 2.6f)
@@ -236,13 +273,44 @@ fun CosmicSolarMarks(
         val density = LocalDensity.current
         val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val maxHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        val cx = maxWidthPx * 0.5f + panOffset.x
-        val cy = maxHeightPx * 0.5f + panOffset.y
+        val sunGyroX = gyroTilt.x * with(density) { 5.dp.toPx() }
+        val sunGyroY = gyroTilt.y * with(density) { 5.dp.toPx() }
+
+        val sunMaxStretchPx = with(density) { RubberMass.Sun.maxStretchDp.dp.toPx() }
+        val targetSunPull = if (featureConfig.rubberPhysicsEnabled && isSunDragging) {
+            Offset(
+                computeRubberPull(sunRawDrag.x, sunMaxStretchPx, RubberMass.Sun.resistance),
+                computeRubberPull(sunRawDrag.y, sunMaxStretchPx, RubberMass.Sun.resistance)
+            )
+        } else Offset.Zero
+        val animSunPullX by animateFloatAsState(
+            targetValue = targetSunPull.x,
+            animationSpec = spring(dampingRatio = RubberMass.Sun.damping, stiffness = RubberMass.Sun.stiffness),
+            label = "sun_rubber_x"
+        )
+        val animSunPullY by animateFloatAsState(
+            targetValue = targetSunPull.y,
+            animationSpec = spring(dampingRatio = RubberMass.Sun.damping, stiffness = RubberMass.Sun.stiffness),
+            label = "sun_rubber_y"
+        )
+
+        val cx = maxWidthPx * 0.5f + panOffset.x + sunGyroX
+        val cy = maxHeightPx * 0.5f + panOffset.y + sunGyroY
+        val sunCenterX = cx + animSunPullX
+        val sunCenterY = cy + animSunPullY
         val systemRadius = (minOf(maxWidthPx, maxHeightPx) * 0.45f * zoomScale)
             .coerceAtLeast(with(density) { 100.dp.toPx() })
 
         // Normalized orbital radii for Mercury..Neptune (with Asteroid Belt gap between Mars & Jupiter)
         val orbitFractions = floatArrayOf(0.19f, 0.27f, 0.35f, 0.43f, 0.57f, 0.71f, 0.84f, 0.96f)
+
+        // Black Hole interactive starfield behind orbits
+        BlackHoleStarfieldCanvas(
+            wellPosition = blackHolePos,
+            wellActive = blackHoleActive,
+            gyroTilt = gyroTilt,
+            enabled = featureConfig.interactiveEffectsEnabled
+        )
 
         // Satellite deep-space canvas: azimuth grid, 8 orbits, Asteroid Belt, Sun
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -295,7 +363,7 @@ fun CosmicSolarMarks(
                 )
             }
 
-            // 4. Photorealistic Sun at center
+            // 4. Photorealistic Sun at center (with heavy rubber-band pull offset)
             val sunR = (systemRadius * 0.085f).coerceIn(14f, 34f)
             drawCircle(
                 brush = Brush.radialGradient(
@@ -305,102 +373,210 @@ fun CosmicSolarMarks(
                         Color(0xFFFF9B3A).copy(alpha = 0.20f),
                         Color.Transparent
                     ),
-                    center = Offset(cx, cy),
+                    center = Offset(sunCenterX, sunCenterY),
                     radius = sunR * 2.4f
                 ),
                 radius = sunR * 2.4f,
-                center = Offset(cx, cy)
+                center = Offset(sunCenterX, sunCenterY)
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFE599), Color(0xFFFFB24A)),
-                    center = Offset(cx, cy),
+                    center = Offset(sunCenterX, sunCenterY),
                     radius = sunR
                 ),
                 radius = sunR,
-                center = Offset(cx, cy)
+                center = Offset(sunCenterX, sunCenterY)
             )
+
+            // Dashed orbital tethers for any planets currently being rubber-pulled
+            eightPlanets.forEachIndexed { idx, planet ->
+                val drag = planetDrags[planet]
+                if (drag != null && (drag.x != 0f || drag.y != 0f)) {
+                    val deg = realTimeAngles[planet] ?: (idx * 45.0)
+                    val rad = Math.toRadians(deg - 90.0)
+                    val orbitR = systemRadius * orbitFractions[idx]
+                    val depthDp = (8f + idx * 1.5f).dp
+                    val depthPx = with(density) { depthDp.toPx() }
+                    val homeX = cx + (kotlin.math.cos(rad) * orbitR).toFloat() + gyroTilt.x * depthPx
+                    val homeY = cy + (kotlin.math.sin(rad) * orbitR).toFloat() + gyroTilt.y * depthPx
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.35f),
+                        start = Offset(homeX, homeY),
+                        end = Offset(homeX + drag.x, homeY + drag.y),
+                        strokeWidth = 1.2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                    )
+                }
+            }
         }
 
-        // 8 Real Planets positioned at exact real-time J2000 angles
-        eightPlanets.forEachIndexed { idx, planet ->
-            val deg = realTimeAngles[planet] ?: (idx * 45.0)
-            val rad = Math.toRadians(deg - 90.0)
-            val orbitR = systemRadius * orbitFractions[idx]
-            val px = cx + (kotlin.math.cos(rad) * orbitR).toFloat()
-            val py = cy + (kotlin.math.sin(rad) * orbitR).toFloat()
-            val lightAngleRad = atan2((cy - py).toDouble(), (cx - px).toDouble()).toFloat()
-
-            val cluster = clusterByPlanet[planet]
-            val planetDp = when (planet) {
-                SolarPlanet.Jupiter -> 28.dp
-                SolarPlanet.Saturn -> 26.dp
-                SolarPlanet.Earth, SolarPlanet.Venus -> 20.dp
-                SolarPlanet.Uranus, SolarPlanet.Neptune -> 22.dp
-                else -> 16.dp
-            } * zoomScale.coerceIn(0.9f, 1.4f)
-
-            val hitSizeDp = 52.dp
-            val hitPx = with(density) { hitSizeDp.toPx() }
-            val leftPx = (px - hitPx * 0.5f).roundToInt()
-            val topPx = (py - hitPx * 0.5f).roundToInt()
-
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(leftPx, topPx) }
-                    .size(hitSizeDp)
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        soundPlayer.play(CosmicSound.PlanetWhoosh)
-                        if (cluster != null) {
-                            selectedCluster = cluster
-                        } else {
-                            inspectedEmptyPlanet = planet to deg
+        // Heavy-mass interactive Sun touch target
+        val sunTouchSize = 54.dp
+        val sunTouchPx = with(density) { sunTouchSize.toPx() }
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (sunCenterX - sunTouchPx * 0.5f).roundToInt(),
+                        (sunCenterY - sunTouchPx * 0.5f).roundToInt()
+                    )
+                }
+                .size(sunTouchSize)
+                .clip(CircleShape)
+                .pointerInput(featureConfig.rubberPhysicsEnabled) {
+                    if (!featureConfig.rubberPhysicsEnabled) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var total = Offset.Zero
+                        isSunDragging = true
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
+                            if (ch == null || !ch.pressed) break
+                            total += ch.position - ch.previousPosition
+                            sunRawDrag = total
+                            ch.consume()
                         }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                SatellitePlanetSphere(
-                    planet = planet,
-                    lightAngleRad = lightAngleRad,
-                    hasTodayMarks = cluster != null,
-                    size = planetDp
-                )
-            }
+                        isSunDragging = false
+                        sunRawDrag = Offset.Zero
+                    }
+                }
+        )
 
-            // Satellite callout label for planets with TODAY'S marks
-            if (cluster != null) {
-                val marksStr = cluster.marks.joinToString(", ") { it.value }
-                val labelLeft = (px + with(density) { 18.dp.toPx() }).coerceIn(
-                    4f,
-                    (maxWidthPx - with(density) { 126.dp.toPx() }).coerceAtLeast(4f)
+        // 8 Real Planets positioned at exact real-time J2000 angles + 3D gyro + medium rubber pull
+        eightPlanets.forEachIndexed { idx, planet ->
+            key(planet) {
+                val deg = realTimeAngles[planet] ?: (idx * 45.0)
+                val rad = Math.toRadians(deg - 90.0)
+                val orbitR = systemRadius * orbitFractions[idx]
+                val depthPx = with(density) { (8f + idx * 1.5f).dp.toPx() }
+                val homeX = cx + (kotlin.math.cos(rad) * orbitR).toFloat() + gyroTilt.x * depthPx
+                val homeY = cy + (kotlin.math.sin(rad) * orbitR).toFloat() + gyroTilt.y * depthPx
+
+                var rawPlanetDrag by remember(planet) { mutableStateOf(Offset.Zero) }
+                var isDraggingPlanet by remember(planet) { mutableStateOf(false) }
+                val planetMaxStretchPx = with(density) { RubberMass.Planet.maxStretchDp.dp.toPx() }
+                val targetPlanetPull = if (featureConfig.rubberPhysicsEnabled && isDraggingPlanet) {
+                    Offset(
+                        computeRubberPull(rawPlanetDrag.x, planetMaxStretchPx, RubberMass.Planet.resistance),
+                        computeRubberPull(rawPlanetDrag.y, planetMaxStretchPx, RubberMass.Planet.resistance)
+                    )
+                } else Offset.Zero
+                val animPullX by animateFloatAsState(
+                    targetValue = targetPlanetPull.x,
+                    animationSpec = spring(dampingRatio = RubberMass.Planet.damping, stiffness = RubberMass.Planet.stiffness),
+                    label = "planet_rubber_x"
                 )
-                val labelTop = (py - with(density) { 26.dp.toPx() }).coerceIn(4f, maxHeightPx - 40f)
+                val animPullY by animateFloatAsState(
+                    targetValue = targetPlanetPull.y,
+                    animationSpec = spring(dampingRatio = RubberMass.Planet.damping, stiffness = RubberMass.Planet.stiffness),
+                    label = "planet_rubber_y"
+                )
+                LaunchedEffect(animPullX, animPullY) {
+                    val cur = Offset(animPullX, animPullY)
+                    if (cur == Offset.Zero) planetDrags.remove(planet) else planetDrags[planet] = cur
+                }
+
+                val px = homeX + animPullX
+                val py = homeY + animPullY
+                val lightAngleRad = atan2((sunCenterY - py).toDouble(), (sunCenterX - px).toDouble()).toFloat()
+
+                val cluster = clusterByPlanet[planet]
+                val planetDp = when (planet) {
+                    SolarPlanet.Jupiter -> 28.dp
+                    SolarPlanet.Saturn -> 26.dp
+                    SolarPlanet.Earth, SolarPlanet.Venus -> 20.dp
+                    SolarPlanet.Uranus, SolarPlanet.Neptune -> 22.dp
+                    else -> 16.dp
+                } * zoomScale.coerceIn(0.9f, 1.4f)
+
+                val hitSizeDp = 52.dp
+                val hitPx = with(density) { hitSizeDp.toPx() }
+                val leftPx = (px - hitPx * 0.5f).roundToInt()
+                val topPx = (py - hitPx * 0.5f).roundToInt()
+                val touchSlopPx = with(density) { 8.dp.toPx() }
+
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(labelLeft.roundToInt(), labelTop.roundToInt()) }
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xEB050505))
-                        .border(0.85.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                        .clickable {
-                            soundPlayer.play(CosmicSound.PlanetWhoosh)
-                            selectedCluster = cluster
-                        }
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .offset { IntOffset(leftPx, topPx) }
+                        .size(hitSizeDp)
+                        .clip(CircleShape)
+                        .pointerInput(planet, cluster, deg, featureConfig.rubberPhysicsEnabled) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var totalDrag = Offset.Zero
+                                var moved = false
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
+                                    if (ch == null || !ch.pressed) break
+                                    val delta = ch.position - ch.previousPosition
+                                    totalDrag += delta
+                                    if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
+                                        moved = true
+                                        if (featureConfig.rubberPhysicsEnabled) {
+                                            isDraggingPlanet = true
+                                        }
+                                    }
+                                    if (moved && featureConfig.rubberPhysicsEnabled) {
+                                        rawPlanetDrag = totalDrag
+                                        ch.consume()
+                                    }
+                                }
+                                isDraggingPlanet = false
+                                rawPlanetDrag = Offset.Zero
+                                if (!moved) {
+                                    soundPlayer.play(CosmicSound.PlanetWhoosh)
+                                    if (cluster != null) {
+                                        selectedCluster = cluster
+                                    } else {
+                                        inspectedEmptyPlanet = planet to deg
+                                    }
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "${cluster.subjectName.take(10)} · $marksStr",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = Color.White,
-                        maxLines = 1
+                    SatellitePlanetSphere(
+                        planet = planet,
+                        lightAngleRad = lightAngleRad,
+                        hasTodayMarks = cluster != null,
+                        size = planetDp
                     )
+                }
+
+                // Satellite callout label for planets with TODAY'S marks
+                if (cluster != null) {
+                    val marksStr = cluster.marks.joinToString(", ") { it.value }
+                    val labelLeft = (px + with(density) { 18.dp.toPx() }).coerceIn(
+                        4f,
+                        (maxWidthPx - with(density) { 126.dp.toPx() }).coerceAtLeast(4f)
+                    )
+                    val labelTop = (py - with(density) { 26.dp.toPx() }).coerceIn(4f, maxHeightPx - 40f)
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(labelLeft.roundToInt(), labelTop.roundToInt()) }
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xEB050505))
+                            .border(0.85.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                            .clickable {
+                                soundPlayer.play(CosmicSound.PlanetWhoosh)
+                                selectedCluster = cluster
+                            }
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "${cluster.subjectName.take(10)} · $marksStr",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

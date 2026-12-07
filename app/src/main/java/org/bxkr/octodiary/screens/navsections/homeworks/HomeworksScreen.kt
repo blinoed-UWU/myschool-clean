@@ -15,6 +15,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -57,7 +59,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +78,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -91,6 +97,7 @@ import androidx.lifecycle.MutableLiveData
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bxkr.octodiary.DataService
+import org.bxkr.octodiary.FeaturePrefs
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.rememberSoundPlayer
@@ -109,16 +116,21 @@ import org.bxkr.octodiary.openUri
 import org.bxkr.octodiary.parseFromDay
 import org.bxkr.octodiary.parseFromDayOrNull
 import org.bxkr.octodiary.parseLongDateOrNull
+import org.bxkr.octodiary.ui.cosmic.ConstellationTouchCanvas
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassDivider
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.cosmic.LocalGyroTilt
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
+import org.bxkr.octodiary.ui.cosmic.RubberMass
+import org.bxkr.octodiary.ui.cosmic.computeRubberPull
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import org.bxkr.octodiary.webViewDialogLive
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -327,12 +339,31 @@ fun HomeworksScreen() {
                 )
             }
 
+            val context = LocalContext.current
+            val featureConfig by FeaturePrefs.state(context).collectAsState()
+            val gyroTilt = LocalGyroTilt.current
+            var constellationTouch by remember { mutableStateOf<Offset?>(null) }
+
             // Compact single-screen star sky (no nested verticalScroll crash)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(start = 12.dp, end = 12.dp, bottom = 92.dp)
+                    .pointerInput(featureConfig.interactiveEffectsEnabled) {
+                        if (!featureConfig.interactiveEffectsEnabled) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            constellationTouch = down.position
+                            while (true) {
+                                val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
+                                if (ch == null || !ch.pressed) break
+                                constellationTouch = ch.position
+                            }
+                            constellationTouch = null
+                        }
+                    }
             ) {
                 val density = LocalDensity.current
                 val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
@@ -340,6 +371,14 @@ fun HomeworksScreen() {
                 val count = dayHomeworks.size.coerceAtLeast(1)
                 val slotPx = (maxHeightPx / count).coerceIn(64f, with(density) { 148.dp.toPx() })
                 val slotDp = with(density) { slotPx.toDp() }
+                val gyroX = gyroTilt.x * with(density) { 8.dp.toPx() }
+                val gyroY = gyroTilt.y * with(density) { 6.dp.toPx() }
+
+                ConstellationTouchCanvas(
+                    touchPos = constellationTouch,
+                    gyroTilt = gyroTilt,
+                    enabled = featureConfig.interactiveEffectsEnabled
+                )
 
                 if (dayHomeworks.size > 1) {
                     Canvas(
@@ -367,68 +406,122 @@ fun HomeworksScreen() {
                 }
 
                 dayHomeworks.forEachIndexed { idx, hw ->
-                    val node = dayNodes.getOrNull(idx) ?: StarNode(idx, 0.5f, 0f, 0f, 0f, 0f, 0f)
-                    val hwText = hw.homework.orEmpty()
-                    val hwDesc = hw.description.orEmpty()
-                    val matsCount = hw.materials.size
-                    val analysis = remember(hw.homeworkEntryStudentId, hwText, hwDesc, matsCount) {
-                        analyzeHomeworkComplexity(
-                            text = hwText,
-                            description = hwDesc,
-                            materialsCount = matsCount
+                    key(hw.homeworkEntryStudentId, idx) {
+                        val node = dayNodes.getOrNull(idx) ?: StarNode(idx, 0.5f, 0f, 0f, 0f, 0f, 0f)
+                        val hwText = hw.homework.orEmpty()
+                        val hwDesc = hw.description.orEmpty()
+                        val matsCount = hw.materials.size
+                        val analysis = remember(hw.homeworkEntryStudentId, hwText, hwDesc, matsCount) {
+                            analyzeHomeworkComplexity(
+                                text = hwText,
+                                description = hwDesc,
+                                materialsCount = matsCount
+                            )
+                        }
+
+                        val starVisualDp = when (analysis.tier) {
+                            ComplexityTier.Easy -> 26.dp
+                            ComplexityTier.Medium -> 34.dp
+                            ComplexityTier.Hard -> 42.dp
+                            ComplexityTier.Cosmic -> 48.dp
+                        }
+                        val nodeBoxW = 104.dp
+                        val nodeBoxH = (starVisualDp + 34.dp).coerceAtMost(slotDp)
+                        val nodeWPx = with(density) { nodeBoxW.toPx() }
+                        val nodeHPx = with(density) { nodeBoxH.toPx() }
+                        val halfW = (nodeWPx * 0.5f).coerceAtMost(maxWidthPx * 0.45f)
+                        val maxCenterX = (maxWidthPx - halfW).coerceAtLeast(halfW)
+                        val centerX = (node.normalizedX * maxWidthPx).coerceIn(halfW, maxCenterX)
+                        val leftPx = (centerX - halfW).coerceAtLeast(0f) + gyroX
+                        val topPx = (slotPx * idx + (slotPx - nodeHPx) * 0.5f).coerceAtLeast(0f) + gyroY
+
+                        var rawStarDrag by remember(hw.homeworkEntryStudentId) { mutableStateOf(Offset.Zero) }
+                        var isDraggingStar by remember(hw.homeworkEntryStudentId) { mutableStateOf(false) }
+                        val starMaxStretchPx = with(density) { RubberMass.Star.maxStretchDp.dp.toPx() }
+                        val targetStarPull = if (featureConfig.rubberPhysicsEnabled && isDraggingStar) {
+                            Offset(
+                                computeRubberPull(rawStarDrag.x, starMaxStretchPx, RubberMass.Star.resistance),
+                                computeRubberPull(rawStarDrag.y, starMaxStretchPx, RubberMass.Star.resistance)
+                            )
+                        } else Offset.Zero
+                        val animStarPullX by animateFloatAsState(
+                            targetValue = targetStarPull.x,
+                            animationSpec = spring(dampingRatio = RubberMass.Star.damping, stiffness = RubberMass.Star.stiffness),
+                            label = "star_rubber_x"
+                        )
+                        val animStarPullY by animateFloatAsState(
+                            targetValue = targetStarPull.y,
+                            animationSpec = spring(dampingRatio = RubberMass.Star.damping, stiffness = RubberMass.Star.stiffness),
+                            label = "star_rubber_y"
+                        )
+                        val touchSlopPx = with(density) { 8.dp.toPx() }
+
+                        val isSelected = selectedHomework?.homeworkEntryStudentId == hw.homeworkEntryStudentId
+                        val dirX = if (node.normalizedX < 0.5f) -1f else 1f
+                        val dirY = if (idx % 2 == 0) -1f else 1f
+                        val horizonRetreatX = if (isSelected) 0f else dirX * horizonProgress * (maxWidthPx * 0.85f)
+                        val horizonRetreatY = if (isSelected) 0f else dirY * horizonProgress * 420f
+
+                        HomeworkStarNode(
+                            homework = hw,
+                            analysis = analysis,
+                            starSize = starVisualDp,
+                            baseTiltDeg = node.tiltDeg,
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        (leftPx + horizonRetreatX + animStarPullX).roundToInt(),
+                                        (topPx + horizonRetreatY + animStarPullY).roundToInt()
+                                    )
+                                }
+                                .size(nodeBoxW, nodeBoxH)
+                                .graphicsLayer {
+                                    alpha = if (isSelected) {
+                                        (1f - horizonProgress * 0.45f).coerceIn(0f, 1f)
+                                    } else {
+                                        (1f - horizonProgress).coerceIn(0f, 1f)
+                                    }
+                                    val dragBoost = if (isDraggingStar) 1.12f else 1f
+                                    val s = (if (isSelected) (1f + horizonProgress * 0.45f) else (1f - horizonProgress * 0.65f)) * dragBoost
+                                    scaleX = s.coerceAtLeast(0.1f)
+                                    scaleY = s.coerceAtLeast(0.1f)
+                                }
+                                .pointerInput(hw.homeworkEntryStudentId, featureConfig.rubberPhysicsEnabled) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        var totalDrag = Offset.Zero
+                                        var moved = false
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                            if (change == null || !change.pressed) break
+                                            val delta = change.position - change.previousPosition
+                                            totalDrag += delta
+                                            if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
+                                                moved = true
+                                                if (featureConfig.rubberPhysicsEnabled) {
+                                                    isDraggingStar = true
+                                                }
+                                            }
+                                            if (moved && featureConfig.rubberPhysicsEnabled) {
+                                                rawStarDrag = totalDrag
+                                                change.consume()
+                                            }
+                                        }
+                                        isDraggingStar = false
+                                        rawStarDrag = Offset.Zero
+                                        if (!moved) {
+                                            soundPlayer.play(CosmicSound.StarChime)
+                                            selectedHomework = hw
+                                        }
+                                    }
+                                },
+                            onClick = {
+                                soundPlayer.play(CosmicSound.StarChime)
+                                selectedHomework = hw
+                            }
                         )
                     }
-
-                    val starVisualDp = when (analysis.tier) {
-                        ComplexityTier.Easy -> 26.dp
-                        ComplexityTier.Medium -> 34.dp
-                        ComplexityTier.Hard -> 42.dp
-                        ComplexityTier.Cosmic -> 48.dp
-                    }
-                    val nodeBoxW = 104.dp
-                    val nodeBoxH = (starVisualDp + 34.dp).coerceAtMost(slotDp)
-                    val nodeWPx = with(density) { nodeBoxW.toPx() }
-                    val nodeHPx = with(density) { nodeBoxH.toPx() }
-                    val halfW = (nodeWPx * 0.5f).coerceAtMost(maxWidthPx * 0.45f)
-                    val maxCenterX = (maxWidthPx - halfW).coerceAtLeast(halfW)
-                    val centerX = (node.normalizedX * maxWidthPx).coerceIn(halfW, maxCenterX)
-                    val leftPx = (centerX - halfW).coerceAtLeast(0f)
-                    val topPx = (slotPx * idx + (slotPx - nodeHPx) * 0.5f).coerceAtLeast(0f)
-
-                    val isSelected = selectedHomework?.homeworkEntryStudentId == hw.homeworkEntryStudentId
-                    val dirX = if (node.normalizedX < 0.5f) -1f else 1f
-                    val dirY = if (idx % 2 == 0) -1f else 1f
-                    val horizonRetreatX = if (isSelected) 0f else dirX * horizonProgress * (maxWidthPx * 0.85f)
-                    val horizonRetreatY = if (isSelected) 0f else dirY * horizonProgress * 420f
-
-                    HomeworkStarNode(
-                        homework = hw,
-                        analysis = analysis,
-                        starSize = starVisualDp,
-                        baseTiltDeg = node.tiltDeg,
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (leftPx + horizonRetreatX).roundToInt(),
-                                    (topPx + horizonRetreatY).roundToInt()
-                                )
-                            }
-                            .size(nodeBoxW, nodeBoxH)
-                            .graphicsLayer {
-                                alpha = if (isSelected) {
-                                    (1f - horizonProgress * 0.45f).coerceIn(0f, 1f)
-                                } else {
-                                    (1f - horizonProgress).coerceIn(0f, 1f)
-                                }
-                                val s = if (isSelected) (1f + horizonProgress * 0.45f) else (1f - horizonProgress * 0.65f)
-                                scaleX = s.coerceAtLeast(0.1f)
-                                scaleY = s.coerceAtLeast(0.1f)
-                            },
-                        onClick = {
-                            soundPlayer.play(CosmicSound.StarChime)
-                            selectedHomework = hw
-                        }
-                    )
                 }
             }
         }
