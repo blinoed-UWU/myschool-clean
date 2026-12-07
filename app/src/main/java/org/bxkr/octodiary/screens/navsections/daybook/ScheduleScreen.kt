@@ -5,8 +5,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,8 +41,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.MutableLiveData
+import org.bxkr.octodiary.CustomizationPrefs
 import org.bxkr.octodiary.DataService
+import org.bxkr.octodiary.LessonsViewMode
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.areBreaksShown
 import org.bxkr.octodiary.components.ErrorMessage
@@ -56,6 +63,7 @@ import org.bxkr.octodiary.parseLongDateOrNull
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -134,6 +142,7 @@ fun ScheduleScreen() {
             if (showOnlyPlan) combined.filter { it.source == "PLAN" || it.authorId == "local" }
             else combined
         }
+        val currentMode = LocalAppCustomization.current.lessonsViewMode
         Column(Modifier.fillMaxSize()) {
             CalendarBar(
                 selectedDate = selectedDate,
@@ -149,6 +158,28 @@ fun ScheduleScreen() {
                     daySelectedLive.value = offsetDateByDays(selectedDate, 7)
                 }
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LessonsViewMode.values().forEach { mode ->
+                    LiquidGlassPill(
+                        selected = currentMode == mode,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        onClick = {
+                            CustomizationPrefs.update(context) { it.copy(lessonsViewMode = mode) }
+                        }
+                    ) {
+                        Text(
+                            text = mode.labelRu,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                        )
+                    }
+                }
+            }
             WeekPager(
                 anchorBaseDate = todayDate,
                 eventsLoaded = initialEvents,
@@ -307,12 +338,34 @@ fun WeekPager(
             }
             AnimatedVisibility(visible = !isLoadingThisWeek && (weekLoadError == null || weekCache.containsKey(weekStartKey))) {
                 if (dayEvents.isNotEmpty()) {
-                    LiquidHoseSchedule(
-                        dayEvents = dayEvents,
-                        dayKey = dayKey,
-                        showLessonNumbers = showNumbers,
-                        showBreaks = showBreaks
-                    )
+                    when (LocalAppCustomization.current.lessonsViewMode) {
+                        LessonsViewMode.BUBBLES -> BubbleSchedule(
+                            dayEvents = dayEvents,
+                            dayKey = dayKey,
+                            showLessonNumbers = showNumbers,
+                            showBreaks = showBreaks,
+                            customMode = false
+                        )
+                        LessonsViewMode.LIST -> ListSchedule(
+                            dayEvents = dayEvents,
+                            dayKey = dayKey,
+                            showLessonNumbers = showNumbers,
+                            showBreaks = showBreaks
+                        )
+                        LessonsViewMode.CABLE -> LiquidHoseSchedule(
+                            dayEvents = dayEvents,
+                            dayKey = dayKey,
+                            showLessonNumbers = showNumbers,
+                            showBreaks = showBreaks
+                        )
+                        LessonsViewMode.CUSTOM -> BubbleSchedule(
+                            dayEvents = dayEvents,
+                            dayKey = dayKey,
+                            showLessonNumbers = showNumbers,
+                            showBreaks = showBreaks,
+                            customMode = true
+                        )
+                    }
                 } else {
                     Column(
                         Modifier

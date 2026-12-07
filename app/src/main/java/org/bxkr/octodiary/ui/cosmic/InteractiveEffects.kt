@@ -18,23 +18,87 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.random.Random
+
+/**
+ * Computes radial outward push on an element at (targetX, targetY) as a Liquid Glass wave ring
+ * expands from (originX, originY) at radius [waveRadiusPx], smoothly returning to (0, 0) as the
+ * wave passes or fades.
+ */
+fun computeRipplePushVector(
+    originX: Float,
+    originY: Float,
+    targetX: Float,
+    targetY: Float,
+    waveRadiusPx: Float,
+    waveFade: Float,
+    bandWidthPx: Float = 62f,
+    maxPushPx: Float = 18f,
+): Pair<Float, Float> {
+    if (waveFade <= 0.01f || bandWidthPx <= 1f || maxPushPx <= 0.01f) return 0f to 0f
+    val dx = targetX - originX
+    val dy = targetY - originY
+    val dist = hypot(dx, dy)
+    if (dist < 1f) return 0f to 0f
+    val delta = dist - waveRadiusPx
+    val norm = delta / bandWidthPx
+    val bell = exp(-norm * norm * 1.4f)
+    val push = maxPushPx * bell * waveFade
+    return (dx / dist) * push to (dy / dist) * push
+}
 
 internal data class WaterRipple(
     val origin: Offset,
     val startNanos: Long,
-    val durationNanos: Long = 650_000_000L,
+    val durationNanos: Long = 760_000_000L,
 )
 
 class WaterRippleController {
     internal val ripples = mutableStateListOf<WaterRipple>()
+    var frameNanos by mutableLongStateOf(0L)
+        internal set
 
     fun spawn(origin: Offset) {
         if (ripples.size >= 8) {
             ripples.removeAt(0)
         }
-        ripples.add(WaterRipple(origin = origin, startNanos = System.nanoTime()))
+        val now = System.nanoTime()
+        frameNanos = now
+        ripples.add(WaterRipple(origin = origin, startNanos = now))
+    }
+
+    fun computeDisplacementFor(
+        targetCenter: Offset,
+        maxRadiusPx: Float,
+        maxPushPx: Float = 18f,
+    ): Offset {
+        if (ripples.isEmpty()) return Offset.Zero
+        val now = frameNanos
+        var totalX = 0f
+        var totalY = 0f
+        ripples.forEach { ripple ->
+            val rawT = ((now - ripple.startNanos).toFloat() / ripple.durationNanos.toFloat()).coerceIn(0f, 1f)
+            val eased = 1f - (1f - rawT) * (1f - rawT) * (1f - rawT)
+            val waveR = maxRadiusPx * eased
+            val fade = 1f - rawT
+            val (px, py) = computeRipplePushVector(
+                originX = ripple.origin.x,
+                originY = ripple.origin.y,
+                targetX = targetCenter.x,
+                targetY = targetCenter.y,
+                waveRadiusPx = waveR,
+                waveFade = fade,
+                maxPushPx = maxPushPx
+            )
+            totalX += px
+            totalY += py
+        }
+        return Offset(
+            x = totalX.coerceIn(-maxPushPx * 1.3f, maxPushPx * 1.3f),
+            y = totalY.coerceIn(-maxPushPx * 1.3f, maxPushPx * 1.3f)
+        )
     }
 }
 
@@ -42,8 +106,8 @@ class WaterRippleController {
 fun rememberWaterRippleController(): WaterRippleController = remember { WaterRippleController() }
 
 /**
- * Renders concentric double-ring monochrome water ripples on touch.
- * Zero frame ticks run when no ripples are active.
+ * Renders Liquid Glass shockwave ripples on touch (frosted refraction band + specular glass crest)
+ * and drives [WaterRippleController.frameNanos] for physically nudging nearby UI elements.
  */
 @Composable
 fun WaterRippleOverlay(
@@ -53,42 +117,51 @@ fun WaterRippleOverlay(
 ) {
     if (!enabled) return
 
-    var frameNanos by remember { mutableLongStateOf(System.nanoTime()) }
     val hasActive = controller.ripples.isNotEmpty()
     LaunchedEffect(hasActive) {
         while (controller.ripples.isNotEmpty()) {
             withFrameNanos { now ->
-                frameNanos = now
+                controller.frameNanos = now
                 controller.ripples.removeAll { now - it.startNanos > it.durationNanos }
             }
         }
     }
 
     val density = LocalDensity.current
-    val maxRadiusPx = with(density) { 105.dp.toPx() }
+    val maxRadiusPx = with(density) { 175.dp.toPx() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        val now = frameNanos
+        val now = controller.frameNanos
         controller.ripples.forEach { ripple ->
             val rawT = ((now - ripple.startNanos).toFloat() / ripple.durationNanos.toFloat()).coerceIn(0f, 1f)
             val eased = 1f - (1f - rawT) * (1f - rawT) * (1f - rawT)
             val fade = (1f - rawT)
-            val r1 = (maxRadiusPx * eased).coerceAtLeast(2f)
+            val r1 = (maxRadiusPx * eased).coerceAtLeast(3f)
+
+            // Broad frosted glass refraction band
             drawCircle(
-                color = Color.White.copy(alpha = 0.42f * fade),
+                color = Color.White.copy(alpha = 0.09f * fade),
                 radius = r1,
                 center = ripple.origin,
-                style = Stroke(width = (2.2f - 1.2f * rawT).coerceAtLeast(0.8f))
+                style = Stroke(width = (18f - 10f * rawT).coerceAtLeast(4f))
             )
-            if (rawT > 0.14f) {
-                val innerT = ((rawT - 0.14f) / 0.86f).coerceIn(0f, 1f)
+            // Crisp specular glass crest
+            drawCircle(
+                color = Color.White.copy(alpha = 0.56f * fade),
+                radius = r1 + 4f,
+                center = ripple.origin,
+                style = Stroke(width = (2.4f - 1.2f * rawT).coerceAtLeast(0.9f))
+            )
+            // Secondary trailing inner meniscus
+            if (rawT > 0.12f) {
+                val innerT = ((rawT - 0.12f) / 0.88f).coerceIn(0f, 1f)
                 val innerEased = 1f - (1f - innerT) * (1f - innerT) * (1f - innerT)
-                val r2 = (maxRadiusPx * 0.65f * innerEased).coerceAtLeast(1f)
+                val r2 = (maxRadiusPx * 0.68f * innerEased).coerceAtLeast(2f)
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.24f * (1f - innerT)),
+                    color = Color.White.copy(alpha = 0.30f * (1f - innerT)),
                     radius = r2,
                     center = ripple.origin,
-                    style = Stroke(width = 1.1f)
+                    style = Stroke(width = 1.4f)
                 )
             }
         }

@@ -201,6 +201,7 @@ fun LiquidHoseSchedule(
             }
     ) {
         val density = LocalDensity.current
+        val rippleMaxRadiusPx = with(density) { 175.dp.toPx() }
         val w = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val h = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val count = dayEvents.size.coerceAtLeast(1)
@@ -416,8 +417,15 @@ fun LiquidHoseSchedule(
                 val ev = bulge.event
                 val isLive = nowMillis in bulge.startMs..bulge.finishMs
                 val boxSizeDp = with(density) { (bulge.halfWidth * 2f).toDp() }
-                val leftPx = (bulge.centerX - bulge.halfWidth).roundToInt()
-                val topPx = bulge.topY.roundToInt()
+                val wavePush = if (featureConfig.interactiveEffectsEnabled) {
+                    rippleController.computeDisplacementFor(
+                        targetCenter = Offset(bulge.centerX, (bulge.topY + bulge.bottomY) * 0.5f),
+                        maxRadiusPx = rippleMaxRadiusPx,
+                        maxPushPx = 18f
+                    )
+                } else Offset.Zero
+                val leftPx = (bulge.centerX - bulge.halfWidth + wavePush.x).roundToInt()
+                val topPx = (bulge.topY + wavePush.y).roundToInt()
 
                 var rawDrag by remember(ev.id) { mutableStateOf(Offset.Zero) }
                 var isDraggingNode by remember(ev.id) { mutableStateOf(false) }

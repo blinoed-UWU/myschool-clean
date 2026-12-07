@@ -24,10 +24,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.formatToDay
 import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.cosmic.chaosDetachable
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -41,6 +43,7 @@ fun CalendarBar(
     onPrevWeek: () -> Unit,
     onNextWeek: () -> Unit,
 ) {
+    val buttons = LocalAppCustomization.current.buttons
     val config = LocalConfiguration.current
     val locale = config.locales[0]
     val weekDays = remember(selectedDate.formatToDay(), weekStartsAlwaysMonday) {
@@ -73,12 +76,20 @@ fun CalendarBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LiquidGlassIconButton(size = 30.dp, onClick = onPrevWeek) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = "Предыдущая неделя",
-                    modifier = Modifier.size(18.dp)
-                )
+            if (buttons.showWeekArrows) {
+                LiquidGlassIconButton(
+                    size = 30.dp,
+                    modifier = Modifier.chaosDetachable("week_prev"),
+                    onClick = onPrevWeek
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Предыдущая неделя",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else {
+                Spacer(Modifier.size(30.dp))
             }
 
             Row(
@@ -93,9 +104,10 @@ fun CalendarBar(
                     ),
                     color = Color.White.copy(alpha = 0.86f)
                 )
-                if (!isCurrentWeek) {
+                if (!isCurrentWeek && buttons.showTodayBtn) {
                     LiquidGlassPill(
                         selected = true,
+                        modifier = Modifier.chaosDetachable("today_pill"),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
                         onClick = { onDateSelected(todayDate) }
                     ) {
@@ -110,12 +122,20 @@ fun CalendarBar(
                 }
             }
 
-            LiquidGlassIconButton(size = 30.dp, onClick = onNextWeek) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Следующая неделя",
-                    modifier = Modifier.size(18.dp)
-                )
+            if (buttons.showWeekArrows) {
+                LiquidGlassIconButton(
+                    size = 30.dp,
+                    modifier = Modifier.chaosDetachable("week_next"),
+                    onClick = onNextWeek
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Следующая неделя",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else {
+                Spacer(Modifier.size(30.dp))
             }
         }
 

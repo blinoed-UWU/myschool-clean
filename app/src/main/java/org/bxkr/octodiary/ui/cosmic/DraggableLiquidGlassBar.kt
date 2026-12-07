@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.audio.OrganicSoundEngine
-import org.bxkr.octodiary.LocalActivity
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -199,6 +198,15 @@ fun DraggableLiquidGlassBar(
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val cr = CornerRadius(lensCornerPx, lensCornerPx)
+                    // Outer Liquid Glass halo extending slightly beyond the lens rim
+                    val pad = if (isDragging) 4.dp.toPx() else 2.dp.toPx()
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = if (isDragging) 0.10f else 0.05f),
+                        topLeft = Offset(-pad, -pad),
+                        size = androidx.compose.ui.geometry.Size(size.width + pad * 2f, size.height + pad * 2f),
+                        cornerRadius = CornerRadius(lensCornerPx + pad, lensCornerPx + pad),
+                        style = Stroke(width = if (isDragging) 3.5f else 2.0f)
+                    )
                     // Translucent liquid-glass body
                     drawRoundRect(
                         color = Color.White.copy(alpha = if (isDragging) 0.16f else 0.12f),

@@ -130,6 +130,7 @@ import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.cosmic.NothingLoadingScreen
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.util.Calendar
@@ -327,7 +328,7 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                                 }
                             }
                         } else {
-                            CosmicWaterLoadingOrb(progress = progressAnimated)
+                            NothingLoadingScreen(progress = progressAnimated)
                         }
                     }
                 }

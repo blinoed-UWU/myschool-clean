@@ -32,20 +32,106 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.bxkr.octodiary.ButtonVisualStyle
+import org.bxkr.octodiary.CustomShapePreset
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.rememberSoundPlayer
+import org.bxkr.octodiary.resolveCustomShape
+import org.bxkr.octodiary.toFontFamily
 
 /**
- * Pure AMOLED black + crisp white hairline chrome.
- * No muddy top-light-to-bottom-dark button gradients.
+ * Draws a translucent Liquid Glass refraction halo extending slightly OUTSIDE the component's
+ * bounds so buttons and pills look richer and unmistakably glassy without muddy gradients.
  */
+fun Modifier.liquidGlassOverflowRim(
+    shape: Shape,
+    overflowStrength: Float,
+    pressed: Boolean = false,
+): Modifier {
+    val strength = overflowStrength.coerceIn(0f, 1.5f)
+    if (strength <= 0.02f) return this
+    return this.drawBehind {
+        val expandPx = (4.5f * strength).dp.toPx()
+        val outerExpandPx = (8.5f * strength).dp.toPx()
+        val alphaBoost = if (pressed) 1.35f else 1.0f
+
+        when (val outline = shape.createOutline(size, layoutDirection, this)) {
+            is Outline.Rounded -> {
+                val r = outline.roundRect
+                val cr = r.topLeftCornerRadius
+                drawRoundRect(
+                    color = Color.White.copy(alpha = (0.045f * strength * alphaBoost).coerceAtMost(0.16f)),
+                    topLeft = Offset(-outerExpandPx, -outerExpandPx),
+                    size = Size(size.width + outerExpandPx * 2f, size.height + outerExpandPx * 2f),
+                    cornerRadius = CornerRadius(cr.x + outerExpandPx, cr.y + outerExpandPx),
+                    style = Stroke(width = (3.5f * strength).dp.toPx())
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = (0.12f * strength * alphaBoost).coerceAtMost(0.32f)),
+                    topLeft = Offset(-expandPx, -expandPx),
+                    size = Size(size.width + expandPx * 2f, size.height + expandPx * 2f),
+                    cornerRadius = CornerRadius(cr.x + expandPx, cr.y + expandPx),
+                    style = Stroke(width = 1.1.dp.toPx())
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = (0.04f * strength).coerceAtMost(0.10f)),
+                    topLeft = Offset(-expandPx * 0.65f, -expandPx * 0.65f),
+                    size = Size(size.width + expandPx * 1.3f, size.height + expandPx * 1.3f),
+                    cornerRadius = CornerRadius(cr.x + expandPx * 0.65f, cr.y + expandPx * 0.65f)
+                )
+            }
+            else -> {
+                val path = Path().apply {
+                    when (outline) {
+                        is Outline.Rectangle -> addRect(outline.rect)
+                        is Outline.Generic -> addPath(outline.path)
+                        else -> Unit
+                    }
+                }
+                drawPath(
+                    path = path,
+                    color = Color.White.copy(alpha = (0.10f * strength * alphaBoost).coerceAtMost(0.26f)),
+                    style = Stroke(width = outerExpandPx)
+                )
+                drawOutline(
+                    outline = outline,
+                    color = Color.White.copy(alpha = (0.20f * strength * alphaBoost).coerceAtMost(0.45f)),
+                    style = Stroke(width = 2.4.dp.toPx())
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun resolveButtonShape(defaultShape: Shape): Shape {
+    val custom = LocalAppCustomization.current
+    return when (custom.buttons.style) {
+        ButtonVisualStyle.CUSTOM -> resolveCustomShape(
+            preset = CustomShapePreset.ROUNDED_RECT,
+            cornerDp = custom.buttons.cornerRadiusDp,
+            drawnPolygon = custom.drawnPolygon
+        )
+        else -> defaultShape
+    }
+}
+
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
@@ -56,6 +142,7 @@ fun LiquidGlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val custom = LocalAppCustomization.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -67,7 +154,15 @@ fun LiquidGlassCard(
         label = "bw_card_scale"
     )
     val feedback = rememberSoundPlayer()
-    val borderColor = Color.White.copy(alpha = if (pressed && onClick != null) 0.45f else 0.16f)
+    val effectiveShape = resolveButtonShape(shape)
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val borderColor = Color.White.copy(
+        alpha = when {
+            pressed && onClick != null -> 0.52f
+            isNothing -> 0.28f
+            else -> 0.18f
+        }
+    )
 
     val clickableMod = if (onClick != null) {
         Modifier.clickable(
@@ -79,15 +174,22 @@ fun LiquidGlassCard(
         }
     } else Modifier
 
+    val glassRimMod = if (isNothing) Modifier else Modifier.liquidGlassOverflowRim(
+        shape = effectiveShape,
+        overflowStrength = custom.buttons.liquidGlassOverflow * 0.55f,
+        pressed = pressed && onClick != null
+    )
+
     Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(shape)
-            .background(Color(0xFF040404))
-            .border(width = 0.85.dp, color = borderColor, shape = shape)
+            .then(glassRimMod)
+            .clip(effectiveShape)
+            .background(if (isNothing) Color.Black else Color(0xE8050505))
+            .border(width = if (isNothing) 1.dp else 0.9.dp, color = borderColor, shape = effectiveShape)
             .then(clickableMod)
     ) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
@@ -103,11 +205,14 @@ fun LiquidGlassSurface(
     @Suppress("UNUSED_PARAMETER") accentGlow: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val custom = LocalAppCustomization.current
+    val effectiveShape = resolveButtonShape(shape)
     Box(
         modifier = modifier
-            .clip(shape)
+            .liquidGlassOverflowRim(effectiveShape, custom.buttons.liquidGlassOverflow * 0.5f, pressed = false)
+            .clip(effectiveShape)
             .background(Color(0xF5050505))
-            .border(0.85.dp, Color.White.copy(alpha = 0.20f), shape)
+            .border(0.9.dp, Color.White.copy(alpha = 0.22f), effectiveShape)
     ) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             content()
@@ -125,10 +230,12 @@ fun LiquidGlassPill(
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val custom = LocalAppCustomization.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val baseScale = custom.buttons.scale.coerceIn(0.75f, 1.35f)
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.94f else 1f,
+        targetValue = (if (pressed && onClick != null) 0.94f else 1f) * baseScale,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
@@ -136,7 +243,8 @@ fun LiquidGlassPill(
         label = "bw_pill_scale"
     )
     val feedback = rememberSoundPlayer()
-    val shape = CircleShape
+    val shape = resolveButtonShape(CircleShape)
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
 
     val clickMod = if (onClick != null) {
         Modifier.clickable(interactionSource = interactionSource, indication = null) {
@@ -145,17 +253,24 @@ fun LiquidGlassPill(
         }
     } else Modifier
 
+    val rimMod = if (isNothing) Modifier else Modifier.liquidGlassOverflowRim(
+        shape = shape,
+        overflowStrength = custom.buttons.liquidGlassOverflow * (if (selected) 1.05f else 0.72f),
+        pressed = pressed && onClick != null
+    )
+
     Row(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .then(rimMod)
             .clip(shape)
-            .background(if (selected) Color.White else Color.Black)
+            .background(if (selected) Color.White else Color(0xEB040404))
             .border(
                 width = 1.dp,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.24f),
+                color = if (selected) Color.White else Color.White.copy(alpha = 0.26f),
                 shape = shape
             )
             .then(clickMod)
@@ -164,7 +279,7 @@ fun LiquidGlassPill(
         verticalAlignment = Alignment.CenterVertically,
         content = {
             CompositionLocalProvider(
-                LocalContentColor provides if (selected) Color.Black else Color.White.copy(alpha = 0.88f)
+                LocalContentColor provides if (selected) Color.Black else Color.White.copy(alpha = 0.90f)
             ) {
                 content()
             }
@@ -172,9 +287,6 @@ fun LiquidGlassPill(
     )
 }
 
-/**
- * Pure white primary CTA with crisp black ink.
- */
 @Composable
 fun LiquidGlassPrimaryButton(
     text: String,
@@ -183,10 +295,12 @@ fun LiquidGlassPrimaryButton(
     onClick: () -> Unit,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
+    val custom = LocalAppCustomization.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val baseScale = custom.buttons.scale.coerceIn(0.75f, 1.35f)
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.95f else 1f,
+        targetValue = (if (pressed && enabled) 0.95f else 1f) * baseScale,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
@@ -194,7 +308,13 @@ fun LiquidGlassPrimaryButton(
         label = "bw_primary_btn"
     )
     val feedback = rememberSoundPlayer()
-    val shape = RoundedCornerShape(12.dp)
+    val shape = resolveButtonShape(RoundedCornerShape(custom.buttons.cornerRadiusDp.coerceIn(4f, 32f).dp))
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val rimMod = if (isNothing) Modifier else Modifier.liquidGlassOverflowRim(
+        shape = shape,
+        overflowStrength = custom.buttons.liquidGlassOverflow,
+        pressed = pressed && enabled
+    )
 
     Row(
         modifier = modifier
@@ -204,6 +324,7 @@ fun LiquidGlassPrimaryButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.45f
             }
+            .then(rimMod)
             .clip(shape)
             .background(if (pressed) Color(0xFFE2E2E2) else Color.White)
             .clickable(
@@ -225,7 +346,7 @@ fun LiquidGlassPrimaryButton(
         }
         Text(
             text = text,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(fontFamily = custom.fontPreset.toFontFamily()),
             fontWeight = FontWeight.SemiBold,
             color = Color.Black,
             maxLines = 1,
@@ -234,9 +355,6 @@ fun LiquidGlassPrimaryButton(
     }
 }
 
-/**
- * Pure AMOLED black secondary CTA with crisp white 1dp border.
- */
 @Composable
 fun LiquidGlassButton(
     text: String,
@@ -246,10 +364,12 @@ fun LiquidGlassButton(
     sound: CosmicSound = CosmicSound.SoftTap,
     onClick: () -> Unit,
 ) {
+    val custom = LocalAppCustomization.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val baseScale = custom.buttons.scale.coerceIn(0.75f, 1.35f)
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.95f else 1f,
+        targetValue = (if (pressed && enabled) 0.95f else 1f) * baseScale,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
@@ -257,7 +377,13 @@ fun LiquidGlassButton(
         label = "bw_secondary_btn"
     )
     val feedback = rememberSoundPlayer()
-    val shape = RoundedCornerShape(12.dp)
+    val shape = resolveButtonShape(RoundedCornerShape(custom.buttons.cornerRadiusDp.coerceIn(4f, 32f).dp))
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val rimMod = if (isNothing) Modifier else Modifier.liquidGlassOverflowRim(
+        shape = shape,
+        overflowStrength = custom.buttons.liquidGlassOverflow,
+        pressed = pressed && enabled
+    )
 
     Box(
         modifier = modifier
@@ -267,11 +393,12 @@ fun LiquidGlassButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.45f
             }
+            .then(rimMod)
             .clip(shape)
-            .background(Color.Black)
+            .background(if (isNothing) Color.Black else Color(0xEB050505))
             .border(
                 width = 1.dp,
-                color = Color.White.copy(alpha = if (pressed) 0.85f else 0.28f),
+                color = Color.White.copy(alpha = if (pressed) 0.85f else 0.30f),
                 shape = shape
             )
             .clickable(
@@ -287,7 +414,7 @@ fun LiquidGlassButton(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = custom.fontPreset.toFontFamily()),
             fontWeight = FontWeight.Medium,
             color = Color.White,
             maxLines = 1,
@@ -296,9 +423,6 @@ fun LiquidGlassButton(
     }
 }
 
-/**
- * Pure AMOLED black circular icon button with crisp white 1dp outline.
- */
 @Composable
 fun LiquidGlassIconButton(
     modifier: Modifier = Modifier,
@@ -308,10 +432,12 @@ fun LiquidGlassIconButton(
     onClick: () -> Unit,
     icon: @Composable () -> Unit,
 ) {
+    val custom = LocalAppCustomization.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val baseScale = custom.buttons.scale.coerceIn(0.75f, 1.35f)
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
+        targetValue = (if (pressed) 0.90f else 1f) * baseScale,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
@@ -319,6 +445,12 @@ fun LiquidGlassIconButton(
         label = "bw_icon_btn"
     )
     val feedback = rememberSoundPlayer()
+    val isNothing = custom.buttons.style == ButtonVisualStyle.NOTHING_DOTS
+    val rimMod = if (isNothing) Modifier else Modifier.liquidGlassOverflowRim(
+        shape = CircleShape,
+        overflowStrength = custom.buttons.liquidGlassOverflow,
+        pressed = pressed
+    )
 
     Box(
         modifier = modifier
@@ -327,11 +459,12 @@ fun LiquidGlassIconButton(
                 scaleX = scale
                 scaleY = scale
             }
+            .then(rimMod)
             .clip(CircleShape)
-            .background(Color.Black)
+            .background(if (isNothing) Color.Black else Color(0xEB050505))
             .border(
                 width = 1.dp,
-                color = Color.White.copy(alpha = if (pressed) 0.85f else 0.26f),
+                color = Color.White.copy(alpha = if (pressed) 0.85f else 0.28f),
                 shape = CircleShape
             )
             .clickable(interactionSource = interactionSource, indication = null) {

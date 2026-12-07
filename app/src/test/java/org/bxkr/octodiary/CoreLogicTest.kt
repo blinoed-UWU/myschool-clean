@@ -337,6 +337,63 @@ class CoreLogicTest {
         assertFalse(org.bxkr.octodiary.components.shouldShowOnboardingGuide(isLoggedIn = true, isLoaded = true, alreadyCompleted = true))
     }
 
+    @Test
+    fun solar3DProjection_rotatesStarsAndDepthSortsPlanets() {
+        val p0 = org.bxkr.octodiary.screens.navsections.marks.projectPoint3D(100f, 0f, 0f, yawDeg = 0f, pitchDeg = 30f, cx = 500f, cy = 500f, baseScale = 300f)
+        val p90 = org.bxkr.octodiary.screens.navsections.marks.projectPoint3D(100f, 0f, 0f, yawDeg = 90f, pitchDeg = 30f, cx = 500f, cy = 500f, baseScale = 300f)
+        assertTrue(p0.x != p90.x || p0.z != p90.z)
+
+        val starA = org.bxkr.octodiary.screens.navsections.marks.projectStarSphere3D(0.3f, 0.2f, 0.9f, yawDeg = 0f, pitchDeg = 20f, width = 1080f, height = 1920f)
+        val starB = org.bxkr.octodiary.screens.navsections.marks.projectStarSphere3D(0.3f, 0.2f, 0.9f, yawDeg = 45f, pitchDeg = 20f, width = 1080f, height = 1920f)
+        assertNotNull(starA)
+        assertNotNull(starB)
+        assertTrue(starA!!.x != starB!!.x)
+    }
+
+    @Test
+    fun shakeChaos_accumulatesToFiveSecondsAndDecaysAtRest() {
+        var acc = 0f
+        repeat(50) {
+            acc = org.bxkr.octodiary.ui.cosmic.updateShakeAccumulation(acc, accelMagnitudeG = 2.2f, dtSeconds = 0.1f)
+        }
+        assertEquals(5.0f, acc, 0.001f)
+
+        val decayed = org.bxkr.octodiary.ui.cosmic.updateShakeAccumulation(acc, accelMagnitudeG = 1.0f, dtSeconds = 0.2f)
+        assertTrue(decayed < 5.0f && decayed > 4.5f)
+    }
+
+    @Test
+    fun ripplePush_pushesOutwardAtWaveFrontAndZeroWhenFaded() {
+        val (px, py) = org.bxkr.octodiary.ui.cosmic.computeRipplePushVector(
+            originX = 100f, originY = 100f,
+            targetX = 200f, targetY = 100f,
+            waveRadiusPx = 100f, waveFade = 1.0f
+        )
+        assertTrue(px > 10f && kotlin.math.abs(py) < 0.01f)
+
+        val (fx, fy) = org.bxkr.octodiary.ui.cosmic.computeRipplePushVector(
+            originX = 100f, originY = 100f,
+            targetX = 200f, targetY = 100f,
+            waveRadiusPx = 100f, waveFade = 0f
+        )
+        assertEquals(0f, fx, 0.001f)
+        assertEquals(0f, fy, 0.001f)
+    }
+
+    @Test
+    fun normalizeDrawnPolygon_normalizesBoundsAndRejectsTooFewPoints() {
+        assertTrue(normalizeDrawnPolygon(listOf(NormalizedPoint(0.1f, 0.1f), NormalizedPoint(0.9f, 0.9f))).isEmpty())
+        val poly = normalizeDrawnPolygon(
+            listOf(
+                NormalizedPoint(0.2f, 0.2f),
+                NormalizedPoint(0.8f, 0.2f),
+                NormalizedPoint(0.5f, 0.8f),
+            )
+        )
+        assertEquals(3, poly.size)
+        assertTrue(poly.all { it.x in 0.02f..0.98f && it.y in 0.02f..0.98f })
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

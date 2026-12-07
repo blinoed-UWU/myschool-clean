@@ -109,7 +109,10 @@ import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassSurface
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
+import org.bxkr.octodiary.ui.cosmic.ProvideGravityChaos
 import org.bxkr.octodiary.ui.cosmic.ProvideGyroscopeTilt
+import org.bxkr.octodiary.ui.cosmic.WeatherOverlay
+import org.bxkr.octodiary.ui.cosmic.chaosDetachable
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import androidx.core.app.ActivityCompat
 import androidx.core.graphics.scale
@@ -288,7 +291,11 @@ class MainActivity : FragmentActivity() {
         }
         runCatching { enableEdgeToEdge() }
         setContent {
-            CompositionLocalProvider(LocalActivity provides this@MainActivity) {
+            val customization by CustomizationPrefs.state(this@MainActivity).collectAsState()
+            CompositionLocalProvider(
+                LocalActivity provides this@MainActivity,
+                LocalAppCustomization provides customization
+            ) {
                 val sysDark = isSystemInDarkTheme()
                 LaunchedEffect(Unit) {
                     colorSchemeLive.value = mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
@@ -336,8 +343,13 @@ class MainActivity : FragmentActivity() {
                         )
                     } else {
                         ProvideGyroscopeTilt(enabled = featureConfig.gyroscopeEnabled) {
-                            CosmicWaterBackdrop {
-                                MyApp(modifier = Modifier.fillMaxSize())
+                            ProvideGravityChaos(enabled = customization.shakeChaosEnabled) {
+                                CosmicWaterBackdrop {
+                                    Box(Modifier.fillMaxSize()) {
+                                        MyApp(modifier = Modifier.fillMaxSize())
+                                        WeatherOverlay(config = customization.weather)
+                                    }
+                                }
                             }
                         }
                     }
@@ -470,23 +482,28 @@ class MainActivity : FragmentActivity() {
                                 )
                             },
                             actions = {
+                                val btnCfg = LocalAppCustomization.current.buttons
                                 if (localLoadedState && currentScreen == Screen.MainNav) {
                                     OrganicAppear(currentRoute == NavSection.Profile.route, index = 0) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            LiquidGlassIconButton(
-                                                sound = CosmicSound.SoftTap,
-                                                onClick = {
-                                                    modalDialogContentLive.value = { ProfileChooser() }
-                                                    modalDialogStateLive.postValue(true)
+                                            if (btnCfg.showTopProfileBtn) {
+                                                LiquidGlassIconButton(
+                                                    modifier = Modifier.chaosDetachable("top_profile"),
+                                                    sound = CosmicSound.SoftTap,
+                                                    onClick = {
+                                                        modalDialogContentLive.value = { ProfileChooser() }
+                                                        modalDialogStateLive.postValue(true)
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.Groups,
+                                                        stringResource(id = R.string.choose_context_profile),
+                                                        Modifier.size(20.dp)
+                                                    )
                                                 }
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.Groups,
-                                                    stringResource(id = R.string.choose_context_profile),
-                                                    Modifier.size(20.dp)
-                                                )
                                             }
                                             LiquidGlassIconButton(
+                                                modifier = Modifier.chaosDetachable("top_settings"),
                                                 sound = CosmicSound.CosmicChime,
                                                 onClick = { settingsShown = true }
                                             ) {
@@ -500,59 +517,69 @@ class MainActivity : FragmentActivity() {
                                     }
                                     OrganicAppear(currentRoute == NavSection.Daybook.route, index = 1) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            LiquidGlassIconButton(
-                                                sound = CosmicSound.WaterDrop,
-                                                accentGlow = glow.waterSurface,
-                                                onClick = {
-                                                    modalDialogContentLive.value = { AddPersonalEventDialog() }
-                                                    modalDialogStateLive.postValue(true)
+                                            if (btnCfg.showTopAddEventBtn) {
+                                                LiquidGlassIconButton(
+                                                    modifier = Modifier.chaosDetachable("top_add_event"),
+                                                    sound = CosmicSound.WaterDrop,
+                                                    accentGlow = glow.waterSurface,
+                                                    onClick = {
+                                                        modalDialogContentLive.value = { AddPersonalEventDialog() }
+                                                        modalDialogStateLive.postValue(true)
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.Add,
+                                                        stringResource(id = R.string.add_personal_event),
+                                                        Modifier.size(20.dp)
+                                                    )
                                                 }
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.Add,
-                                                    stringResource(id = R.string.add_personal_event),
-                                                    Modifier.size(20.dp)
-                                                )
                                             }
-                                            LiquidGlassIconButton(
-                                                sound = CosmicSound.SoftTap,
-                                                onClick = {
-                                                    modalDialogContentLive.value = { DayChooser() }
-                                                    modalDialogStateLive.postValue(true)
+                                            if (btnCfg.showTopCalendarBtn) {
+                                                LiquidGlassIconButton(
+                                                    modifier = Modifier.chaosDetachable("top_calendar"),
+                                                    sound = CosmicSound.SoftTap,
+                                                    onClick = {
+                                                        modalDialogContentLive.value = { DayChooser() }
+                                                        modalDialogStateLive.postValue(true)
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.CalendarMonth,
+                                                        stringResource(id = R.string.by_date),
+                                                        Modifier.size(20.dp)
+                                                    )
                                                 }
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.CalendarMonth,
-                                                    stringResource(id = R.string.by_date),
-                                                    Modifier.size(20.dp)
-                                                )
                                             }
                                         }
                                     }
-                                    OrganicAppear(showFilter, index = 2) {
-                                        var expanded by remember { mutableStateOf(false) }
-                                        Box(
-                                            modifier = Modifier.padding(start = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            val icon by contentDependentActionIconLive.observeAsState(Icons.Rounded.FilterAlt)
-                                            LiquidGlassIconButton(
-                                                sound = CosmicSound.SoftTap,
-                                                onClick = { expanded = !expanded }
+                                    if (btnCfg.showTopFilterBtn) {
+                                        OrganicAppear(showFilter, index = 2) {
+                                            var expanded by remember { mutableStateOf(false) }
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(start = 6.dp)
+                                                    .chaosDetachable("top_filter"),
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                AnimatedContent(
-                                                    targetState = icon,
-                                                    label = "action_icon_anim"
+                                                val icon by contentDependentActionIconLive.observeAsState(Icons.Rounded.FilterAlt)
+                                                LiquidGlassIconButton(
+                                                    sound = CosmicSound.SoftTap,
+                                                    onClick = { expanded = !expanded }
                                                 ) {
-                                                    Icon(it, "action", Modifier.size(20.dp))
+                                                    AnimatedContent(
+                                                        targetState = icon,
+                                                        label = "action_icon_anim"
+                                                    ) {
+                                                        Icon(it, "action", Modifier.size(20.dp))
+                                                    }
                                                 }
-                                            }
-                                            DropdownMenu(
-                                                expanded = expanded,
-                                                onDismissRequest = { expanded = false },
-                                                modifier = Modifier.background(Color(0xF50A0A0A))
-                                            ) {
-                                                contentDependentAction?.invoke()
+                                                DropdownMenu(
+                                                    expanded = expanded,
+                                                    onDismissRequest = { expanded = false },
+                                                    modifier = Modifier.background(Color(0xF50A0A0A))
+                                                ) {
+                                                    contentDependentAction?.invoke()
+                                                }
                                             }
                                         }
                                     }
@@ -671,9 +698,11 @@ class MainActivity : FragmentActivity() {
                                     cornerRadius = 29.dp
                                 ) { idx, isSelected, lensProximity ->
                                     val section = sections[idx]
+                                    val showLabels = LocalAppCustomization.current.buttons.showBottomNavLabels
                                     val itemScale = 0.94f + 0.12f * lensProximity
                                     Column(
                                         modifier = Modifier
+                                            .chaosDetachable("nav_${section.route}")
                                             .graphicsLayer {
                                                 scaleX = itemScale
                                                 scaleY = itemScale
@@ -688,17 +717,19 @@ class MainActivity : FragmentActivity() {
                                             tint = Color.White.copy(alpha = 0.54f + 0.46f * lensProximity),
                                             modifier = Modifier.size(20.dp)
                                         )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text = stringResource(id = section.title),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                            ),
-                                            color = Color.White.copy(alpha = 0.50f + 0.50f * lensProximity),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        if (showLabels) {
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = stringResource(id = section.title),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                                ),
+                                                color = Color.White.copy(alpha = 0.50f + 0.50f * lensProximity),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }

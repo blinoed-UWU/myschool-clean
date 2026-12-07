@@ -54,7 +54,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.bxkr.octodiary.CustomizationPrefs
+import org.bxkr.octodiary.DashboardViewMode
 import org.bxkr.octodiary.DataService
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.NavSection
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.audio.CosmicSound
@@ -81,9 +84,13 @@ import org.bxkr.octodiary.screens.navsections.profile.findUpcomingHoliday
 import org.bxkr.octodiary.screens.navsections.profile.parsedDate
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.cosmic.NothingDotMatrixClock
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -114,6 +121,11 @@ fun DashboardScreen() {
         findUpcomingHoliday(DataService.periodsSchedules)
     }
 
+    val dashViewMode = LocalAppCustomization.current.dashboardViewMode
+    val nowTimeText = remember(date.time) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -121,8 +133,57 @@ fun DashboardScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(top = 6.dp, bottom = 110.dp)
     ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DashboardViewMode.values().forEach { mode ->
+                    LiquidGlassPill(
+                        selected = dashViewMode == mode,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        onClick = {
+                            CustomizationPrefs.update(context) { it.copy(dashboardViewMode = mode) }
+                        }
+                    ) {
+                        Text(mode.labelRu, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+
+        if (dashViewMode == DashboardViewMode.NOTHING) {
+            item {
+                LiquidGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        NothingDotMatrixClock(
+                            timeText = nowTimeText,
+                            dotSize = 4.2.dp,
+                            gap = 2.2.dp
+                        )
+                        Text(
+                            text = if (currentOrNextEvent != null) {
+                                "СЕЙЧАС · ${currentOrNextEvent.subjectName ?: currentOrNextEvent.title.orEmpty()}"
+                            } else {
+                                "Уроки окончены"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Interactive Cosmic Water Ripple Orb (signature tactile trinket)
-        if (featureConfig.showModuleOrbCard) {
+        if (featureConfig.showModuleOrbCard && dashViewMode != DashboardViewMode.COMPACT) {
             item {
                 OrganicAppear(visible = true, index = 0) {
                     AstroWaterRippleOrbCard()

@@ -96,9 +96,17 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.MutableLiveData
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import org.bxkr.octodiary.CustomizationPrefs
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.FeaturePrefs
+import org.bxkr.octodiary.HomeworksViewMode
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.R
+import org.bxkr.octodiary.resolveCustomShape
+import org.bxkr.octodiary.toFontFamily
+import org.bxkr.octodiary.ui.cosmic.chaosDetachable
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.rememberSoundPlayer
 import org.bxkr.octodiary.components.WebViewDialog
@@ -213,7 +221,30 @@ fun HomeworksScreen() {
         label = "horizon_push"
     )
 
+    val context = LocalContext.current
+    val custom = LocalAppCustomization.current
+    val hwViewMode = custom.homeworksViewMode
+
     Column(modifier = Modifier.fillMaxSize()) {
+        // View mode selector: Созвездия / Список / Свой
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HomeworksViewMode.values().forEach { mode ->
+                LiquidGlassPill(
+                    selected = hwViewMode == mode,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    onClick = {
+                        CustomizationPrefs.update(context) { it.copy(homeworksViewMode = mode) }
+                    }
+                ) {
+                    Text(mode.labelRu, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp))
+                }
+            }
+        }
         // Compact status + date-sector controls
         Row(
             modifier = Modifier
@@ -281,6 +312,91 @@ fun HomeworksScreen() {
                             color = Color.White,
                             triggerKey = statusFilter
                         )
+                    }
+                }
+            }
+        } else if (hwViewMode != HomeworksViewMode.CONSTELLATION) {
+            val activeDayList = dayGroups[safeDayIndex].second
+            val cardShape = if (hwViewMode == HomeworksViewMode.CUSTOM) {
+                resolveCustomShape(
+                    preset = custom.lessonCustomLayout.shapePreset,
+                    cornerDp = custom.lessonCustomLayout.cornerRadiusDp,
+                    drawnPolygon = custom.drawnPolygon
+                )
+            } else {
+                androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+            }
+            val fontFamily = custom.fontPreset.toFontFamily()
+            if (dayGroups.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    dayGroups.forEachIndexed { idx, (dateStr, list) ->
+                        val date = remember(dateStr) { dateStr.parseFromDayOrNull() ?: java.util.Date() }
+                        LiquidGlassPill(
+                            selected = idx == safeDayIndex,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            onClick = { selectedDayIndex = idx }
+                        ) {
+                            Text(
+                                text = "${date.formatToLongHumanDay(includeYear = false)} (${list.size})",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 108.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(activeDayList, key = { it.homeworkEntryStudentId }) { hw ->
+                    LiquidGlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .chaosDetachable("hw_${hw.homeworkEntryStudentId}"),
+                        shape = cardShape,
+                        onClick = {
+                            soundPlayer.play(CosmicSound.StarChime)
+                            selectedHomework = hw
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = hw.subjectName.orEmpty(),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = fontFamily,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = hw.homework.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = if (hw.isDone) "Готово" else "Активно",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = if (hw.isDone) 0.50f else 0.90f),
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -650,7 +766,7 @@ private fun HomeworkStarNode(
             textAlign = TextAlign.Center
         )
         Text(
-            text = if (homework.isDone) "✓ ${analysis.tier.labelRu}" else analysis.tier.labelRu,
+            text = if (homework.isDone) "Готово · ${analysis.tier.labelRu}" else analysis.tier.labelRu,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
             color = Color.White.copy(alpha = 0.50f),
             maxLines = 1

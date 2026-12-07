@@ -28,11 +28,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -61,6 +63,8 @@ import org.bxkr.octodiary.components.settings.AudioAndMotion
 import org.bxkr.octodiary.components.settings.Common
 import org.bxkr.octodiary.components.settings.Notifications
 import org.bxkr.octodiary.components.settings.Security
+import org.bxkr.octodiary.components.settings.StudioCustomizerSettings
+import org.bxkr.octodiary.components.settings.WeatherAndChaosSettings
 import org.bxkr.octodiary.logOut
 import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
@@ -72,8 +76,8 @@ import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 
 private data class BridgeModule(
     val icon: ImageVector,
-    val titleRes: Int,
-    val descRes: Int,
+    val title: String,
+    val desc: String,
     val accentColor: @Composable () -> Color,
     val content: @Composable () -> Unit,
 )
@@ -92,12 +96,14 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
         val glow = LocalAmoledGlow.current
 
         val modules = listOf(
-            BridgeModule(Icons.Rounded.Settings, R.string.common, R.string.common_desc, { glow.primaryGlow }) { Common() },
-            BridgeModule(Icons.Rounded.GraphicEq, R.string.audio_motion_title, R.string.audio_motion_desc, { glow.waterSurface }) { AudioAndMotion() },
-            BridgeModule(Icons.Rounded.Notifications, R.string.notifications, R.string.notifications_desc, { glow.secondaryGlow }) { Notifications() },
-            BridgeModule(Icons.Rounded.Brush, R.string.appearance, R.string.appearance_desc, { glow.tertiaryGlow }) { Appearance() },
-            BridgeModule(Icons.Rounded.Lock, R.string.security, R.string.security_desc, { Color.White }) { Security() },
-            BridgeModule(Icons.Rounded.Info, R.string.about, R.string.about_desc, { Color.White }) { About() },
+            BridgeModule(Icons.Rounded.Tune, "Конструктор", "Виды меню, формы, шрифты, кнопки", { Color.White }) { StudioCustomizerSettings() },
+            BridgeModule(Icons.Rounded.Cloud, "Погода и хаос", "Снег, дождь, сакура, тряска 5с", { Color.White }) { WeatherAndChaosSettings() },
+            BridgeModule(Icons.Rounded.Settings, stringResource(R.string.common), stringResource(R.string.common_desc), { glow.primaryGlow }) { Common() },
+            BridgeModule(Icons.Rounded.GraphicEq, stringResource(R.string.audio_motion_title), stringResource(R.string.audio_motion_desc), { glow.waterSurface }) { AudioAndMotion() },
+            BridgeModule(Icons.Rounded.Notifications, stringResource(R.string.notifications), stringResource(R.string.notifications_desc), { glow.secondaryGlow }) { Notifications() },
+            BridgeModule(Icons.Rounded.Brush, stringResource(R.string.appearance), stringResource(R.string.appearance_desc), { glow.tertiaryGlow }) { Appearance() },
+            BridgeModule(Icons.Rounded.Lock, stringResource(R.string.security), stringResource(R.string.security_desc), { Color.White }) { Security() },
+            BridgeModule(Icons.Rounded.Info, stringResource(R.string.about), stringResource(R.string.about_desc), { Color.White }) { About() },
         )
 
         CosmicWaterBackdrop {
@@ -167,7 +173,7 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     pair.forEachIndexed { colIdx, mod ->
-                                        val titleStr = stringResource(mod.titleRes)
+                                        val titleStr = mod.title
                                         val accent = mod.accentColor()
                                         OrganicAppear(
                                             visible = true,
@@ -215,7 +221,7 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                                                             maxLines = 1
                                                         )
                                                         Text(
-                                                            text = stringResource(mod.descRes),
+                                                            text = mod.desc,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = Color.White.copy(alpha = 0.65f),
                                                             maxLines = 2

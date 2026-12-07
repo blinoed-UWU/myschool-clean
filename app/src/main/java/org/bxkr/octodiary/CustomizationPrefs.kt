@@ -1,0 +1,305 @@
+package org.bxkr.octodiary
+
+import android.content.Context
+import androidx.annotation.Keep
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.google.gson.Gson
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+@Keep
+enum class LessonsViewMode(val labelRu: String) {
+    BUBBLES("Пузыри"),
+    LIST("Список"),
+    CABLE("Кабель"),
+    CUSTOM("Свой"),
+}
+
+@Keep
+enum class MarksViewMode(val labelRu: String) {
+    SOLAR_3D("3D Космос"),
+    LIST("Список"),
+    CUSTOM("Свой"),
+}
+
+@Keep
+enum class HomeworksViewMode(val labelRu: String) {
+    CONSTELLATION("Созвездия"),
+    LIST("Список"),
+    CUSTOM("Свой"),
+}
+
+@Keep
+enum class DashboardViewMode(val labelRu: String) {
+    NOTHING("Nothing"),
+    COMPACT("Компакт"),
+    CUSTOM("Свой"),
+}
+
+@Keep
+enum class ButtonVisualStyle(val labelRu: String) {
+    LIQUID_GLASS("Liquid Glass"),
+    NOTHING_DOTS("Nothing"),
+    CUSTOM("Свой"),
+}
+
+@Keep
+enum class FontPreset(val labelRu: String) {
+    NOTHING_TECH("Nothing Tech"),
+    SYSTEM("Системный"),
+    MONOSPACE("Моноширинный"),
+    SERIF("С засечками"),
+}
+
+@Keep
+enum class LoadingStyle(val labelRu: String) {
+    NOTHING_DOTS("Nothing точки"),
+    MINIMAL("Минимал"),
+    COMPACT("Компакт"),
+}
+
+@Keep
+enum class CustomShapePreset(val labelRu: String) {
+    CIRCLE("Круг"),
+    PILL("Капсула"),
+    ROUNDED_RECT("Прямоуг."),
+    HEXAGON("Шестиуг."),
+    DIAMOND("Ромб"),
+    DRAWN("Своя форма"),
+}
+
+@Keep
+enum class WeatherType(val labelRu: String) {
+    OFF("Выкл"),
+    SNOW("Снег"),
+    RAIN("Дождь"),
+    LEAVES("Листопад"),
+    BUTTERFLIES("Бабочки"),
+    SAKURA("Сакура"),
+}
+
+@Keep
+data class NormalizedPoint(
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+)
+
+@Keep
+data class FieldSlotConfig(
+    val visible: Boolean = true,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val scale: Float = 1f,
+)
+
+@Keep
+data class LessonCustomLayout(
+    val shapePreset: CustomShapePreset = CustomShapePreset.ROUNDED_RECT,
+    val cornerRadiusDp: Float = 20f,
+    val showBreakLine: Boolean = true,
+    val showDayProgress: Boolean = true,
+    val showConnectorLines: Boolean = true,
+    val showHomeworkBadge: Boolean = true,
+    val titleSlot: FieldSlotConfig = FieldSlotConfig(visible = true, offsetX = 0f, offsetY = -0.14f, scale = 1.0f),
+    val roomSlot: FieldSlotConfig = FieldSlotConfig(visible = true, offsetX = 0f, offsetY = 0.16f, scale = 0.92f),
+    val timeSlot: FieldSlotConfig = FieldSlotConfig(visible = true, offsetX = 0f, offsetY = 0.34f, scale = 0.85f),
+    val numberSlot: FieldSlotConfig = FieldSlotConfig(visible = true, offsetX = -0.34f, offsetY = -0.28f, scale = 0.9f),
+)
+
+@Keep
+data class ButtonsCustomConfig(
+    val style: ButtonVisualStyle = ButtonVisualStyle.LIQUID_GLASS,
+    val scale: Float = 1.0f,
+    val cornerRadiusDp: Float = 16f,
+    val liquidGlassOverflow: Float = 1.0f,
+    val showTopProfileBtn: Boolean = true,
+    val showTopCalendarBtn: Boolean = true,
+    val showTopAddEventBtn: Boolean = true,
+    val showTopFilterBtn: Boolean = true,
+    val showTodayBtn: Boolean = true,
+    val showWeekArrows: Boolean = true,
+    val showBottomNavLabels: Boolean = true,
+)
+
+@Keep
+data class LoadingScreenConfig(
+    val style: LoadingStyle = LoadingStyle.NOTHING_DOTS,
+    val showClock: Boolean = true,
+    val showFacts: Boolean = true,
+    val customTitle: String = "Loading",
+    val customFactsRaw: String = "",
+)
+
+@Keep
+data class WeatherConfig(
+    val type: WeatherType = WeatherType.OFF,
+    val particleCount: Int = 48,
+    val speed: Float = 1.0f,
+    val sizeScale: Float = 1.0f,
+    val brightness: Float = 0.78f,
+    val wind: Float = 0.15f,
+    val reactToGyro: Boolean = true,
+)
+
+@Keep
+data class AppCustomization(
+    val lessonsViewMode: LessonsViewMode = LessonsViewMode.BUBBLES,
+    val marksViewMode: MarksViewMode = MarksViewMode.SOLAR_3D,
+    val homeworksViewMode: HomeworksViewMode = HomeworksViewMode.CONSTELLATION,
+    val dashboardViewMode: DashboardViewMode = DashboardViewMode.NOTHING,
+    val fontPreset: FontPreset = FontPreset.NOTHING_TECH,
+    val lessonCustomLayout: LessonCustomLayout = LessonCustomLayout(),
+    val buttons: ButtonsCustomConfig = ButtonsCustomConfig(),
+    val loadingScreen: LoadingScreenConfig = LoadingScreenConfig(),
+    val weather: WeatherConfig = WeatherConfig(),
+    val drawnPolygon: List<NormalizedPoint> = emptyList(),
+    val shakeChaosEnabled: Boolean = true,
+)
+
+val LocalAppCustomization = compositionLocalOf { AppCustomization() }
+
+fun FontPreset.toFontFamily(): FontFamily = when (this) {
+    FontPreset.NOTHING_TECH -> FontFamily.Monospace
+    FontPreset.SYSTEM -> FontFamily.SansSerif
+    FontPreset.MONOSPACE -> FontFamily.Monospace
+    FontPreset.SERIF -> FontFamily.Serif
+}
+
+/**
+ * Normalizes user-drawn strokes into bounding box [0.06f..0.94f] with at most 48 vertices
+ * so custom shapes render crisply at any card or button size.
+ */
+fun normalizeDrawnPolygon(points: List<NormalizedPoint>): List<NormalizedPoint> {
+    if (points.size < 3) return emptyList()
+    var minX = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    points.forEach { p ->
+        if (p.x < minX) minX = p.x
+        if (p.x > maxX) maxX = p.x
+        if (p.y < minY) minY = p.y
+        if (p.y > maxY) maxY = p.y
+    }
+    val spanX = (maxX - minX).coerceAtLeast(1e-4f)
+    val spanY = (maxY - minY).coerceAtLeast(1e-4f)
+    val maxPoints = 48
+    val step = if (points.size > maxPoints) points.size.toFloat() / maxPoints else 1f
+    val sampled = buildList {
+        var idx = 0f
+        while (idx < points.size && size < maxPoints) {
+            val p = points[idx.toInt()]
+            val nx = 0.06f + ((p.x - minX) / spanX) * 0.88f
+            val ny = 0.06f + ((p.y - minY) / spanY) * 0.88f
+            add(NormalizedPoint(nx.coerceIn(0.02f, 0.98f), ny.coerceIn(0.02f, 0.98f)))
+            idx += step
+        }
+    }
+    return if (sampled.size >= 3) sampled else emptyList()
+}
+
+fun resolveCustomShape(
+    preset: CustomShapePreset,
+    cornerDp: Float,
+    drawnPolygon: List<NormalizedPoint>,
+): Shape = when (preset) {
+    CustomShapePreset.CIRCLE -> CircleShape
+    CustomShapePreset.PILL -> CircleShape
+    CustomShapePreset.ROUNDED_RECT -> RoundedCornerShape(cornerDp.coerceIn(2f, 36f).dp)
+    CustomShapePreset.HEXAGON -> GenericShape { size, _ ->
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val rx = w * 0.48f
+        val ry = h * 0.48f
+        for (i in 0 until 6) {
+            val angle = Math.toRadians((60.0 * i) - 30.0)
+            val x = cx + (cos(angle) * rx).toFloat()
+            val y = cy + (sin(angle) * ry).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+    CustomShapePreset.DIAMOND -> GenericShape { size, _ ->
+        val w = size.width
+        val h = size.height
+        moveTo(w * 0.5f, h * 0.03f)
+        lineTo(w * 0.97f, h * 0.5f)
+        lineTo(w * 0.5f, h * 0.97f)
+        lineTo(w * 0.03f, h * 0.5f)
+        close()
+    }
+    CustomShapePreset.DRAWN -> {
+        val poly = if (drawnPolygon.size >= 3) drawnPolygon else defaultFallbackHex()
+        GenericShape { size, _ ->
+            poly.forEachIndexed { idx, p ->
+                val x = p.x * size.width
+                val y = p.y * size.height
+                if (idx == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+    }
+}
+
+private fun defaultFallbackHex(): List<NormalizedPoint> = List(6) { i ->
+    val a = (PI / 3.0) * i
+    NormalizedPoint(
+        x = 0.5f + 0.44f * cos(a).toFloat(),
+        y = 0.5f + 0.44f * sin(a).toFloat()
+    )
+}
+
+object CustomizationPrefs {
+    private const val KEY_CUSTOMIZATION_JSON = "app_customization_v5"
+    private val gson = Gson()
+
+    @Volatile
+    private var flow: MutableStateFlow<AppCustomization>? = null
+
+    fun state(context: Context): StateFlow<AppCustomization> {
+        val existing = flow
+        if (existing != null) return existing.asStateFlow()
+        val loaded = load(context.applicationContext)
+        val created = MutableStateFlow(loaded)
+        flow = created
+        return created.asStateFlow()
+    }
+
+    fun update(context: Context, transform: (AppCustomization) -> AppCustomization) {
+        val appCtx = context.applicationContext
+        val current = flow?.value ?: load(appCtx)
+        val updated = transform(current)
+        runCatching {
+            appCtx.mainPrefs.save(KEY_CUSTOMIZATION_JSON to gson.toJson(updated))
+        }
+        if (flow == null) {
+            flow = MutableStateFlow(updated)
+        } else {
+            flow!!.value = updated
+        }
+    }
+
+    fun reset(context: Context) {
+        update(context) { AppCustomization() }
+    }
+
+    private fun load(context: Context): AppCustomization {
+        val raw = context.mainPrefs.get<String>(KEY_CUSTOMIZATION_JSON)
+        if (raw.isNullOrBlank()) return AppCustomization()
+        return runCatching {
+            gson.fromJson(raw, AppCustomization::class.java) ?: AppCustomization()
+        }.getOrDefault(AppCustomization())
+    }
+}

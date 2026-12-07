@@ -32,10 +32,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.MutableLiveData
+import org.bxkr.octodiary.CustomizationPrefs
 import org.bxkr.octodiary.DataService
+import org.bxkr.octodiary.LocalAppCustomization
+import org.bxkr.octodiary.MarksViewMode
 import org.bxkr.octodiary.contentDependentActionIconLive
 import org.bxkr.octodiary.showFilterLive
 import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
 
 val scrollToSubjectIdLive = MutableLiveData<Long?>(null)
 
@@ -89,6 +97,8 @@ fun MarksScreen() {
                 }
             }
         }
+        val context = LocalContext.current
+        val marksViewMode = LocalAppCustomization.current.marksViewMode
         AnimatedContent(
             targetState = currentTab,
             transitionSpec = {
@@ -97,12 +107,40 @@ fun MarksScreen() {
             label = "marks_tab_anim"
         ) { tab ->
             when (tab) {
-                MarksScreenTab.ByDate -> CosmicSolarMarks(
-                    onOpenSubjectTab = { subjectId ->
-                        scrollToSubjectIdLive.value = subjectId
-                        currentTab = MarksScreenTab.BySubject
+                MarksScreenTab.ByDate -> {
+                    Column(Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MarksViewMode.values().forEach { mode ->
+                                LiquidGlassPill(
+                                    selected = marksViewMode == mode,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    onClick = {
+                                        CustomizationPrefs.update(context) { it.copy(marksViewMode = mode) }
+                                    }
+                                ) {
+                                    Text(
+                                        text = mode.labelRu,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                                    )
+                                }
+                            }
+                        }
+                        when (marksViewMode) {
+                            MarksViewMode.SOLAR_3D, MarksViewMode.CUSTOM -> CosmicSolarMarks(
+                                onOpenSubjectTab = { subjectId ->
+                                    scrollToSubjectIdLive.value = subjectId
+                                    currentTab = MarksScreenTab.BySubject
+                                }
+                            )
+                            MarksViewMode.LIST -> MarksByDate()
+                        }
                     }
-                )
+                }
                 MarksScreenTab.BySubject -> MarksBySubject(scrollToSubjectId)
             }
         }
