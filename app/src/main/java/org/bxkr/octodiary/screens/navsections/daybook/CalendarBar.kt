@@ -1,38 +1,161 @@
 package org.bxkr.octodiary.screens.navsections.daybook
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import org.bxkr.octodiary.ui.cosmic.LiquidGlassSurface
+import androidx.compose.ui.unit.sp
+import org.bxkr.octodiary.formatToDay
+import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 
 @Composable
 fun CalendarBar(
     selectedDate: Date,
+    todayDate: Date,
     weekStartsAlwaysMonday: Boolean,
     onDateSelected: (Date) -> Unit,
+    onPrevWeek: () -> Unit,
+    onNextWeek: () -> Unit,
 ) {
-    LiquidGlassSurface(
+    val config = LocalConfiguration.current
+    val locale = config.locales[0]
+    val weekDays = remember(selectedDate.formatToDay(), weekStartsAlwaysMonday) {
+        computeWeekDays(selectedDate, weekStartsAlwaysMonday)
+    }
+    val selectedKey = selectedDate.formatToDay()
+    val selectedIndex = remember(weekDays, selectedKey) {
+        weekDays.indexOfFirst { it.formatToDay() == selectedKey }.coerceIn(0, 6)
+    }
+
+    val weekRangeLabel = remember(weekDays, locale) {
+        val fmt = SimpleDateFormat("d MMM", locale)
+        "${fmt.format(weekDays.first())} – ${fmt.format(weekDays.last())}"
+    }
+    val isCurrentWeek = remember(weekDays, todayDate) {
+        val todayKey = todayDate.formatToDay()
+        weekDays.any { it.formatToDay() == todayKey }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(18.dp)
+            .padding(horizontal = 12.dp, vertical = 2.dp)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
+        // Week switcher header: < | 7 – 13 дек [Сегодня] | >
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            CalendarRow(
-                selectedDate = selectedDate,
-                weekStartsAlwaysMonday = weekStartsAlwaysMonday,
-                onDaySelect = onDateSelected,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
+            LiquidGlassIconButton(size = 30.dp, onClick = onPrevWeek) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = "Предыдущая неделя",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = weekRangeLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = Color.White.copy(alpha = 0.86f)
+                )
+                if (!isCurrentWeek) {
+                    LiquidGlassPill(
+                        selected = true,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
+                        onClick = { onDateSelected(todayDate) }
+                    ) {
+                        Text(
+                            text = "Сегодня",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
+                    }
+                }
+            }
+
+            LiquidGlassIconButton(size = 30.dp, onClick = onNextWeek) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Следующая неделя",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        // Draggable Liquid Glass 7-day selector
+        DraggableLiquidGlassBar(
+            itemCount = 7,
+            selectedIndex = selectedIndex,
+            onSelect = { idx ->
+                weekDays.getOrNull(idx)?.let(onDateSelected)
+            },
+            barHeight = 48.dp,
+            cornerRadius = 18.dp
+        ) { idx, isSelected, _ ->
+            val dayDate = weekDays[idx]
+            val cal = remember(dayDate) { Calendar.getInstance().apply { time = dayDate } }
+            val number = cal.get(Calendar.DAY_OF_MONTH).toString()
+            val shortName = cal.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale) ?: ""
+            val isToday = dayDate.formatToDay() == todayDate.formatToDay()
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = number,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
+                    ),
+                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.72f)
+                )
+                Text(
+                    text = shortName.lowercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = when {
+                        isSelected -> Color.White.copy(alpha = 0.92f)
+                        isToday -> Color.White.copy(alpha = 0.75f)
+                        else -> Color.White.copy(alpha = 0.42f)
+                    }
+                )
+            }
         }
     }
 }

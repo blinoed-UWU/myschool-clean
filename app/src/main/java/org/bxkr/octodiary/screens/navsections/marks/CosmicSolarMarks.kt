@@ -49,7 +49,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,27 +101,47 @@ import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.cos
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import org.bxkr.octodiary.demoScheduleDate
+import org.bxkr.octodiary.isDemo
+import org.bxkr.octodiary.parseFromDay
+import java.util.Date
+import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 @Composable
 fun CosmicSolarMarks(
     onOpenSubjectTab: (Long) -> Unit,
 ) {
-    val glow = LocalAmoledGlow.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isDemo = context.isDemo
     val soundPlayer = rememberSoundPlayer()
     val filterState = remember { mutableStateOf(DateMarkFilterType.ByUpdated) }
-    var solarSeed by remember { mutableIntStateOf(DataService.marksDate.payload.size + 7) }
     var selectedCluster by remember { mutableStateOf<SubjectPlanetCluster?>(null) }
+    var inspectedEmptyPlanet by remember { mutableStateOf<Pair<SolarPlanet, Double>?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(Unit) {
         contentDependentActionLive.postValue { DateMarkFilter(state = filterState) }
+        while (true) {
+            delay(60_000L)
+            nowMillis = System.currentTimeMillis()
+        }
     }
 
-    val sortedMarks = remember(DataService.marksDate, filterState.value) {
-        DataService.marksDate.payload.sortedByDescending {
+    // Strictly TODAY'S marks (in demo mode fallback to latest demo mark date if today has none)
+    val todayMarks = remember(DataService.marksDate, filterState.value, isDemo) {
+        val all = DataService.marksDate.payload
+        val strictToday = filterTodayMarks(all, if (isDemo) demoScheduleDate else Date())
+        val resolved = if (strictToday.isEmpty() && isDemo && all.isNotEmpty()) {
+            val latestDay = all.maxOfOrNull { it.lessonDate.take(10) } ?: ""
+            all.filter { it.lessonDate.startsWith(latestDay) }
+        } else strictToday
+        resolved.sortedByDescending {
             when (filterState.value) {
                 DateMarkFilterType.ByUpdated -> it.updatedAt.parseSimpleLongDateOrNull()?.time ?: 0L
                 DateMarkFilterType.ByLessonDate -> it.lessonDate.parseFromDayOrNull()?.time ?: 0L
@@ -127,163 +149,256 @@ fun CosmicSolarMarks(
         }
     }
 
-    val clusters = remember(sortedMarks, solarSeed) {
-        buildSolarSystemClusters(sortedMarks, solarSeed.toLong() * 48611L)
+    val clusters = remember(todayMarks) {
+        buildSolarSystemClusters(todayMarks, seed = 202607L)
+    }
+    val clusterByPlanet = remember(clusters) {
+        clusters.associateBy { it.planet }
+    }
+    val realTimeAngles = remember(nowMillis) {
+        computeRealTimePlanetAngles(nowMillis)
     }
 
-    // Static orbital phase eliminates idle GPU redraws; interactive solar re-orbit uses spring transitions
-    val orbitPhase = 0.8f
+    // Interactive satellite camera (pinch-to-zoom & pan + double-tap reset)
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
 
-    if (clusters.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            LiquidGlassCard {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.Rounded.WbSunny,
-                        contentDescription = null,
-                        tint = Color(0xFFFFD070),
-                        modifier = Modifier.size(36.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    KineticLetterText(
-                        text = stringResource(R.string.last_week_marks_are_shown),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White
-                    )
-                }
-            }
+    val eightPlanets = remember {
+        listOf(
+            SolarPlanet.Mercury,
+            SolarPlanet.Venus,
+            SolarPlanet.Earth,
+            SolarPlanet.Mars,
+            SolarPlanet.Jupiter,
+            SolarPlanet.Saturn,
+            SolarPlanet.Uranus,
+            SolarPlanet.Neptune,
+        )
+    }
+    val asteroidParticles = remember {
+        val rng = Random(4209)
+        List(72) {
+            Triple(
+                rng.nextFloat() * 2f * kotlin.math.PI.toFloat(),
+                0.44f + rng.nextFloat() * 0.055f,
+                0.8f + rng.nextFloat() * 1.1f
+            )
         }
-        return
-    }
-
-    val overallAverage = remember(sortedMarks) {
-        val nums = sortedMarks.mapNotNull { it.value.toDoubleOrNull() }
-        if (nums.isEmpty()) "—" else String.format(Locale.US, "%.2f", nums.average())
     }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
             .padding(bottom = 86.dp)
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    zoomScale = (zoomScale * zoom).coerceIn(0.85f, 2.6f)
+                    panOffset = Offset(
+                        x = (panOffset.x + pan.x).coerceIn(-400f, 400f),
+                        y = (panOffset.y + pan.y).coerceIn(-400f, 400f)
+                    )
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        zoomScale = 1f
+                        panOffset = Offset.Zero
+                    }
+                )
+            }
     ) {
         val density = LocalDensity.current
         val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val maxHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        val cx = maxWidthPx * 0.5f
-        val cy = maxHeightPx * 0.5f
-        val maxOrbitR = (minOf(maxWidthPx, maxHeightPx) * 0.43f).coerceAtLeast(with(density) { 90.dp.toPx() })
+        val cx = maxWidthPx * 0.5f + panOffset.x
+        val cy = maxHeightPx * 0.5f + panOffset.y
+        val systemRadius = (minOf(maxWidthPx, maxHeightPx) * 0.45f * zoomScale)
+            .coerceAtLeast(with(density) { 100.dp.toPx() })
 
-        val twoRings = clusters.size > 7
-        val innerCount = if (twoRings) (clusters.size + 1) / 2 else clusters.size
-        val innerR = if (twoRings) maxOrbitR * 0.56f else maxOrbitR * 0.78f
-        val outerR = maxOrbitR * 0.93f
+        // Normalized orbital radii for Mercury..Neptune (with Asteroid Belt gap between Mars & Jupiter)
+        val orbitFractions = floatArrayOf(0.19f, 0.27f, 0.35f, 0.43f, 0.57f, 0.71f, 0.84f, 0.96f)
 
-        // Concentric circular orbit hairlines strictly centered on screen
+        // Satellite deep-space canvas: azimuth grid, 8 orbits, Asteroid Belt, Sun
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
+
+            // 1. Satellite azimuth degree ring ticks at outer perimeter
+            val outerRingR = systemRadius * 1.02f
             drawCircle(
-                color = Color.White.copy(alpha = 0.13f),
-                radius = innerR,
+                color = Color.White.copy(alpha = 0.08f),
+                radius = outerRingR,
                 center = Offset(cx, cy),
-                style = Stroke(width = 1.1f)
+                style = Stroke(width = 0.8f)
             )
-            if (twoRings) {
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.10f),
-                    radius = outerR,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.0f)
+            for (deg in 0 until 360 step 15) {
+                val rad = Math.toRadians(deg.toDouble())
+                val tickLen = if (deg % 90 == 0) 9f else if (deg % 45 == 0) 6f else 3f
+                val alpha = if (deg % 90 == 0) 0.35f else 0.14f
+                drawLine(
+                    color = Color.White.copy(alpha = alpha),
+                    start = Offset(cx + (kotlin.math.cos(rad) * outerRingR).toFloat(), cy + (kotlin.math.sin(rad) * outerRingR).toFloat()),
+                    end = Offset(
+                        cx + (kotlin.math.cos(rad) * (outerRingR + tickLen)).toFloat(),
+                        cy + (kotlin.math.sin(rad) * (outerRingR + tickLen)).toFloat()
+                    ),
+                    strokeWidth = 1.0f
                 )
             }
-        }
 
-        // Quiet re-orbit button in top-right corner
-        LiquidGlassIconButton(
-            size = 34.dp,
-            sound = CosmicSound.PlanetWhoosh,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp),
-            onClick = { solarSeed++ }
-        ) {
-            Icon(
-                Icons.Rounded.Refresh,
-                contentDescription = stringResource(R.string.shuffle_planets),
-                modifier = Modifier.size(16.dp)
+            // 2. 8 elliptical/circular hairline planetary orbits
+            orbitFractions.forEachIndexed { idx, frac ->
+                val orbitR = systemRadius * frac
+                val hasMarks = clusterByPlanet.containsKey(eightPlanets[idx])
+                drawCircle(
+                    color = Color.White.copy(alpha = if (hasMarks) 0.28f else 0.11f),
+                    radius = orbitR,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = if (hasMarks) 1.2f else 0.7f)
+                )
+            }
+
+            // 3. Asteroid belt between Mars (0.43) and Jupiter (0.57)
+            asteroidParticles.forEach { (angle, frac, rPx) ->
+                val ar = systemRadius * (frac + 0.045f)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.22f),
+                    radius = rPx,
+                    center = Offset(cx + kotlin.math.cos(angle) * ar, cy + kotlin.math.sin(angle) * ar)
+                )
+            }
+
+            // 4. Photorealistic Sun at center
+            val sunR = (systemRadius * 0.085f).coerceIn(14f, 34f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFF8DF),
+                        Color(0xFFFFD578).copy(alpha = 0.75f),
+                        Color(0xFFFF9B3A).copy(alpha = 0.20f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = sunR * 2.4f
+                ),
+                radius = sunR * 2.4f,
+                center = Offset(cx, cy)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFE599), Color(0xFFFFB24A)),
+                    center = Offset(cx, cy),
+                    radius = sunR
+                ),
+                radius = sunR,
+                center = Offset(cx, cy)
             )
         }
 
-        // Center Solar Core (overall average mark + count)
-        val coreSizeDp = 82.dp
-        val coreSizePx = with(density) { coreSizeDp.toPx() }
-        Box(
-            modifier = Modifier
-                .offset {
-                    IntOffset(
-                        (cx - coreSizePx * 0.5f).roundToInt(),
-                        (cy - coreSizePx * 0.5f).roundToInt()
+        // 8 Real Planets positioned at exact real-time J2000 angles
+        eightPlanets.forEachIndexed { idx, planet ->
+            val deg = realTimeAngles[planet] ?: (idx * 45.0)
+            val rad = Math.toRadians(deg - 90.0)
+            val orbitR = systemRadius * orbitFractions[idx]
+            val px = cx + (kotlin.math.cos(rad) * orbitR).toFloat()
+            val py = cy + (kotlin.math.sin(rad) * orbitR).toFloat()
+            val lightAngleRad = atan2((cy - py).toDouble(), (cx - px).toDouble()).toFloat()
+
+            val cluster = clusterByPlanet[planet]
+            val planetDp = when (planet) {
+                SolarPlanet.Jupiter -> 28.dp
+                SolarPlanet.Saturn -> 26.dp
+                SolarPlanet.Earth, SolarPlanet.Venus -> 20.dp
+                SolarPlanet.Uranus, SolarPlanet.Neptune -> 22.dp
+                else -> 16.dp
+            } * zoomScale.coerceIn(0.9f, 1.4f)
+
+            val hitSizeDp = 52.dp
+            val hitPx = with(density) { hitSizeDp.toPx() }
+            val leftPx = (px - hitPx * 0.5f).roundToInt()
+            val topPx = (py - hitPx * 0.5f).roundToInt()
+
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(leftPx, topPx) }
+                    .size(hitSizeDp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        soundPlayer.play(CosmicSound.PlanetWhoosh)
+                        if (cluster != null) {
+                            selectedCluster = cluster
+                        } else {
+                            inspectedEmptyPlanet = planet to deg
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                SatellitePlanetSphere(
+                    planet = planet,
+                    lightAngleRad = lightAngleRad,
+                    hasTodayMarks = cluster != null,
+                    size = planetDp
+                )
+            }
+
+            // Satellite callout label for planets with TODAY'S marks
+            if (cluster != null) {
+                val marksStr = cluster.marks.joinToString(", ") { it.value }
+                val labelLeft = (px + with(density) { 18.dp.toPx() }).coerceIn(
+                    4f,
+                    (maxWidthPx - with(density) { 126.dp.toPx() }).coerceAtLeast(4f)
+                )
+                val labelTop = (py - with(density) { 26.dp.toPx() }).coerceIn(4f, maxHeightPx - 40f)
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(labelLeft.roundToInt(), labelTop.roundToInt()) }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xEB050505))
+                        .border(0.85.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                        .clickable {
+                            soundPlayer.play(CosmicSound.PlanetWhoosh)
+                            selectedCluster = cluster
+                        }
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "${cluster.subjectName.take(10)} · $marksStr",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color.White,
+                        maxLines = 1
                     )
                 }
-                .size(coreSizeDp),
-            contentAlignment = Alignment.Center
-        ) {
-            SolarCoronaSunEmblem(phase = orbitPhase, size = coreSizeDp)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = overallAverage,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = Color(0xFF0A0D12)
-                )
-                Text(
-                    text = "${sortedMarks.size}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = Color(0xCC0A0D12)
-                )
             }
         }
 
-        // Orbital subject planets around the center circle
-        val nodeW = if (twoRings) 78.dp else 92.dp
-        val nodeH = if (twoRings) 78.dp else 90.dp
-        val nodeWPx = with(density) { nodeW.toPx() }
-        val nodeHPx = with(density) { nodeH.toPx() }
-
-        clusters.forEachIndexed { idx, cluster ->
-            val onInner = !twoRings || idx < innerCount
-            val ringIdx = if (onInner) idx else idx - innerCount
-            val ringTotal = if (onInner) innerCount.coerceAtLeast(1) else (clusters.size - innerCount).coerceAtLeast(1)
-            val orbitR = if (onInner) innerR else outerR
-            val angleOffset = if (onInner) -PI / 2.0 else (-PI / 2.0 + PI / ringTotal)
-            val angle = angleOffset + (2.0 * PI * ringIdx / ringTotal)
-
-            val px = cx + (cos(angle) * orbitR).toFloat()
-            val py = cy + (sin(angle) * orbitR).toFloat()
-            val leftPx = (px - nodeWPx * 0.5f).coerceIn(0f, (maxWidthPx - nodeWPx).coerceAtLeast(0f))
-            val topPx = (py - nodeHPx * 0.5f).coerceIn(0f, (maxHeightPx - nodeHPx).coerceAtLeast(0f))
-
-            CompactOrbitPlanetNode(
-                cluster = cluster,
-                orbitPhase = orbitPhase,
-                planetDp = if (twoRings) 42.dp else 50.dp,
-                modifier = Modifier
-                    .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
-                    .size(nodeW, nodeH),
-                onClick = {
-                    soundPlayer.play(CosmicSound.PlanetWhoosh)
-                    selectedCluster = cluster
-                }
+        // Quiet telemetry pill at bottom (today's marks summary or satellite live status)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 10.dp)
+                .clip(CircleShape)
+                .background(Color(0xEB050505))
+                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        ) {
+            val statusText = if (todayMarks.isEmpty()) {
+                "Сегодня оценок нет · Солнечная система онлайн"
+            } else {
+                "Оценки за сегодня: ${todayMarks.size} · пинч-зум активен"
+            }
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = Color.White.copy(alpha = 0.78f)
             )
         }
     }
@@ -292,7 +407,7 @@ fun CosmicSolarMarks(
     if (activeCluster != null) {
         PlanetMarksDetailDialog(
             cluster = activeCluster,
-            orbitPhase = orbitPhase,
+            orbitPhase = 0.8f,
             onOpenSubject = {
                 selectedCluster = null
                 onOpenSubjectTab(activeCluster.subjectId)
@@ -303,76 +418,163 @@ fun CosmicSolarMarks(
             }
         )
     }
+
+    val emptyPlanetInfo = inspectedEmptyPlanet
+    if (emptyPlanetInfo != null) {
+        val (planet, lonDeg) = emptyPlanetInfo
+        Dialog(onDismissRequest = { inspectedEmptyPlanet = null }) {
+            LiquidGlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    SatellitePlanetSphere(
+                        planet = planet,
+                        lightAngleRad = -0.7f,
+                        hasTodayMarks = false,
+                        size = 46.dp
+                    )
+                    Column {
+                        Text(
+                            text = planet.nameRu,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = String.format(Locale.US, "Гелиоцентр. долгота: %.1f°", lonDeg),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = Color.White.copy(alpha = 0.65f)
+                        )
+                        Text(
+                            text = "Оценок за сегодня нет",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.50f)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun CompactOrbitPlanetNode(
-    cluster: SubjectPlanetCluster,
-    orbitPhase: Float,
-    planetDp: Dp,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+private fun SatellitePlanetSphere(
+    planet: SolarPlanet,
+    lightAngleRad: Float,
+    hasTodayMarks: Boolean,
+    size: Dp,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
-        label = "planet_press"
-    )
-    val marksPreview = remember(cluster.marks) {
-        cluster.marks.take(3).joinToString("·") { it.value } +
-            if (cluster.marks.size > 3) "+" else ""
-    }
+    val primary = Color(planet.primaryHex)
+    val secondary = Color(planet.secondaryHex)
+    val rim = Color(planet.rimHex)
+    val sphereClip = remember { Path() }
 
-    Column(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            ProceduralPlanetCanvas(
-                planet = cluster.planet,
-                phase = orbitPhase,
-                size = planetDp
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        if (w <= 1f || h <= 1f) return@Canvas
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val r = (minOf(w, h) * 0.36f).coerceAtLeast(2f)
+
+        // Selection ring if graded today
+        if (hasTodayMarks) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.85f),
+                radius = r * 1.48f,
+                center = Offset(cx, cy),
+                style = Stroke(width = 1.4f)
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xE60B0F17))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = marksPreview,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = Color.White,
-                    maxLines = 1
+        }
+
+        // Back half of Saturn / Uranus rings
+        if (planet.hasRings) {
+            rotate(degrees = -18f, pivot = Offset(cx, cy)) {
+                drawArc(
+                    color = rim.copy(alpha = 0.42f),
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(cx - r * 1.70f, cy - r * 0.34f),
+                    size = Size(r * 3.40f, r * 0.68f),
+                    style = Stroke(width = (r * 0.24f).coerceAtLeast(1.2f))
                 )
             }
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = cluster.subjectName,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = Color.White.copy(alpha = 0.85f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
+
+        // Lit side facing the Sun (lightAngleRad points from planet toward center Sun)
+        val litOffsetX = kotlin.math.cos(lightAngleRad) * r * 0.42f
+        val litOffsetY = kotlin.math.sin(lightAngleRad) * r * 0.42f
+        sphereClip.reset()
+        sphereClip.addOval(Rect(cx - r, cy - r, cx + r, cy + r))
+        clipPath(sphereClip) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(rim, primary, secondary, Color(0xFF030406)),
+                    center = Offset(cx + litOffsetX, cy + litOffsetY),
+                    radius = (r * 1.45f).coerceAtLeast(1f)
+                ),
+                radius = r,
+                center = Offset(cx, cy)
+            )
+            if (planet.hasBands) {
+                for (b in -1..1) {
+                    drawLine(
+                        color = secondary.copy(alpha = 0.38f),
+                        start = Offset(cx - r, cy + b * r * 0.30f),
+                        end = Offset(cx + r, cy + b * r * 0.30f + r * 0.08f),
+                        strokeWidth = (r * 0.14f).coerceAtLeast(0.8f)
+                    )
+                }
+            }
+            if (planet.hasStormSpot) {
+                drawOval(
+                    color = Color(0xFFD95B38).copy(alpha = 0.78f),
+                    topLeft = Offset(cx - r * 0.18f, cy + r * 0.10f),
+                    size = Size(r * 0.36f, r * 0.22f)
+                )
+            }
+            if (planet == SolarPlanet.Earth) {
+                drawOval(
+                    color = Color(0xFF4AD991).copy(alpha = 0.48f),
+                    topLeft = Offset(cx - r * 0.25f, cy - r * 0.20f),
+                    size = Size(r * 0.55f, r * 0.45f)
+                )
+                drawOval(
+                    color = Color.White.copy(alpha = 0.38f),
+                    topLeft = Offset(cx - r * 0.50f, cy - r * 0.35f),
+                    size = Size(r * 0.70f, r * 0.16f)
+                )
+            }
+        }
+
+        // Earth's tiny Moon
+        if (planet == SolarPlanet.Earth) {
+            drawCircle(
+                color = Color(0xFFD6DCE5),
+                radius = (r * 0.22f).coerceAtLeast(1.5f),
+                center = Offset(cx + r * 1.45f, cy - r * 0.95f)
+            )
+        }
+
+        // Front half of Saturn / Uranus rings
+        if (planet.hasRings) {
+            rotate(degrees = -18f, pivot = Offset(cx, cy)) {
+                drawArc(
+                    color = rim.copy(alpha = 0.85f),
+                    startAngle = 0f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(cx - r * 1.70f, cy - r * 0.34f),
+                    size = Size(r * 3.40f, r * 0.68f),
+                    style = Stroke(width = (r * 0.22f).coerceAtLeast(1.2f), cap = StrokeCap.Round)
+                )
+            }
+        }
     }
 }
 

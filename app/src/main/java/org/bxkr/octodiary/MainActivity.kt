@@ -25,6 +25,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,6 +103,7 @@ import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.OrganicSoundEngine
 import org.bxkr.octodiary.audio.rememberSoundPlayer
 import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
+import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassSurface
@@ -584,127 +590,98 @@ class MainActivity : FragmentActivity() {
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            LiquidGlassSurface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = CircleShape
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    NavSection.values().forEach { section ->
-                                        val selected =
-                                            currentDestination?.hierarchy?.any { destination -> destination.route == section.route } == true
-                                        val scale by animateFloatAsState(
-                                            targetValue = if (selected) 1.06f else 0.94f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMedium
-                                            ),
-                                            label = "nav_dock_item"
-                                        )
-                                        val itemSound = when (section) {
-                                            NavSection.Daybook -> CosmicSound.WaterDrop
-                                            NavSection.Homeworks -> CosmicSound.StarChime
-                                            NavSection.Marks -> CosmicSound.PlanetWhoosh
-                                            else -> CosmicSound.SoftTap
-                                        }
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .graphicsLayer {
-                                                    scaleX = scale
-                                                    scaleY = scale
-                                                }
-                                                .clip(CircleShape)
-                                                .then(
-                                                    if (selected) {
-                                                        Modifier
-                                                            .background(
-                                                                Brush.verticalGradient(
-                                                                    colors = listOf(
-                                                                        Color.White.copy(alpha = 0.16f),
-                                                                        Color.White.copy(alpha = 0.06f)
-                                                                    )
-                                                                )
-                                                            )
-                                                            .border(
-                                                                0.75.dp,
-                                                                Brush.verticalGradient(
-                                                                    colors = listOf(
-                                                                        Color.White.copy(alpha = 0.36f),
-                                                                        Color.White.copy(alpha = 0.08f)
-                                                                    )
-                                                                ),
-                                                                CircleShape
-                                                            )
-                                                    } else Modifier
-                                                )
-                                                .clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null
-                                                ) {
-                                                    soundPlayer.play(itemSound)
-                                                    showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
-                                                    navController.navigate(section.route) {
-                                                        popUpTo(navController.graph.findStartDestination().id) {
-                                                            saveState = true
-                                                        }
-                                                        launchSingleTop = true
-                                                        restoreState = true
-                                                    }
-                                                }
-                                                .padding(vertical = 7.dp, horizontal = 2.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = section.icon,
-                                                contentDescription = stringResource(id = section.title),
-                                                tint = if (selected) Color.White else Color.White.copy(alpha = 0.58f),
-                                                modifier = Modifier.size(21.dp)
-                                            )
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                text = stringResource(id = section.title),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 10.sp,
-                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                                ),
-                                                color = if (selected) Color.White else Color.White.copy(alpha = 0.52f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                            val sections = remember { NavSection.values() }
+                            val selectedSectionIndex = sections.indexOfFirst { section ->
+                                currentDestination?.hierarchy?.any { destination -> destination.route == section.route } == true
+                            }.coerceAtLeast(0)
+                            DraggableLiquidGlassBar(
+                                itemCount = sections.size,
+                                selectedIndex = selectedSectionIndex,
+                                onSelect = { idx ->
+                                    val section = sections[idx]
+                                    val itemSound = when (section) {
+                                        NavSection.Daybook -> CosmicSound.WaterDrop
+                                        NavSection.Homeworks -> CosmicSound.StarChime
+                                        NavSection.Marks -> CosmicSound.PlanetWhoosh
+                                        else -> CosmicSound.SoftTap
                                     }
+                                    soundPlayer.play(itemSound)
+                                    showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
+                                    navController.navigate(section.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                barHeight = 58.dp,
+                                cornerRadius = 29.dp
+                            ) { idx, isSelected, lensProximity ->
+                                val section = sections[idx]
+                                val itemScale = 0.94f + 0.12f * lensProximity
+                                Column(
+                                    modifier = Modifier
+                                        .graphicsLayer {
+                                            scaleX = itemScale
+                                            scaleY = itemScale
+                                        }
+                                        .padding(horizontal = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = section.icon,
+                                        contentDescription = stringResource(id = section.title),
+                                        tint = Color.White.copy(alpha = 0.54f + 0.46f * lensProximity),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = stringResource(id = section.title),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = Color.White.copy(alpha = 0.50f + 0.50f * lensProximity),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
                 ) { padding ->
                     Surface(color = Color.Transparent) {
-                        when (currentScreen) {
-                            Screen.Login -> LoginScreen(Modifier.padding(padding))
-                            Screen.Callback -> {
-                                val cb = pendingCallback
-                                if (cb != null) {
-                                    CallbackScreen(cb.code, cb.state, cb.type, cb.diary)
-                                } else {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        LiquidGlassIconButton(onClick = { screenLive.value = Screen.Login }) {
-                                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
+                        AnimatedContent(
+                            targetState = currentScreen,
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + scaleIn(initialScale = 0.97f, animationSpec = tween(240)))
+                                    .togetherWith(fadeOut(tween(180)))
+                            },
+                            label = "root_screen_transition"
+                        ) { targetScreen ->
+                            when (targetScreen) {
+                                Screen.Login -> LoginScreen(Modifier.padding(padding))
+                                Screen.Callback -> {
+                                    val cb = pendingCallback
+                                    if (cb != null) {
+                                        CallbackScreen(cb.code, cb.state, cb.type, cb.diary)
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            LiquidGlassIconButton(onClick = { screenLive.value = Screen.Login }) {
+                                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
+                                            }
                                         }
                                     }
                                 }
+                                Screen.MainNav -> NavScreen(Modifier.padding(padding), pinFinished)
+                                else -> LoginScreen(Modifier.padding(padding))
                             }
-                            Screen.MainNav -> NavScreen(Modifier.padding(padding), pinFinished)
-                            else -> LoginScreen(Modifier.padding(padding))
                         }
                     }
 

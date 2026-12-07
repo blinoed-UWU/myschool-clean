@@ -1,6 +1,8 @@
 package org.bxkr.octodiary.screens.navsections.marks
 
+import org.bxkr.octodiary.formatToDay
 import org.bxkr.octodiary.models.marklistdate.Mark
+import java.util.Date
 import kotlin.random.Random
 
 enum class SolarPlanet(
@@ -134,5 +136,40 @@ fun buildSolarSystemClusters(
             orbitIndex = idx + 1,
             normalizedOrbitX = normX,
         )
+    }
+}
+
+/**
+ * Computes real-time heliocentric mean longitudes (degrees in [0, 360)) relative to J2000.0
+ * for the 8 planets of the Solar System.
+ */
+fun computeRealTimePlanetAngles(epochMillis: Long = System.currentTimeMillis()): Map<SolarPlanet, Double> {
+    val daysSinceJ2000 = (epochMillis - 946_728_000_000L) / 86_400_000.0
+    fun normDeg(deg: Double): Double {
+        val m = deg % 360.0
+        return if (m < 0.0) m + 360.0 else m
+    }
+    return mapOf(
+        SolarPlanet.Mercury to normDeg(252.2509 + 4.09233445 * daysSinceJ2000),
+        SolarPlanet.Venus to normDeg(181.9798 + 1.60213034 * daysSinceJ2000),
+        SolarPlanet.Earth to normDeg(100.4664 + 0.98564736 * daysSinceJ2000),
+        SolarPlanet.Mars to normDeg(355.4330 + 0.52403295 * daysSinceJ2000),
+        SolarPlanet.Jupiter to normDeg(34.3515 + 0.08309121 * daysSinceJ2000),
+        SolarPlanet.Saturn to normDeg(50.0774 + 0.03345965 * daysSinceJ2000),
+        SolarPlanet.Uranus to normDeg(314.0550 + 0.01173129 * daysSinceJ2000),
+        SolarPlanet.Neptune to normDeg(304.3487 + 0.00598103 * daysSinceJ2000),
+    )
+}
+
+/**
+ * Filters [marks] strictly to those belonging to [todayDate] (matching yyyy-MM-dd
+ * on lessonDate, updatedAt, or createdAt).
+ */
+fun filterTodayMarks(marks: List<Mark>, todayDate: Date = Date()): List<Mark> {
+    val todayPrefix = todayDate.formatToDay()
+    return marks.filter { mark ->
+        mark.lessonDate.startsWith(todayPrefix) ||
+            mark.updatedAt.startsWith(todayPrefix) ||
+            mark.createdAt.startsWith(todayPrefix)
     }
 }

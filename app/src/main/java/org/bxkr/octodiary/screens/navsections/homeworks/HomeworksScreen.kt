@@ -381,14 +381,21 @@ fun HomeworksScreen() {
                         )
                     }
 
-                    val starDiameterDp = (slotDp * analysis.tier.sizeFactor.coerceIn(0.72f, 0.96f))
-                        .coerceAtMost(126.dp)
-                    val starDiameterPx = with(density) { starDiameterDp.toPx() }
-                    val halfStar = (starDiameterPx * 0.5f).coerceAtMost(maxWidthPx * 0.45f)
-                    val maxCenterX = (maxWidthPx - halfStar).coerceAtLeast(halfStar)
-                    val centerX = (node.normalizedX * maxWidthPx).coerceIn(halfStar, maxCenterX)
-                    val leftPx = (centerX - halfStar).coerceAtLeast(0f)
-                    val topPx = (slotPx * idx + (slotPx - starDiameterPx) * 0.5f).coerceAtLeast(0f)
+                    val starVisualDp = when (analysis.tier) {
+                        ComplexityTier.Easy -> 26.dp
+                        ComplexityTier.Medium -> 34.dp
+                        ComplexityTier.Hard -> 42.dp
+                        ComplexityTier.Cosmic -> 48.dp
+                    }
+                    val nodeBoxW = 104.dp
+                    val nodeBoxH = (starVisualDp + 34.dp).coerceAtMost(slotDp)
+                    val nodeWPx = with(density) { nodeBoxW.toPx() }
+                    val nodeHPx = with(density) { nodeBoxH.toPx() }
+                    val halfW = (nodeWPx * 0.5f).coerceAtMost(maxWidthPx * 0.45f)
+                    val maxCenterX = (maxWidthPx - halfW).coerceAtLeast(halfW)
+                    val centerX = (node.normalizedX * maxWidthPx).coerceIn(halfW, maxCenterX)
+                    val leftPx = (centerX - halfW).coerceAtLeast(0f)
+                    val topPx = (slotPx * idx + (slotPx - nodeHPx) * 0.5f).coerceAtLeast(0f)
 
                     val isSelected = selectedHomework?.homeworkEntryStudentId == hw.homeworkEntryStudentId
                     val dirX = if (node.normalizedX < 0.5f) -1f else 1f
@@ -399,7 +406,7 @@ fun HomeworksScreen() {
                     HomeworkStarNode(
                         homework = hw,
                         analysis = analysis,
-                        twinklePhase = 0.7f + node.twinklePhase,
+                        starSize = starVisualDp,
                         baseTiltDeg = node.tiltDeg,
                         modifier = Modifier
                             .offset {
@@ -408,7 +415,7 @@ fun HomeworksScreen() {
                                     (topPx + horizonRetreatY).roundToInt()
                                 )
                             }
-                            .size(starDiameterDp)
+                            .size(nodeBoxW, nodeBoxH)
                             .graphicsLayer {
                                 alpha = if (isSelected) {
                                     (1f - horizonProgress * 0.45f).coerceIn(0f, 1f)
@@ -453,7 +460,7 @@ fun HomeworksScreen() {
 private fun HomeworkStarNode(
     homework: Homework,
     analysis: ComplexityAnalysis,
-    twinklePhase: Float,
+    starSize: androidx.compose.ui.unit.Dp,
     baseTiltDeg: Float,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -461,17 +468,15 @@ private fun HomeworkStarNode(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
         label = "star_press"
     )
 
-    val starGlow = Color(analysis.tier.glowHex)
-    val doneGlow = Color(0xFF69F0AE)
-    val activeAccent = if (homework.isDone) doneGlow else starGlow
+    val pureWhite = Color.White
     val starPath = remember { Path() }
 
-    Box(
+    Column(
         modifier = modifier
             .graphicsLayer {
                 scaleX = pressScale
@@ -482,123 +487,83 @@ private fun HomeworkStarNode(
                 indication = null,
                 onClick = onClick
             ),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 1f || h <= 1f) return@Canvas
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            val pulse = 0.88f + 0.12f * sin(twinklePhase * 1.4f)
-            val outerR = (minOf(w, h) * 0.47f * pulse).coerceAtLeast(1f)
-            val innerR = (outerR * 0.52f).coerceAtLeast(0.5f)
-            val points = analysis.tier.starPoints
-
-            // Outer celestial star corona
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        activeAccent.copy(alpha = if (homework.isDone) 0.30f else 0.24f),
-                        Color.Transparent
-                    ),
-                    center = Offset(cx, cy),
-                    radius = outerR * 1.12f
-                ),
-                radius = outerR * 1.12f,
-                center = Offset(cx, cy)
-            )
-
-            // Build star polygon path with organic subtle tilt
-            starPath.reset()
-            val tiltRad = Math.toRadians(baseTiltDeg.toDouble())
-            val totalVertices = points * 2
-            for (i in 0 until totalVertices) {
-                val angle = tiltRad - Math.PI / 2.0 + i * (Math.PI / points)
-                val r = if (i % 2 == 0) outerR else innerR
-                val px = cx + (cos(angle) * r).toFloat()
-                val py = cy + (sin(angle) * r).toFloat()
-                if (i == 0) starPath.moveTo(px, py) else starPath.lineTo(px, py)
-            }
-            starPath.close()
-
-            // Dark AMOLED liquid-glass star interior
-            drawPath(
-                path = starPath,
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        activeAccent.copy(alpha = 0.28f),
-                        Color(0xF0080D16)
-                    ),
-                    center = Offset(cx, cy),
-                    radius = outerR
-                )
-            )
-            // Specular star outline
-            drawPath(
-                path = starPath,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.85f),
-                        activeAccent.copy(alpha = 0.72f),
-                        Color.White.copy(alpha = 0.22f)
-                    )
-                ),
-                style = Stroke(width = 2.0f, cap = StrokeCap.Round)
-            )
-
-            // Luminous inner circular hub so text inside star reads crystal-clear
-            drawCircle(
-                color = Color(0xD805080F),
-                radius = innerR * 0.86f,
-                center = Offset(cx, cy)
-            )
-            drawCircle(
-                color = activeAccent.copy(alpha = 0.38f),
-                radius = innerR * 0.86f,
-                center = Offset(cx, cy),
-                style = Stroke(width = 1.1f)
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+        Box(
+            modifier = Modifier.size(starSize),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = homework.subjectName,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    lineHeight = 14.sp
-                ),
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = analysis.tier.labelRu,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = activeAccent
-            )
-            if (homework.isDone) {
-                Spacer(Modifier.height(2.dp))
-                Icon(
-                    Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = doneGlow,
-                    modifier = Modifier.size(14.dp)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                if (w <= 1f || h <= 1f) return@Canvas
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val outerR = (minOf(w, h) * 0.48f).coerceAtLeast(1f)
+                val innerR = (outerR * 0.24f).coerceAtLeast(0.5f)
+                val points = analysis.tier.starPoints
+
+                // Subtle monochrome astronomical halo
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            pureWhite.copy(alpha = if (homework.isDone) 0.10f else 0.20f),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx, cy),
+                        radius = outerR * 1.15f
+                    ),
+                    radius = outerR * 1.15f,
+                    center = Offset(cx, cy)
+                )
+
+                // Sharp pure white star rays
+                starPath.reset()
+                val tiltRad = Math.toRadians(baseTiltDeg.toDouble())
+                val totalVertices = points * 2
+                for (i in 0 until totalVertices) {
+                    val angle = tiltRad - Math.PI / 2.0 + i * (Math.PI / points)
+                    val r = if (i % 2 == 0) outerR else innerR
+                    val px = cx + (cos(angle) * r).toFloat()
+                    val py = cy + (sin(angle) * r).toFloat()
+                    if (i == 0) starPath.moveTo(px, py) else starPath.lineTo(px, py)
+                }
+                starPath.close()
+
+                drawPath(
+                    path = starPath,
+                    color = pureWhite.copy(alpha = if (homework.isDone) 0.45f else 0.96f)
+                )
+
+                // Bright white pinpoint core
+                drawCircle(
+                    color = pureWhite,
+                    radius = (innerR * 0.72f).coerceAtLeast(1.5f),
+                    center = Offset(cx, cy)
                 )
             }
         }
+
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = homework.subjectName.orEmpty(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                lineHeight = 12.sp
+            ),
+            color = if (homework.isDone) Color.White.copy(alpha = 0.55f) else Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = if (homework.isDone) "✓ ${analysis.tier.labelRu}" else analysis.tier.labelRu,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            color = Color.White.copy(alpha = 0.50f),
+            maxLines = 1
+        )
     }
 }
 

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.R
+import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassDivider
@@ -67,28 +68,39 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            diaries.forEach { diary ->
-                LiquidGlassPill(
-                    selected = pagerState.currentPage == diary.ordinal,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        coroutineScope.launch {
-                            pagerState.animateScrollToPage(diary.ordinal)
-                        }
-                    }
-                ) {
-                    Icon(diary.icon, stringResource(diary.title), Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(id = diary.title),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1
-                    )
+        DraggableLiquidGlassBar(
+            itemCount = diaries.size,
+            selectedIndex = pagerState.currentPage,
+            onSelect = { idx ->
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(idx)
                 }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            barHeight = 44.dp,
+            cornerRadius = 22.dp
+        ) { idx, isSelected, lensProximity ->
+            val diary = diaries[idx]
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
+                Icon(
+                    diary.icon,
+                    stringResource(diary.title),
+                    modifier = Modifier.size(16.dp),
+                    tint = Color.White.copy(alpha = 0.56f + 0.44f * lensProximity)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(id = diary.title),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = Color.White.copy(alpha = 0.56f + 0.44f * lensProximity),
+                    maxLines = 1
+                )
             }
         }
 

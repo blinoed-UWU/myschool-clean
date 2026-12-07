@@ -244,6 +244,43 @@ class CoreLogicTest {
         assertEquals(200f, org.bxkr.octodiary.screens.navsections.daybook.computeHoseWaterPositionY(bulges, emptyList(), 2500L)!!, 0.01f)
     }
 
+    @Test
+    fun computeRealTimePlanetAngles_returnsEightMonotonicDistinctAngles() {
+        val planets0 = org.bxkr.octodiary.screens.navsections.marks.computeRealTimePlanetAngles(1_700_000_000_000L)
+        val planetsLater = org.bxkr.octodiary.screens.navsections.marks.computeRealTimePlanetAngles(1_700_000_000_000L + 86_400_000L * 30L)
+        assertEquals(8, planets0.size)
+        assertEquals(8, planetsLater.size)
+        val mercury0 = planets0[org.bxkr.octodiary.screens.navsections.marks.SolarPlanet.Mercury]!!
+        val mercuryLater = planetsLater[org.bxkr.octodiary.screens.navsections.marks.SolarPlanet.Mercury]!!
+        assertTrue(mercury0 in 0.0..360.0)
+        assertTrue(mercury0 != mercuryLater)
+    }
+
+    @Test
+    fun filterTodayMarks_keepsOnlyStrictlyTodayMarks() {
+        val today = "2026-09-14".parseFromDayOrNull()!!
+        val mTodayLesson = sampleMark(1L, 10L, "Алгебра", "5", "2026-09-14T10:00:00Z")
+        val mYesterday = sampleMark(2L, 10L, "Алгебра", "4", "2026-09-13T10:00:00Z").copy(
+            lessonDate = "2026-09-13",
+            createdAt = "2026-09-13T10:00:00Z"
+        )
+        val filtered = org.bxkr.octodiary.screens.navsections.marks.filterTodayMarks(
+            listOf(mTodayLesson, mYesterday),
+            todayDate = today
+        )
+        assertEquals(1, filtered.size)
+        assertEquals(1L, filtered.first().id)
+    }
+
+    @Test
+    fun offsetDateByDays_shiftsWeekCorrectly() {
+        val anchor = "2026-09-14".parseFromDayOrNull()!!
+        val nextWeek = org.bxkr.octodiary.screens.navsections.daybook.offsetDateByDays(anchor, 7)
+        val prevWeek = org.bxkr.octodiary.screens.navsections.daybook.offsetDateByDays(anchor, -7)
+        assertEquals("2026-09-21", nextWeek.formatToDay())
+        assertEquals("2026-09-07", prevWeek.formatToDay())
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

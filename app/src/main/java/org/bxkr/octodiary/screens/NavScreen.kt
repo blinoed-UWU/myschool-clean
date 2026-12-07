@@ -25,6 +25,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -217,7 +219,23 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                     navController?.let { controller ->
                         NavHost(
                             navController = controller,
-                            startDestination = NavSection.Daybook.route
+                            startDestination = NavSection.Daybook.route,
+                            enterTransition = {
+                                fadeIn(animationSpec = tween(220)) +
+                                    scaleIn(initialScale = 0.96f, animationSpec = tween(220))
+                            },
+                            exitTransition = {
+                                fadeOut(animationSpec = tween(160)) +
+                                    scaleOut(targetScale = 0.98f, animationSpec = tween(160))
+                            },
+                            popEnterTransition = {
+                                fadeIn(animationSpec = tween(220)) +
+                                    scaleIn(initialScale = 0.96f, animationSpec = tween(220))
+                            },
+                            popExitTransition = {
+                                fadeOut(animationSpec = tween(160)) +
+                                    scaleOut(targetScale = 0.98f, animationSpec = tween(160))
+                            }
                         ) {
                             NavSection.values().forEach { section ->
                                 composable(section.route) {

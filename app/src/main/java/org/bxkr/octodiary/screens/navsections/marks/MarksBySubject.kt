@@ -63,144 +63,142 @@ fun MarksBySubject(scrollToSubjectId: Long? = null) {
             ?.map { it.title to (it.startIso to it.endIso) }
             .orEmpty()
     }
-    var currentPeriod by remember(periods) {
-        mutableStateOf(
-            periods.firstOrNull {
-                val start = it.second.first.parseFromDay().time
-                val end = it.second.second.parseFromDay().time
-                Date().time in start..end
-            }?.first ?: periods.firstOrNull()?.first
-        )
+    val currentPeriod = remember(periods) {
+        periods.firstOrNull {
+            val start = it.second.first.parseFromDay().time
+            val end = it.second.second.parseFromDay().time
+            Date().time in start..end
+        }?.first ?: periods.lastOrNull()?.first
     }
-    var finalSelected by remember { mutableStateOf(false) }
     val markConfig = getMarkConfig()
-    if (periods.isNotEmpty()) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            // Compact Liquid Glass period selector at top of subject cards
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                periods.forEach { period ->
-                    val isSelected = currentPeriod == period.first && !finalSelected
-                    LiquidGlassPill(
-                        selected = isSelected,
-                        sound = CosmicSound.SoftTap,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        onClick = {
-                            currentPeriod = period.first
-                            finalSelected = false
-                        }
-                    ) {
-                        Text(period.first, style = MaterialTheme.typography.labelMedium)
+    if (periods.isNotEmpty() && currentPeriod != null) {
+        Column(Modifier.fillMaxSize()) {
+            // Current trimester header only (no cluttering multi-period selector)
+            val currentSubjects = remember(DataService.marksSubject, currentPeriod, filterState.value) {
+                DataService.marksSubject
+                    .filter { subject ->
+                        subject.periods?.any { it.title == currentPeriod } == true
                     }
-                }
-                LiquidGlassPill(
-                    selected = finalSelected,
-                    accentGlow = Color(0xFFFFD070),
-                    sound = CosmicSound.StarChime,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    onClick = { finalSelected = true }
-                ) {
-                    Icon(
-                        Icons.Rounded.Star,
-                        stringResource(R.string.finals),
-                        Modifier.size(14.dp),
-                        if (finalSelected) Color(0xFFFFD070) else glow.primaryGlow
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(stringResource(R.string.finals), style = MaterialTheme.typography.labelMedium)
-                }
-            }
-
-            Crossfade(
-                targetState = finalSelected,
-                modifier = Modifier.weight(1f),
-                label = "finals_anim"
-            ) { finals ->
-                if (!finals) {
-                    Crossfade(
-                        targetState = currentPeriod,
-                        label = "subject_anim"
-                    ) { periodState ->
-                        AnimatedContent(
-                            targetState = filterState.value,
-                            label = "filter_anim"
-                        ) { filter ->
-                            Column {
-                                val subjects = DataService.marksSubject
-                                    .filter { subject ->
-                                        subject.periods?.any { it.title == periodState } == true
-                                    }
-                                    .run {
-                                        when (filter) {
-                                            SubjectMarkFilterType.Alphabetical -> sortedBy { it.subjectName }
-                                            SubjectMarkFilterType.ByAverage -> sortedByDescending { subject ->
-                                                subject.periods?.firstOrNull { it.title == periodState }?.value?.toDoubleOrNull()
-                                                    ?: -1.0
-                                            }
-                                            SubjectMarkFilterType.ByRanking -> sortedBy { subject ->
-                                                DataService.subjectRanking.firstOrNull { it.subjectId == subject.subjectId }?.rank?.rankPlace
-                                                    ?: Int.MAX_VALUE
-                                            }
-                                            SubjectMarkFilterType.ByUpdated -> sortedByDescending { subject ->
-                                                subject.periods
-                                                    ?.firstOrNull { it.title == periodState }
-                                                    ?.marks
-                                                    ?.maxOfOrNull { it1 ->
-                                                        it1.date.parseFromDay().toInstant().toEpochMilli()
-                                                    } ?: 0L
-                                            }
-                                        }
-                                    }
-                                val lazyColumnState = rememberLazyListState()
-                                val context = LocalContext.current
-                                val helpingIndex = remember { (0..3).random() }
-                                val showHints = remember {
-                                    context.mainPrefs.get<Boolean>("show_calc_hint") ?: true
-                                }
-                                LazyColumn(
-                                    Modifier
-                                        .fillMaxHeight()
-                                        .padding(horizontal = 12.dp)
-                                        .weight(1f),
-                                    lazyColumnState
-                                ) {
-                                    itemsIndexed(subjects) { index, subject ->
-                                        val sentPeriod = subject.periods?.firstOrNull { it.title == periodState }
-                                        if (sentPeriod != null) {
-                                            SubjectCard(
-                                                period = sentPeriod,
-                                                subjectId = subject.subjectId,
-                                                subjectName = subject.subjectName,
-                                                showRating = sentPeriod == subject.currentPeriod,
-                                                markConfig = markConfig,
-                                                showHintOnce = (index == helpingIndex) && showHints
-                                            )
-                                        }
-                                    }
-                                    item {
-                                        Spacer(Modifier.height(100.dp))
-                                    }
-                                }
-                                LaunchedEffect(scrollToSubjectId, subjects) {
-                                    if (scrollToSubjectId != null) {
-                                        val targetIdx = subjects.indexOfFirst { it.subjectId == scrollToSubjectId }
-                                        if (targetIdx >= 0) {
-                                            lazyColumnState.animateScrollToItem(targetIdx)
-                                        }
-                                        scrollToSubjectIdLive.postValue(null)
-                                    }
-                                }
+                    .run {
+                        when (filterState.value) {
+                            SubjectMarkFilterType.Alphabetical -> sortedBy { it.subjectName }
+                            SubjectMarkFilterType.ByAverage -> sortedByDescending { subject ->
+                                subject.periods?.firstOrNull { it.title == currentPeriod }?.value?.toDoubleOrNull()
+                                    ?: -1.0
+                            }
+                            SubjectMarkFilterType.ByRanking -> sortedBy { subject ->
+                                DataService.subjectRanking.firstOrNull { it.subjectId == subject.subjectId }?.rank?.rankPlace
+                                    ?: Int.MAX_VALUE
+                            }
+                            SubjectMarkFilterType.ByUpdated -> sortedByDescending { subject ->
+                                subject.periods
+                                    ?.firstOrNull { it.title == currentPeriod }
+                                    ?.marks
+                                    ?.maxOfOrNull { it1 ->
+                                        it1.date.parseFromDay().toInstant().toEpochMilli()
+                                    } ?: 0L
                             }
                         }
                     }
-                } else {
-                    FinalsScreen()
+            }
+            val periodGpa = remember(currentSubjects, currentPeriod) {
+                val avgs = currentSubjects.mapNotNull {
+                    it.periods?.firstOrNull { p -> p.title == currentPeriod }?.value?.toDoubleOrNull()
+                }
+                if (avgs.isEmpty()) "—" else String.format(java.util.Locale.US, "%.2f", avgs.average())
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = currentPeriod,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+                Text(
+                    text = "Средний: $periodGpa",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = Color.White
+                )
+            }
+
+            AnimatedContent(
+                targetState = filterState.value,
+                modifier = Modifier.weight(1f),
+                label = "filter_anim"
+            ) { filter ->
+                val subjects = remember(DataService.marksSubject, currentPeriod, filter) {
+                    DataService.marksSubject
+                        .filter { subject ->
+                            subject.periods?.any { it.title == currentPeriod } == true
+                        }
+                        .run {
+                            when (filter) {
+                                SubjectMarkFilterType.Alphabetical -> sortedBy { it.subjectName }
+                                SubjectMarkFilterType.ByAverage -> sortedByDescending { subject ->
+                                    subject.periods?.firstOrNull { it.title == currentPeriod }?.value?.toDoubleOrNull()
+                                        ?: -1.0
+                                }
+                                SubjectMarkFilterType.ByRanking -> sortedBy { subject ->
+                                    DataService.subjectRanking.firstOrNull { it.subjectId == subject.subjectId }?.rank?.rankPlace
+                                        ?: Int.MAX_VALUE
+                                }
+                                SubjectMarkFilterType.ByUpdated -> sortedByDescending { subject ->
+                                    subject.periods
+                                        ?.firstOrNull { it.title == currentPeriod }
+                                        ?.marks
+                                        ?.maxOfOrNull { it1 ->
+                                            it1.date.parseFromDay().toInstant().toEpochMilli()
+                                        } ?: 0L
+                                }
+                            }
+                        }
+                }
+                val lazyColumnState = rememberLazyListState()
+                val context = LocalContext.current
+                val helpingIndex = remember { (0..3).random() }
+                val showHints = remember {
+                    context.mainPrefs.get<Boolean>("show_calc_hint") ?: true
+                }
+                Column(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        Modifier
+                            .fillMaxHeight()
+                            .padding(horizontal = 12.dp)
+                            .weight(1f),
+                        lazyColumnState
+                    ) {
+                        itemsIndexed(subjects) { index, subject ->
+                            val sentPeriod = subject.periods?.firstOrNull { it.title == currentPeriod }
+                            if (sentPeriod != null) {
+                                SubjectCard(
+                                    period = sentPeriod,
+                                    subjectId = subject.subjectId,
+                                    subjectName = subject.subjectName,
+                                    showRating = sentPeriod == subject.currentPeriod,
+                                    markConfig = markConfig,
+                                    showHintOnce = (index == helpingIndex) && showHints
+                                )
+                            }
+                        }
+                        item {
+                            Spacer(Modifier.height(100.dp))
+                        }
+                    }
+                    LaunchedEffect(scrollToSubjectId, subjects) {
+                        if (scrollToSubjectId != null) {
+                            val targetIdx = subjects.indexOfFirst { it.subjectId == scrollToSubjectId }
+                            if (targetIdx >= 0) {
+                                lazyColumnState.animateScrollToItem(targetIdx)
+                            }
+                            scrollToSubjectIdLive.postValue(null)
+                        }
+                    }
                 }
             }
         }

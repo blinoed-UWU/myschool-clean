@@ -1,9 +1,11 @@
 package org.bxkr.octodiary.screens.navsections.marks
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,15 +25,17 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.MutableLiveData
 import org.bxkr.octodiary.DataService
-import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.contentDependentActionIconLive
 import org.bxkr.octodiary.showFilterLive
-import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 
 val scrollToSubjectIdLive = MutableLiveData<Long?>(null)
 
@@ -54,31 +58,44 @@ fun MarksScreen() {
     }
     Column(Modifier.fillMaxSize()) {
         if (DataService.marksSubject.isNotEmpty()) {
-            Row(
+            val tabs = MarksScreenTab.values()
+            DraggableLiquidGlassBar(
+                itemCount = tabs.size,
+                selectedIndex = currentTab.ordinal,
+                onSelect = { idx ->
+                    tabs.getOrNull(idx)?.let { currentTab = it }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MarksScreenTab.values().forEach { tab ->
-                    LiquidGlassPill(
-                        selected = currentTab == tab,
-                        sound = if (tab == MarksScreenTab.ByDate) CosmicSound.PlanetWhoosh else CosmicSound.SoftTap,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        onClick = { currentTab = tab }
-                    ) {
-                        Icon(tab.icon, stringResource(tab.title), Modifier.size(17.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            text = stringResource(id = tab.title),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                barHeight = 44.dp,
+                cornerRadius = 22.dp
+            ) { idx, isSelected, _ ->
+                val tab = tabs[idx]
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = stringResource(tab.title),
+                        tint = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(id = tab.title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.58f)
+                    )
                 }
             }
         }
-        Crossfade(targetState = currentTab, label = "marks_tab_anim") { tab ->
+        AnimatedContent(
+            targetState = currentTab,
+            transitionSpec = {
+                fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+            },
+            label = "marks_tab_anim"
+        ) { tab ->
             when (tab) {
                 MarksScreenTab.ByDate -> CosmicSolarMarks(
                     onOpenSubjectTab = { subjectId ->

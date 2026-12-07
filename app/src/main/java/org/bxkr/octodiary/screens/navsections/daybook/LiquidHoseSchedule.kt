@@ -2,28 +2,27 @@ package org.bxkr.octodiary.screens.navsections.daybook
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -39,16 +38,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -62,7 +64,6 @@ import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.models.events.Event
 import org.bxkr.octodiary.parseLongDate
 import org.bxkr.octodiary.parseLongDateOrNull
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -86,10 +87,6 @@ internal data class HoseWaist(
     val breakInfo: BreakInfo,
 )
 
-/**
- * Computes continuous chronological water fill fraction (0f..1f) along the hose segments
- * for [bulges] and [waists] at [nowMillis].
- */
 internal fun computeHoseWaterPositionY(
     bulges: List<HoseBulge>,
     waists: List<HoseWaist>,
@@ -120,9 +117,8 @@ internal fun computeHoseWaterPositionY(
 }
 
 /**
- * Single-screen continuous seamless organic glass-and-water hose:
- * lessons are wide smooth ampoule bulges, breaks are seamless pinched necks,
- * with zero gaps and zero vertical scrolling.
+ * Continuous thin glass-and-water cable (~8dp) that swells into TRUE CIRCLES at each lesson,
+ * fitting the entire day on ONE screen with zero scrolling.
  */
 @Composable
 fun LiquidHoseSchedule(
@@ -133,7 +129,6 @@ fun LiquidHoseSchedule(
 ) {
     val context = LocalContext.current
     val soundPlayer = rememberSoundPlayer()
-    val glow = LocalAmoledGlow.current
     val isDemo = context.isDemo
 
     var nowMillis by remember(dayKey, isDemo) {
@@ -157,10 +152,7 @@ fun LiquidHoseSchedule(
     }
 
     var selectedEvent by remember { mutableStateOf<Event?>(null) }
-
-    val planEvents = remember(dayEvents) {
-        dayEvents.filter { it.source == "PLAN" }
-    }
+    val planEvents = remember(dayEvents) { dayEvents.filter { it.source == "PLAN" } }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -170,57 +162,47 @@ fun LiquidHoseSchedule(
         val density = LocalDensity.current
         val w = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val h = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-
         val count = dayEvents.size.coerceAtLeast(1)
-        val breakCount = if (showBreaks && count > 1) {
-            (0 until dayEvents.lastIndex).count { i ->
-                val f = dayEvents[i].finishAt.parseLongDateOrNull()?.time ?: 0L
-                val s = dayEvents[i + 1].startAt.parseLongDateOrNull()?.time ?: 0L
-                computeBreakInfo(f, s, nowMillis) != null
-            }
-        } else 0
 
-        val topPad = with(density) { 4.dp.toPx() }
-        val botPad = with(density) { 4.dp.toPx() }
-        val usableH = (h - topPad - botPad).coerceAtLeast(1f)
-        val neckWeight = 0.28f
-        val totalUnits = count.toFloat() + breakCount * neckWeight
-        val bulgeH = (usableH / totalUnits).coerceAtLeast(36f)
-        val neckH = (bulgeH * neckWeight).coerceAtLeast(14f)
+        val circleRadiusPx = remember(w, h, count) {
+            val maxRByHeight = (h / (count * 2.15f)).coerceIn(with(density) { 28.dp.toPx() }, with(density) { 46.dp.toPx() })
+            val maxRByWidth = (w * 0.23f)
+            minOf(maxRByHeight, maxRByWidth).coerceAtLeast(with(density) { 26.dp.toPx() })
+        }
+        val cableHalfPx = with(density) { 4.dp.toPx() }
+        val topCenterY = circleRadiusPx + with(density) { 6.dp.toPx() }
+        val botCenterY = (h - circleRadiusPx - with(density) { 6.dp.toPx() }).coerceAtLeast(topCenterY)
 
-        val bulges = remember(dayEvents, w, h, showBreaks, showLessonNumbers) {
-            val list = mutableListOf<HoseBulge>()
-            var y = topPad
-            dayEvents.forEachIndexed { idx, ev ->
+        val bulges = remember(dayEvents, w, h, circleRadiusPx, showLessonNumbers) {
+            dayEvents.mapIndexed { idx, ev ->
                 val startMs = ev.startAt.parseLongDateOrNull()?.time ?: 0L
                 val finishMs = ev.finishAt.parseLongDateOrNull()?.time ?: 0L
-                val sway = sin(idx * 1.15f) * (w * 0.032f)
-                val halfW = (w * 0.43f).coerceAtMost(with(density) { 176.dp.toPx() })
+                val cy = if (count == 1) h * 0.45f else {
+                    topCenterY + (botCenterY - topCenterY) * (idx.toFloat() / (count - 1).toFloat())
+                }
+                val cx = if (count <= 3) {
+                    w * 0.50f
+                } else {
+                    val leftX = (w * 0.30f).coerceAtLeast(circleRadiusPx + with(density) { 8.dp.toPx() })
+                    val rightX = (w * 0.70f).coerceAtMost(w - circleRadiusPx - with(density) { 8.dp.toPx() })
+                    if (idx % 2 == 0) leftX else rightX
+                }
                 val num = if (showLessonNumbers) {
                     val pIdx = planEvents.indexOf(ev)
                     if (pIdx >= 0) pIdx + 1 else null
                 } else null
-                list.add(
-                    HoseBulge(
-                        event = ev,
-                        lessonIndex = num,
-                        centerX = w * 0.5f + sway,
-                        topY = y,
-                        bottomY = y + bulgeH,
-                        halfWidth = halfW,
-                        startMs = startMs,
-                        finishMs = finishMs
-                    )
+
+                HoseBulge(
+                    event = ev,
+                    lessonIndex = num,
+                    centerX = cx,
+                    topY = cy - circleRadiusPx,
+                    bottomY = cy + circleRadiusPx,
+                    halfWidth = circleRadiusPx,
+                    startMs = startMs,
+                    finishMs = finishMs
                 )
-                y += bulgeH
-                if (showBreaks && idx < dayEvents.lastIndex) {
-                    val nextStart = dayEvents[idx + 1].startAt.parseLongDateOrNull()?.time ?: 0L
-                    if (computeBreakInfo(finishMs, nextStart, nowMillis) != null) {
-                        y += neckH
-                    }
-                }
             }
-            list
         }
 
         val waists = remember(bulges, nowMillis, showBreaks) {
@@ -234,7 +216,7 @@ fun LiquidHoseSchedule(
                         centerX = (curr.centerX + next.centerX) * 0.5f,
                         topY = curr.bottomY,
                         bottomY = next.topY,
-                        halfWidth = (w * 0.17f).coerceAtLeast(with(density) { 54.dp.toPx() }),
+                        halfWidth = cableHalfPx,
                         breakInfo = brk
                     )
                 }
@@ -247,7 +229,7 @@ fun LiquidHoseSchedule(
         }
 
         val wavePhase = if (isAnythingLive) {
-            val inf = rememberInfiniteTransition(label = "hose_meniscus_wave")
+            val inf = rememberInfiniteTransition(label = "cable_meniscus_wave")
             val p by inf.animateFloat(
                 initialValue = 0f,
                 targetValue = (2.0 * PI).toFloat(),
@@ -255,172 +237,209 @@ fun LiquidHoseSchedule(
                 label = "wave"
             )
             p
-        } else 0.6f
+        } else 0.5f
 
-        val waterY = computeHoseWaterPositionY(bulges, waists, nowMillis) ?: topPad
-        val hosePath = remember { Path() }
-        val waterFillPath = remember { Path() }
+        val waterY = computeHoseWaterPositionY(bulges, waists, nowMillis) ?: 0f
+        val cableCorePath = remember { Path() }
+        val circlesPath = remember { Path() }
+        val unifiedFillPath = remember { Path() }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (bulges.isEmpty()) return@Canvas
 
-            buildContinuousHosePath(hosePath, bulges, waists)
-
-            // 1. Dark smoked obsidian glass interior
-            drawPath(
-                path = hosePath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xF00D1118), Color(0xF507090E))
+            // 1. Build thin S-curve cable backbone connecting circle centers seamlessly
+            cableCorePath.reset()
+            for (i in 0 until bulges.lastIndex) {
+                val a = bulges[i]
+                val b = bulges[i + 1]
+                val acy = (a.topY + a.bottomY) * 0.5f
+                val bcy = (b.topY + b.bottomY) * 0.5f
+                val midY = (acy + bcy) * 0.5f
+                if (i == 0) cableCorePath.moveTo(a.centerX, acy)
+                else cableCorePath.moveTo(a.centerX, acy)
+                cableCorePath.cubicTo(
+                    a.centerX, midY,
+                    b.centerX, midY,
+                    b.centerX, bcy
                 )
-            )
+            }
 
-            // 2. Continuous liquid progress inside the hose
-            val topY = bulges.first().topY
-            val botY = bulges.last().bottomY
-            if (waterY > topY + 1f) {
-                clipPath(hosePath) {
-                    waterFillPath.reset()
-                    waterFillPath.moveTo(0f, topY)
-                    waterFillPath.lineTo(w, topY)
-                    val clampedWaterY = waterY.coerceIn(topY, botY)
-                    val waveAmp = if (isAnythingLive) 3.5f else 0f
+            // 2. Build circular lesson bulges path
+            circlesPath.reset()
+            bulges.forEach { b ->
+                val cy = (b.topY + b.bottomY) * 0.5f
+                circlesPath.addOval(
+                    Rect(
+                        left = b.centerX - b.halfWidth,
+                        top = cy - b.halfWidth,
+                        right = b.centerX + b.halfWidth,
+                        bottom = cy + b.halfWidth
+                    )
+                )
+            }
+
+            // Outer white border of the thin cable (10dp outer stroke - 8dp black core = 1dp crisp white walls!)
+            if (bulges.size > 1) {
+                drawPath(
+                    path = cableCorePath,
+                    color = Color.White.copy(alpha = 0.28f),
+                    style = Stroke(width = cableHalfPx * 2f + 2.2f, cap = StrokeCap.Round)
+                )
+                drawPath(
+                    path = cableCorePath,
+                    color = Color.Black,
+                    style = Stroke(width = cableHalfPx * 2f, cap = StrokeCap.Round)
+                )
+            }
+
+            // Base obsidian black circles
+            drawPath(path = circlesPath, color = Color(0xFF040404))
+
+            // 3. Continuous progress fill inside cable & circles above waterY
+            val firstTop = bulges.first().topY
+            if (waterY > firstTop + 1f) {
+                val clampedY = waterY.coerceIn(firstTop, bulges.last().bottomY)
+                // Progress inside cable backbone
+                if (bulges.size > 1) {
+                    drawContext.canvas.save()
+                    drawContext.canvas.clipRect(0f, 0f, w, clampedY)
+                    drawPath(
+                        path = cableCorePath,
+                        color = Color.White.copy(alpha = 0.30f),
+                        style = Stroke(width = cableHalfPx * 1.4f, cap = StrokeCap.Round)
+                    )
+                    drawContext.canvas.restore()
+                }
+
+                // Progress inside circular lesson bulges with live meniscus wave
+                clipPath(circlesPath) {
+                    unifiedFillPath.reset()
+                    unifiedFillPath.moveTo(0f, 0f)
+                    unifiedFillPath.lineTo(w, 0f)
+                    val amp = if (isAnythingLive) 3.0f else 0f
                     val steps = 16
                     for (s in steps downTo 0) {
                         val t = s / steps.toFloat()
                         val x = w * t
-                        val yWave = clampedWaterY + sin(wavePhase + t * 2.5f * PI.toFloat()) * waveAmp
-                        waterFillPath.lineTo(x, yWave)
+                        val yWave = clampedY + sin(wavePhase + t * 2.5f * PI.toFloat()) * amp
+                        unifiedFillPath.lineTo(x, yWave)
                     }
-                    waterFillPath.close()
+                    unifiedFillPath.close()
 
                     drawPath(
-                        path = waterFillPath,
+                        path = unifiedFillPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                glow.waterDeep.copy(alpha = 0.42f),
-                                glow.waterSurface.copy(alpha = 0.28f),
-                                Color.White.copy(alpha = 0.14f)
+                                Color.White.copy(alpha = 0.14f),
+                                Color.White.copy(alpha = 0.22f)
                             ),
-                            startY = topY,
-                            endY = clampedWaterY.coerceAtLeast(topY + 1f)
+                            startY = firstTop,
+                            endY = clampedY.coerceAtLeast(firstTop + 1f)
                         )
                     )
-
-                    // Crisp silver liquid meniscus line at current progress
-                    if (clampedWaterY < botY - 2f) {
-                        drawLine(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.72f),
-                                    glow.waterSurface.copy(alpha = 0.85f),
-                                    Color.White.copy(alpha = 0.72f),
-                                    Color.Transparent
-                                )
-                            ),
-                            start = Offset(w * 0.08f, clampedWaterY),
-                            end = Offset(w * 0.92f, clampedWaterY),
-                            strokeWidth = 2.0f,
-                            cap = StrokeCap.Round
-                        )
-                    }
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.78f),
+                        start = Offset(0f, clampedY),
+                        end = Offset(w, clampedY),
+                        strokeWidth = 2.0f
+                    )
                 }
             }
 
-            // 3. Outer Fresnel glass rim along the continuous hose
-            drawPath(
-                path = hosePath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.34f),
-                        Color.White.copy(alpha = 0.16f),
-                        Color.White.copy(alpha = 0.09f)
-                    )
-                ),
-                style = Stroke(width = 1.6f, cap = StrokeCap.Round)
-            )
+            // 4. Crisp white circular outlines on all lesson bulges (brighter on active lesson)
+            bulges.forEach { b ->
+                val cy = (b.topY + b.bottomY) * 0.5f
+                val isLive = nowMillis in b.startMs..b.finishMs
+                drawCircle(
+                    color = Color.White.copy(alpha = if (isLive) 0.88f else 0.30f),
+                    radius = b.halfWidth,
+                    center = Offset(b.centerX, cy),
+                    style = Stroke(width = if (isLive) 2.2f else 1.3f)
+                )
+            }
         }
 
-        // Lesson bulge interactive overlays
+        // Interactive circular lesson content
         bulges.forEach { bulge ->
             val ev = bulge.event
             val isLive = nowMillis in bulge.startMs..bulge.finishMs
-            val isDone = nowMillis > bulge.finishMs
-            val boxW = with(density) { (bulge.halfWidth * 2f).toDp() }
-            val boxH = with(density) { (bulge.bottomY - bulge.topY).toDp() }
+            val boxSizeDp = with(density) { (bulge.halfWidth * 2f).toDp() }
             val leftPx = (bulge.centerX - bulge.halfWidth).roundToInt()
             val topPx = bulge.topY.roundToInt()
 
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressed by interactionSource.collectIsPressedAsState()
+            val scale by animateFloatAsState(
+                targetValue = if (pressed) 0.92f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                label = "circle_lesson_press"
+            )
+
             val startStr = ev.startAt.parseLongDate().formatToTime()
-            val finishStr = ev.finishAt.parseLongDate().formatToTime()
             val room = ev.roomNumber?.takeIf { it.isNotBlank() } ?: ev.place?.takeIf { it.isNotBlank() }
             val firstMark = ev.marks?.firstOrNull()?.value
-            val compactMode = bulgeH < with(density) { 54.dp.toPx() }
+            val compact = circleRadiusPx < with(density) { 36.dp.toPx() }
 
-            Row(
+            Box(
                 modifier = Modifier
                     .offset { IntOffset(leftPx, topPx) }
-                    .size(boxW, boxH)
-                    .clip(RoundedCornerShape(28.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        soundPlayer.play(CosmicSound.WaterSpread)
-                        selectedEvent = ev
+                    .size(boxSizeDp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
                     }
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null
+                        ) {
+                            soundPlayer.play(CosmicSound.WaterSpread)
+                            selectedEvent = ev
+                        }
+                        .padding(horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    if (bulge.lessonIndex != null) {
+                    if (bulge.lessonIndex != null && !compact) {
                         Text(
                             text = "${bulge.lessonIndex}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFeatureSettings = "tnum",
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = if (isLive) Color.White else Color.White.copy(alpha = 0.42f),
-                            modifier = Modifier.width(18.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = ev.subjectName ?: ev.title ?: stringResource(R.string.event),
-                            style = (if (compactMode) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall)
-                                .copy(fontWeight = FontWeight.SemiBold),
-                            color = when {
-                                isLive -> Color.White
-                                isDone -> Color.White.copy(alpha = 0.88f)
-                                else -> Color.White.copy(alpha = 0.78f)
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val meta = buildString {
-                            append("$startStr–$finishStr")
-                            if (!room.isNullOrBlank()) {
-                                append(" · ")
-                                append(room)
-                            }
-                        }
-                        Text(
-                            text = meta,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = if (compactMode) 10.sp else 11.sp,
+                                fontSize = 9.sp,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = if (isLive) glow.waterSurface else Color.White.copy(alpha = 0.52f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = Color.White.copy(alpha = 0.48f)
                         )
                     }
+                    Text(
+                        text = ev.subjectName ?: ev.title ?: stringResource(R.string.event),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = if (compact) 10.sp else 11.sp,
+                            lineHeight = if (compact) 11.sp else 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = if (!room.isNullOrBlank()) "$startStr · $room" else startStr,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (isLive) Color.White else Color.White.copy(alpha = 0.56f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
                 }
 
+                // Crisp circular grade badge on top-right rim of the lesson circle
                 if (!firstMark.isNullOrBlank()) {
                     val markColor = when (firstMark.trim()) {
                         "5" -> Color(0xFF69F0AE)
@@ -430,16 +449,17 @@ fun LiquidHoseSchedule(
                     }
                     Box(
                         modifier = Modifier
-                            .padding(start = 8.dp)
-                            .size(if (compactMode) 24.dp else 28.dp)
+                            .align(Alignment.TopEnd)
+                            .size(22.dp)
                             .clip(CircleShape)
-                            .background(markColor.copy(alpha = 0.16f))
-                            .border(0.75.dp, markColor.copy(alpha = 0.50f), CircleShape),
+                            .background(Color.Black)
+                            .border(1.dp, markColor, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = firstMark,
-                            style = MaterialTheme.typography.labelMedium.copy(
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum"
                             ),
@@ -450,34 +470,45 @@ fun LiquidHoseSchedule(
             }
         }
 
-        // Seamless break neck labels
-        waists.forEach { waist ->
-            val boxW = with(density) { (waist.halfWidth * 2f).toDp() }
-            val boxH = with(density) { (waist.bottomY - waist.topY).toDp() }
-            val leftPx = (waist.centerX - waist.halfWidth).roundToInt()
-            val topPx = waist.topY.roundToInt()
-            val brk = waist.breakInfo
-            val label = if (brk.isActive) {
-                "${brk.durationMinutes}м · ${formatRemainingBreakShort(brk.remainingSeconds)}"
-            } else {
-                "${brk.durationMinutes} мин"
-            }
+        // Break pills anchored cleanly at midpoint of the thin cable bridges
+        if (showBreaks && bulges.size > 1) {
+            for (idx in 0 until bulges.lastIndex) {
+                val a = bulges[idx]
+                val b = bulges[idx + 1]
+                val brk = computeBreakInfo(a.finishMs, b.startMs, nowMillis) ?: continue
+                val midX = (a.centerX + b.centerX) * 0.5f
+                val midY = ((a.topY + a.bottomY) * 0.5f + (b.topY + b.bottomY) * 0.5f) * 0.5f
+                val pillW = with(density) { 46.dp.toPx() }
+                val pillH = with(density) { 18.dp.toPx() }
+                val label = if (brk.isActive) {
+                    formatRemainingBreakShort(brk.remainingSeconds)
+                } else {
+                    "${brk.durationMinutes}м"
+                }
 
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(leftPx, topPx) }
-                    .size(boxW, boxH),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = if (brk.isActive) glow.waterSurface else Color.White.copy(alpha = 0.45f),
-                    maxLines = 1
-                )
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset((midX - pillW * 0.5f).roundToInt(), (midY - pillH * 0.5f).roundToInt()) }
+                        .size(46.dp, 18.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color.Black)
+                        .border(
+                            0.75.dp,
+                            Color.White.copy(alpha = if (brk.isActive) 0.85f else 0.28f),
+                            RoundedCornerShape(9.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (brk.isActive) Color.White else Color.White.copy(alpha = 0.65f),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -493,106 +524,4 @@ fun LiquidHoseSchedule(
             }
         )
     }
-}
-
-private fun buildContinuousHosePath(
-    path: Path,
-    bulges: List<HoseBulge>,
-    waists: List<HoseWaist>,
-) {
-    path.reset()
-    val first = bulges.first()
-    val last = bulges.last()
-    val capCurve = ((first.bottomY - first.topY) * 0.28f).coerceAtMost(24f)
-
-    // Start at top-center dome of first bulge
-    path.moveTo(first.centerX, first.topY)
-    path.cubicTo(
-        first.centerX + first.halfWidth * 0.65f, first.topY,
-        first.centerX + first.halfWidth, first.topY + capCurve * 0.4f,
-        first.centerX + first.halfWidth, first.topY + capCurve
-    )
-
-    // Trace RIGHT wall down through every bulge and waist seamlessly
-    for (i in bulges.indices) {
-        val b = bulges[i]
-        val bMidY = (b.topY + b.bottomY) * 0.5f
-        val bRight = b.centerX + b.halfWidth
-        val endCurveY = b.bottomY - capCurve * 0.6f
-
-        path.lineTo(bRight, endCurveY.coerceAtLeast(bMidY))
-
-        if (i < bulges.lastIndex) {
-            val next = bulges[i + 1]
-            val waist = waists.getOrNull(i)
-            val neckX = (waist?.centerX ?: ((b.centerX + next.centerX) * 0.5f)) +
-                (waist?.halfWidth ?: (b.halfWidth * 0.40f))
-            val neckMidY = ((waist?.topY ?: b.bottomY) + (waist?.bottomY ?: next.topY)) * 0.5f
-
-            // Pinch inward into break neck
-            path.cubicTo(
-                bRight, b.bottomY,
-                neckX, (b.bottomY + neckMidY) * 0.5f,
-                neckX, neckMidY
-            )
-            // Expand outward into next lesson bulge
-            val nextRight = next.centerX + next.halfWidth
-            path.cubicTo(
-                neckX, (neckMidY + next.topY) * 0.5f,
-                nextRight, next.topY,
-                nextRight, next.topY + capCurve * 0.6f
-            )
-        }
-    }
-
-    // Bottom rounded dome
-    val botCapY = last.bottomY
-    path.cubicTo(
-        last.centerX + last.halfWidth, botCapY - capCurve * 0.3f,
-        last.centerX + last.halfWidth * 0.65f, botCapY,
-        last.centerX, botCapY
-    )
-    path.cubicTo(
-        last.centerX - last.halfWidth * 0.65f, botCapY,
-        last.centerX - last.halfWidth, botCapY - capCurve * 0.3f,
-        last.centerX - last.halfWidth, botCapY - capCurve * 0.6f
-    )
-
-    // Trace LEFT wall back up through every bulge and waist seamlessly
-    for (i in bulges.lastIndex downTo 0) {
-        val b = bulges[i]
-        val bLeft = b.centerX - b.halfWidth
-        val bMidY = (b.topY + b.bottomY) * 0.5f
-        val topCurveY = b.topY + capCurve * 0.6f
-
-        path.lineTo(bLeft, topCurveY.coerceAtMost(bMidY))
-
-        if (i > 0) {
-            val prev = bulges[i - 1]
-            val waist = waists.getOrNull(i - 1)
-            val neckX = (waist?.centerX ?: ((prev.centerX + b.centerX) * 0.5f)) -
-                (waist?.halfWidth ?: (b.halfWidth * 0.40f))
-            val neckMidY = ((waist?.topY ?: prev.bottomY) + (waist?.bottomY ?: b.topY)) * 0.5f
-
-            path.cubicTo(
-                bLeft, b.topY,
-                neckX, (b.topY + neckMidY) * 0.5f,
-                neckX, neckMidY
-            )
-            val prevLeft = prev.centerX - prev.halfWidth
-            path.cubicTo(
-                neckX, (neckMidY + prev.bottomY) * 0.5f,
-                prevLeft, prev.bottomY,
-                prevLeft, prev.bottomY - capCurve * 0.6f
-            )
-        }
-    }
-
-    // Close top-left dome back to top-center
-    path.cubicTo(
-        first.centerX - first.halfWidth, first.topY + capCurve * 0.4f,
-        first.centerX - first.halfWidth * 0.65f, first.topY,
-        first.centerX, first.topY
-    )
-    path.close()
 }

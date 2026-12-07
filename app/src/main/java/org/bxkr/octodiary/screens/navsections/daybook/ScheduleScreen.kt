@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,7 +47,6 @@ import org.bxkr.octodiary.components.settings.CommonPrefs
 import org.bxkr.octodiary.demoScheduleDate
 import org.bxkr.octodiary.formatToDay
 import org.bxkr.octodiary.get
-import org.bxkr.octodiary.isDateBetween
 import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.models.events.Event
@@ -55,13 +55,16 @@ import org.bxkr.octodiary.parseLongDate
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.concurrent.TimeUnit
 
 val updatedScheduleLive = MutableLiveData(true)
 val daySelectedLive = MutableLiveData<Date>()
+
+private const val TOTAL_PAGER_DAYS = 365
+private const val CENTER_PAGER_DAY = 182
 
 /**
  * Computes the 7 consecutive [Date]s of the week containing [anchorDate], avoiding
@@ -87,21 +90,43 @@ fun computeWeekDays(anchorDate: Date, weekStartsAlwaysMonday: Boolean): List<Dat
     }
 }
 
+fun offsetDateByDays(base: Date, days: Int): Date {
+    return Calendar.getInstance().apply {
+        time = base
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        add(Calendar.DAY_OF_YEAR, days)
+    }.time
+}
+
+private fun normalizeNoon(date: Date): Long {
+    return Calendar.getInstance().apply {
+        time = date
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
 @Composable
 fun ScheduleScreen() {
     val updateTick by updatedScheduleLive.observeAsState(true)
     val context = LocalContext.current
     val isDemo = context.isDemo
+    val todayDate = remember(isDemo) { if (!isDemo) Date() else demoScheduleDate }
     val showOnlyPlan = context.mainPrefs.get(CommonPrefs.showOnlyPlan.prefKey) ?: false
     val weekStartsAlwaysMonday =
         context.mainPrefs.get(CommonPrefs.weekStartsAlwaysMonday.prefKey) ?: false
-    val selectedDate by daySelectedLive.observeAsState(if (!isDemo) Date() else demoScheduleDate)
+    val selectedDate by daySelectedLive.observeAsState(todayDate)
 
     key(updateTick) {
         val personalEvents = remember(updateTick) {
             LocalEventsStore.load(context).map { it.toScheduleEvent() }
         }
-        val eventCalendar = remember(DataService.eventCalendar, personalEvents, showOnlyPlan) {
+        val initialEvents = remember(DataService.eventCalendar, personalEvents, showOnlyPlan) {
             val combined = (DataService.eventCalendar + personalEvents).sortedBy {
                 it.startAt.parseLongDate().time
             }
@@ -111,13 +136,21 @@ fun ScheduleScreen() {
         Column(Modifier.fillMaxSize()) {
             CalendarBar(
                 selectedDate = selectedDate,
+                todayDate = todayDate,
                 weekStartsAlwaysMonday = weekStartsAlwaysMonday,
                 onDateSelected = { newDate ->
                     daySelectedLive.value = newDate
+                },
+                onPrevWeek = {
+                    daySelectedLive.value = offsetDateByDays(selectedDate, -7)
+                },
+                onNextWeek = {
+                    daySelectedLive.value = offsetDateByDays(selectedDate, 7)
                 }
             )
             WeekPager(
-                eventsLoaded = eventCalendar,
+                anchorBaseDate = todayDate,
+                eventsLoaded = initialEvents,
                 personalEvents = personalEvents,
                 showOnlyPlan = showOnlyPlan,
                 selectedDate = selectedDate,
@@ -133,6 +166,7 @@ fun ScheduleScreen() {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WeekPager(
+    anchorBaseDate: Date,
     eventsLoaded: List<Event>,
     personalEvents: List<Event>,
     showOnlyPlan: Boolean,
@@ -142,88 +176,97 @@ fun WeekPager(
 ) {
     val context = LocalContext.current
     val isDemo = context.isDemo
-    var events by remember(eventsLoaded) { mutableStateOf(eventsLoaded) }
-    var isLoadingNewEvents by remember { mutableStateOf(false) }
-    var weekLoadError by remember { mutableStateOf<String?>(null) }
-    var currentDateRange by remember { mutableStateOf(DataService.eventsRange) }
     val showNumbers = context.mainPrefs.get(CommonPrefs.showLessonNumbers.prefKey) ?: true
     val showBreaks = areBreaksShown()
 
-    val weekDays = remember(selectedDate.formatToDay(), weekStartsAlwaysMonday) {
-        computeWeekDays(selectedDate, weekStartsAlwaysMonday)
+    // Multi-week cache keyed by week-start yyyy-MM-dd
+    val weekCache = remember(eventsLoaded, weekStartsAlwaysMonday) {
+        mutableStateMapOf<String, List<Event>>().apply {
+            val defaultStartKey = computeWeekDays(anchorBaseDate, weekStartsAlwaysMonday)
+                .first().formatToDay()
+            put(defaultStartKey, eventsLoaded)
+        }
     }
-    val selectedIndex = remember(weekDays, selectedDate.formatToDay()) {
-        weekDays.indexOfFirst { it.formatToDay() == selectedDate.formatToDay() }.coerceIn(0, 6)
+    var loadingWeekKey by remember { mutableStateOf<String?>(null) }
+    var weekLoadError by remember { mutableStateOf<String?>(null) }
+
+    val baseNoon = remember(anchorBaseDate.formatToDay()) { normalizeNoon(anchorBaseDate) }
+    val selectedPage = remember(selectedDate.formatToDay(), baseNoon) {
+        val diffDays = TimeUnit.MILLISECONDS.toDays(normalizeNoon(selectedDate) - baseNoon).toInt()
+        (CENTER_PAGER_DAY + diffDays).coerceIn(0, TOTAL_PAGER_DAYS - 1)
     }
 
     val dayPosition = rememberPagerState(
-        initialPage = selectedIndex,
-        pageCount = { 7 }
+        initialPage = selectedPage,
+        pageCount = { TOTAL_PAGER_DAYS }
     )
+    val latestSelectedPage by rememberUpdatedState(selectedPage)
 
-    val latestWeekDays by rememberUpdatedState(weekDays)
-    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
-
-    // 1. Tap on CalendarBar or DayChooser -> scroll pager to selectedIndex
-    LaunchedEffect(selectedIndex) {
-        if (dayPosition.currentPage != selectedIndex) {
-            dayPosition.animateScrollToPage(selectedIndex)
+    // 1. CalendarBar / arrow / DayChooser selection -> animate pager to target day
+    LaunchedEffect(selectedPage) {
+        if (dayPosition.currentPage != selectedPage) {
+            dayPosition.animateScrollToPage(selectedPage)
         }
     }
 
-    // 2. User swipe settles on a different page -> update Single Source of Truth
+    // 2. Swipe settled across days (or into next/previous week) -> update SSOT
     LaunchedEffect(dayPosition) {
         snapshotFlow { dayPosition.settledPage }.collect { settled ->
-            if (settled in 0..6 && settled != latestSelectedIndex) {
-                onDateSelected(latestWeekDays[settled])
+            if (settled != latestSelectedPage) {
+                val targetDate = offsetDateByDays(anchorBaseDate, settled - CENTER_PAGER_DAY)
+                onDateSelected(targetDate)
             }
         }
     }
 
-    val loadWeekForDate: (Date) -> Unit = { date ->
-        weekLoadError = null
-        isLoadingNewEvents = true
-        DataService.getEventWeek(
-            date = date,
-            weekStartsAlwaysMonday = weekStartsAlwaysMonday,
-            onError = { err ->
-                weekLoadError = err
-                isLoadingNewEvents = false
-            }
-        ) { eventsResponse, range ->
-            currentDateRange = range
-            val combined = (eventsResponse + personalEvents).sortedBy {
-                it.startAt.parseLongDate().time
-            }
-            events = if (showOnlyPlan) {
-                combined.filter { it.source == "PLAN" || it.authorId == "local" }
-            } else combined
-            isLoadingNewEvents = false
+    val fetchWeekIfNeeded: (Date) -> Unit = { targetDate ->
+        val weekStartKey = computeWeekDays(targetDate, weekStartsAlwaysMonday).first().formatToDay()
+        if (!isDemo && !weekCache.containsKey(weekStartKey) && loadingWeekKey != weekStartKey) {
+            loadingWeekKey = weekStartKey
             weekLoadError = null
+            DataService.getEventWeek(
+                date = targetDate,
+                weekStartsAlwaysMonday = weekStartsAlwaysMonday,
+                onError = { err ->
+                    weekLoadError = err
+                    loadingWeekKey = null
+                }
+            ) { eventsResponse, _ ->
+                val combined = (eventsResponse + personalEvents).sortedBy {
+                    it.startAt.parseLongDate().time
+                }
+                weekCache[weekStartKey] = if (showOnlyPlan) {
+                    combined.filter { it.source == "PLAN" || it.authorId == "local" }
+                } else combined
+                loadingWeekKey = null
+                weekLoadError = null
+            }
         }
     }
 
     LaunchedEffect(selectedDate.formatToDay()) {
-        if (selectedDate.isDateBetween(DataService.eventsRange) && currentDateRange != DataService.eventsRange) {
-            events = eventsLoaded
-            currentDateRange = DataService.eventsRange
-            weekLoadError = null
-        } else if (!selectedDate.isDateBetween(currentDateRange) && !isDemo) {
-            loadWeekForDate(selectedDate)
-        }
+        fetchWeekIfNeeded(selectedDate)
     }
 
     HorizontalPager(
         state = dayPosition,
         beyondBoundsPageCount = 1,
         modifier = Modifier.fillMaxSize()
-    ) { weekdayIndex ->
-        val date = weekDays[weekdayIndex]
-        val dayKey = date.formatToDay()
-        val dayEvents = remember(events, dayKey) {
-            events.filter { it.startAt.parseLongDate().formatToDay() == dayKey }
+    ) { page ->
+        val date = remember(page, anchorBaseDate) {
+            offsetDateByDays(anchorBaseDate, page - CENTER_PAGER_DAY)
         }
+        val dayKey = date.formatToDay()
+        val weekStartKey = remember(dayKey, weekStartsAlwaysMonday) {
+            computeWeekDays(date, weekStartsAlwaysMonday).first().formatToDay()
+        }
+        val weekEvents = weekCache[weekStartKey] ?: eventsLoaded
+        val dayEvents = remember(weekEvents, dayKey) {
+            weekEvents.filter { it.startAt.parseLongDate().formatToDay() == dayKey }
+        }
+        val isLoadingThisWeek = loadingWeekKey == weekStartKey
         val dateHeader = SimpleDateFormat("d MMMM, EEEE", LocalConfiguration.current.locales[0]).format(date)
+
         Column(
             Modifier
                 .fillMaxSize()
@@ -231,20 +274,20 @@ fun WeekPager(
         ) {
             KineticLetterText(
                 text = dateHeader,
-                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White.copy(alpha = 0.88f),
                 triggerKey = dayKey
             )
-            AnimatedVisibility(visible = isLoadingNewEvents) {
+            AnimatedVisibility(visible = isLoadingThisWeek) {
                 Box(Modifier.fillMaxSize()) {
                     CircularProgressIndicator(
                         Modifier.align(Alignment.Center),
-                        color = LocalAmoledGlow.current.primaryGlow
+                        color = Color.White
                     )
                 }
             }
-            AnimatedVisibility(visible = !isLoadingNewEvents && weekLoadError != null) {
+            AnimatedVisibility(visible = !isLoadingThisWeek && weekLoadError != null && !weekCache.containsKey(weekStartKey)) {
                 Column(
                     Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.Center,
@@ -254,11 +297,14 @@ fun WeekPager(
                     Spacer(Modifier.height(10.dp))
                     LiquidGlassButton(
                         text = stringResource(R.string.try_again),
-                        onClick = { loadWeekForDate(date) }
+                        onClick = {
+                            weekLoadError = null
+                            fetchWeekIfNeeded(date)
+                        }
                     )
                 }
             }
-            AnimatedVisibility(visible = !isLoadingNewEvents && weekLoadError == null) {
+            AnimatedVisibility(visible = !isLoadingThisWeek && (weekLoadError == null || weekCache.containsKey(weekStartKey))) {
                 if (dayEvents.isNotEmpty()) {
                     LiquidHoseSchedule(
                         dayEvents = dayEvents,
@@ -281,7 +327,7 @@ fun WeekPager(
                                     Icons.Rounded.WaterDrop,
                                     contentDescription = null,
                                     tint = Color.White.copy(alpha = 0.65f),
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(28.dp)
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 KineticLetterText(
