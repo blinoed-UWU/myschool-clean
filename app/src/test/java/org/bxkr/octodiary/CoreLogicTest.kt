@@ -297,6 +297,16 @@ class CoreLogicTest {
         assertNull(org.bxkr.octodiary.screens.navsections.marks.computeMarksNeededForTarget(emptyList(), 4.5, 5))
     }
 
+    @Test
+    fun nullableDateParsersAndTokenSanitizer_handleNullBlankAndDirtyInput() {
+        val nullStr: String? = null
+        assertNull(nullStr.parseFromDayOrNull())
+        assertNull("   ".parseLongDateOrNull())
+        assertEquals(0L, nullStr.parseLongDate().time)
+        assertEquals("abc.def.ghi", sanitizeHttpHeaderToken("  abc\r\n.def.ghi  "))
+        assertEquals("", sanitizeHttpHeaderToken("  \n\t  "))
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

@@ -185,6 +185,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashGuard.install(applicationContext)
         super.onCreate(savedInstanceState)
         OrganicSoundEngine.init(this)
         createNotificationChannel()
@@ -333,6 +334,29 @@ class MainActivity : FragmentActivity() {
     private fun MyApp(
         modifier: Modifier = Modifier,
     ) {
+        var pendingCrashLog by remember { mutableStateOf(CrashGuard.readLastCrash(this@MainActivity)) }
+        if (pendingCrashLog != null) {
+            CrashRecoveryScreen(
+                crashLog = pendingCrashLog!!,
+                onRetry = {
+                    CrashGuard.clearLastCrash(this@MainActivity)
+                    pendingCrashLog = null
+                },
+                onClearCacheAndRetry = {
+                    CrashGuard.clearLastCrash(this@MainActivity)
+                    cachePrefs.clear()
+                    DataService.reset()
+                    pendingCrashLog = null
+                },
+                onLogOut = {
+                    CrashGuard.clearLastCrash(this@MainActivity)
+                    pendingCrashLog = null
+                    logOut("Crash recovery logout")
+                }
+            )
+            return
+        }
+
         LaunchedEffect(Unit) {
             if (screenLive.value == null) {
                 screenLive.value = if (authPrefs.get<Boolean>("auth") == true) {
@@ -502,7 +526,7 @@ class MainActivity : FragmentActivity() {
                                             DropdownMenu(
                                                 expanded = expanded,
                                                 onDismissRequest = { expanded = false },
-                                                modifier = Modifier.background(Color(0xF00B111C))
+                                                modifier = Modifier.background(Color(0xF50A0A0A))
                                             ) {
                                                 contentDependentAction?.invoke()
                                             }
@@ -523,7 +547,7 @@ class MainActivity : FragmentActivity() {
                                         DropdownMenu(
                                             expanded = expanded,
                                             onDismissRequest = { expanded = false },
-                                            modifier = Modifier.background(Color(0xF00B111C))
+                                            modifier = Modifier.background(Color(0xF50A0A0A))
                                         ) {
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.log_in_by_token)) },
@@ -607,12 +631,14 @@ class MainActivity : FragmentActivity() {
                                     }
                                     soundPlayer.play(itemSound)
                                     showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
-                                    navController.navigate(section.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                                    runCatching {
+                                        navController.navigate(section.route) {
+                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                saveState = true
+                                            }
+                                            launchSingleTop = true
+                                            restoreState = true
                                         }
-                                        launchSingleTop = true
-                                        restoreState = true
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),

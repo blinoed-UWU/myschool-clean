@@ -69,10 +69,10 @@ fun DraggableLiquidGlassBar(
 
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val hapticsEnabled = runCatching {
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        OrganicSoundEngine.isHapticsEnabled(ctx)
-    }.getOrDefault(true)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val hapticsEnabled = remember(ctx) {
+        runCatching { OrganicSoundEngine.isHapticsEnabled(ctx) }.getOrDefault(true)
+    }
 
     var barWidthPx by remember { mutableIntStateOf(0) }
     var isDragging by remember { mutableStateOf(false) }

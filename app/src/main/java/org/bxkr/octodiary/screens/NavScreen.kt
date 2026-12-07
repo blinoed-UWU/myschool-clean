@@ -122,6 +122,7 @@ import org.bxkr.octodiary.network.interfaces.MainSchoolAPI
 import org.bxkr.octodiary.network.interfaces.SchoolSessionAPI
 import org.bxkr.octodiary.network.interfaces.SecondaryAPI
 import org.bxkr.octodiary.notificationPrefs
+import org.bxkr.octodiary.sanitizeHttpHeaderToken
 import org.bxkr.octodiary.save
 import org.bxkr.octodiary.screenLive
 import org.bxkr.octodiary.sumLists
@@ -164,9 +165,10 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
 
         Surface(modifier.fillMaxSize(), color = Color.Transparent) {
             if (mainPrefs.get<Boolean>("has_pin") != true || pinFinished.value) {
-                val savedToken = authPrefs.get<String>("access_token")
+                val rawToken = authPrefs.get<String>("access_token")
+                val savedToken = sanitizeHttpHeaderToken(rawToken)
                 val savedSubsystem = authPrefs.get<Int>("subsystem")
-                if (savedToken.isNullOrBlank() || savedSubsystem == null || savedSubsystem !in Diary.values().indices) {
+                if (savedToken.isBlank() || savedSubsystem == null || savedSubsystem !in Diary.values().indices) {
                     LaunchedEffect(Unit) {
                         screenLive.postValue(Screen.Login)
                     }
@@ -268,7 +270,10 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                                 progress = progressParam
                             }
                             runCatching {
-                                val value = DataService::class.java.getDeclaredField(name).get(DataService)
+                                val field = DataService::class.java.getDeclaredField(name).apply {
+                                    isAccessible = true
+                                }
+                                val value = field.get(DataService)
                                 if (value != null) {
                                     cachePrefs.save(
                                         name to gson.toJson(value),
@@ -341,35 +346,40 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
 }
 
 fun FragmentActivity.registerNotifier() {
-    val context = this
-    val enabled = notificationPrefs.get<Boolean>("enabled") ?: true
-    val pendingIntent = PendingIntent.getBroadcast(
-        context,
-        0,
-        Intent(context, UpdateReceiver::class.java),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-    val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    if (!enabled || context.isDemo) {
-        alarmManager.cancel(pendingIntent)
-        return
-    }
-    if (notificationPrefs.get<Long>("student_id") == null && DataService.hasProfile && DataService.hasMarksSubject) {
-        notificationPrefs.save(
-            "student_id" to DataService.profile.children[DataService.currentProfile].studentId,
-            "mark_ids" to Gson().toJson(sumLists(
-                DataService.marksSubject.map { it.currentPeriod?.marks?.map { m -> m.id } }
-            )),
-            "total_count" to 0
+    runCatching {
+        val context = this
+        val enabled = notificationPrefs.get<Boolean>("enabled") ?: true
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, UpdateReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        if (!enabled || context.isDemo) {
+            alarmManager.cancel(pendingIntent)
+            return
+        }
+        val child = if (DataService.hasProfile) {
+            DataService.profile.children.getOrNull(DataService.currentProfile)
+        } else null
+        if (notificationPrefs.get<Long>("student_id") == null && child != null && DataService.hasMarksSubject) {
+            notificationPrefs.save(
+                "student_id" to child.studentId,
+                "mark_ids" to Gson().toJson(sumLists(
+                    DataService.marksSubject.map { it.currentPeriod?.marks?.map { m -> m.id }.orEmpty() }
+                )),
+                "total_count" to 0
+            )
+        }
+        val intervalMinutes = (notificationPrefs.get<Int>("interval_minutes") ?: 15).coerceAtLeast(1)
+        alarmManager.setInexactRepeating(
+            AlarmManager.RTC_WAKEUP,
+            Calendar.getInstance().timeInMillis + intervalMinutes * 60_000L,
+            intervalMinutes * 60_000L,
+            pendingIntent
         )
     }
-    val intervalMinutes = (notificationPrefs.get<Int>("interval_minutes") ?: 15).coerceAtLeast(1)
-    alarmManager.setInexactRepeating(
-        AlarmManager.RTC_WAKEUP,
-        Calendar.getInstance().timeInMillis + intervalMinutes * 60_000L,
-        intervalMinutes * 60_000L,
-        pendingIntent
-    )
 }
 
 @Composable

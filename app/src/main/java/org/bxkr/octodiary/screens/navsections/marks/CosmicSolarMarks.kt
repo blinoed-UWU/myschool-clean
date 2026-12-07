@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -73,7 +74,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -85,9 +85,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import org.bxkr.octodiary.DataService
+import org.bxkr.octodiary.LocalActivity
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.rememberSoundPlayer
@@ -133,11 +134,22 @@ fun CosmicSolarMarks(
     var inspectedEmptyPlanet by remember { mutableStateOf<Pair<SolarPlanet, Double>?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    @Suppress("DEPRECATION")
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
+    val activity = LocalActivity.current
+    var isResumed by remember(activity) {
+        mutableStateOf(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(Unit) {
         contentDependentActionLive.postValue { DateMarkFilter(state = filterState) }
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    }
+    LaunchedEffect(isResumed) {
+        if (isResumed) {
             nowMillis = System.currentTimeMillis()
             while (true) {
                 delay(REALTIME_TICK_MS)

@@ -2,7 +2,7 @@ package org.bxkr.octodiary.models.marklistsubject
 
 
 import com.google.gson.annotations.SerializedName
-import org.bxkr.octodiary.parseFromDay
+import org.bxkr.octodiary.parseFromDayOrNull
 import java.util.Date
 
 data class MarkListSubjectItem(
@@ -24,7 +24,9 @@ data class MarkListSubjectItem(
     val currentPeriod: Period?
         get() =
             periods?.firstOrNull {
+                val start = it.startIso.parseFromDayOrNull() ?: return@firstOrNull false
+                val end = it.endIso.parseFromDayOrNull() ?: return@firstOrNull false
                 val currentDate = Date()
-                (it.startIso.parseFromDay() < currentDate) and (it.endIso.parseFromDay() > currentDate)
+                (start < currentDate) && (end > currentDate)
             }
 }

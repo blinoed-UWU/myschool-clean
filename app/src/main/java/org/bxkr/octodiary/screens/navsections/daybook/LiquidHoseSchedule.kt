@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -48,9 +49,9 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import org.bxkr.octodiary.LocalActivity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -145,16 +146,23 @@ fun LiquidHoseSchedule(
         )
     }
 
-    @Suppress("DEPRECATION")
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(dayKey, isDemo, lifecycleOwner) {
-        if (!isDemo) {
-            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    val activity = LocalActivity.current
+    var isResumed by remember(activity) {
+        mutableStateOf(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(dayKey, isDemo, isResumed) {
+        if (!isDemo && isResumed) {
+            nowMillis = System.currentTimeMillis()
+            while (true) {
+                delay(15_000L)
                 nowMillis = System.currentTimeMillis()
-                while (true) {
-                    delay(15_000L)
-                    nowMillis = System.currentTimeMillis()
-                }
             }
         }
     }

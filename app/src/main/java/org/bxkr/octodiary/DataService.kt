@@ -241,7 +241,9 @@ object DataService {
     }
 
     private fun currentRoleHeader(): String {
-        val type = if (hasProfile) profile.profile.type.lowercase() else ""
+        val type = if (hasProfile) {
+            runCatching { profile.profile?.type?.lowercase().orEmpty() }.getOrDefault("")
+        } else ""
         return if (type.contains("parent") || type.contains("representative")) {
             NetworkService.MESRole.PARENT
         } else {
@@ -301,7 +303,7 @@ object DataService {
             expandFields = "homework,marks",
             mesRole = currentRoleHeader()
         ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) { body ->
-            eventCalendar = body.response
+            eventCalendar = body.response.orEmpty()
             eventsRange = listOf(startDate.time.time, endDate.time.time)
             hasEventCalendar = true
             onUpdated()
@@ -349,7 +351,7 @@ object DataService {
                 }
             }
         ) { body ->
-            listener(body.response, listOf(startDate.time.time, endDate.time.time))
+            listener(body.response.orEmpty(), listOf(startDate.time.time, endDate.time.time))
         }
     }
 
@@ -465,12 +467,13 @@ object DataService {
 
         mainSchoolApi.profile(token)
             .baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
-                if (it.children.isEmpty()) {
+                val kids = runCatching { it.children }.getOrNull().orEmpty()
+                if (kids.isEmpty()) {
                     loadError.value = "В профиле не найдены привязанные ученики"
                     loadingStarted = false
                 } else {
                     profile = it
-                    if (currentProfile !in profile.children.indices) currentProfile = 0
+                    if (currentProfile !in kids.indices) currentProfile = 0
                     hasProfile = true
                     onUpdated()
                 }
@@ -528,7 +531,7 @@ object DataService {
             }.formatToDay(),
             toDate = Date().formatToDay()
         ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
-            marksDate = it
+            marksDate = MarkListDate(runCatching { it.payload }.getOrNull().orEmpty())
             hasMarksDate = true
             onUpdated()
         }
@@ -542,7 +545,7 @@ object DataService {
             token,
             studentId = profile.children[currentProfile].studentId
         ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
-            marksSubject = it.payload
+            marksSubject = runCatching { it.payload }.getOrNull().orEmpty()
             hasMarksSubject = true
             onUpdated()
         }
@@ -561,7 +564,7 @@ object DataService {
                 time
             }.formatToDay()
         ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
-            homeworks = it.payload
+            homeworks = runCatching { it.payload }.getOrNull().orEmpty()
             hasHomeworks = true
             onUpdated()
         }
@@ -610,12 +613,26 @@ object DataService {
         assert(this::token.isInitialized)
         assert(this::profile.isInitialized)
 
+        val child = runCatching { profile.children.getOrNull(currentProfile) }.getOrNull()
+        val schoolId = runCatching { child?.school?.id }.getOrNull()
+        if (child == null || schoolId == null) {
+            hasSchoolInfo = true
+            onUpdated()
+            return
+        }
+
         mainSchoolApi.schoolInfo(
             token,
-            schoolId = profile.children[currentProfile].school.id,
-            classUnitId = profile.children[currentProfile].classUnitId,
-            studentId = profile.children[currentProfile].studentId
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+            schoolId = schoolId,
+            classUnitId = child.classUnitId,
+            studentId = child.studentId
+        ).baseEnqueue({ _, _, _ ->
+            hasSchoolInfo = true
+            onUpdated()
+        }, { _, _ ->
+            hasSchoolInfo = true
+            onUpdated()
+        }) {
             schoolInfo = it
             hasSchoolInfo = true
             onUpdated()
@@ -877,6 +894,11 @@ object DataService {
 
     fun refreshToken(context: Context, onUpdated: () -> Unit) {
         assert(this::token.isInitialized)
+        val cleanToken = sanitizeHttpHeaderToken(token)
+        if (cleanToken.isNotEmpty() && cleanToken != token) {
+            token = cleanToken
+            context.authPrefs.saveSync("access_token" to cleanToken)
+        }
 
         // Fresh token with more than 6 hours remaining does not need refresh on initial entry
         val remainingSec = token.jwtRemainingSeconds()
@@ -1158,12 +1180,12 @@ object DataService {
             fields.forEach { field ->
                 val raw = get(field.name)
                 if (raw.isBlank()) return false
-                val javaField = javaClass.getDeclaredField(field.name)
+                val javaField = javaClass.getDeclaredField(field.name).apply { isAccessible = true }
                 val parsed = gson.fromJson<Any?>(raw, javaField.genericType) ?: return false
                 parsedValues.add(field.name to parsed)
             }
             parsedValues.forEach { (name, value) ->
-                javaClass.getDeclaredField(name).set(this, value)
+                javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
                 stateByFieldName[name]?.set(true)
             }
             // Optional extended fields from cache if available

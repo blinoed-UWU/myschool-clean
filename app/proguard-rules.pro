@@ -103,4 +103,5 @@
 
 ##---------------End: proguard configuration for Gson  ----------
 
--keep class org.bxkr.octodiary.models.** { *; }
+-keep class org.bxkr.octodiary.models.** { <fields>; <methods>; }
+-keep interface org.bxkr.octodiary.network.interfaces.** { *; }

@@ -227,61 +227,83 @@ inline fun <reified T> Call<T>.baseEnqueue(
     noinline errorFunction: ((errorBody: ResponseBody, httpCode: Int, className: String?) -> Unit) = { _, _, _ -> },
     noinline noConnectionFunction: ((t: Throwable, className: String?) -> Unit) = { _, _ -> },
     noinline function: (body: T) -> Unit,
-) = enqueue(object : Callback<T> {
-    override fun onResponse(
-        call: Call<T>,
-        response: Response<T>,
-    ) {
-        val body = response.body()
-        if (response.isSuccessful && body != null) {
-            function(body)
-        } else {
-            val errBody = response.errorBody()
-            if (errBody != null) {
-                errorFunction(errBody, response.code(), T::class.simpleName)
-            } else {
-                noConnectionFunction(
-                    IllegalStateException("HTTP ${response.code()} with empty body"),
-                    T::class.simpleName
-                )
+) {
+    try {
+        enqueue(object : Callback<T> {
+            override fun onResponse(
+                call: Call<T>,
+                response: Response<T>,
+            ) {
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    try {
+                        function(body)
+                    } catch (t: Throwable) {
+                        noConnectionFunction(t, T::class.simpleName)
+                    }
+                } else {
+                    val errBody = response.errorBody()
+                    if (errBody != null) {
+                        runCatching { errorFunction(errBody, response.code(), T::class.simpleName) }
+                            .onFailure { noConnectionFunction(it, T::class.simpleName) }
+                    } else {
+                        noConnectionFunction(
+                            IllegalStateException("HTTP ${response.code()} with empty body"),
+                            T::class.simpleName
+                        )
+                    }
+                }
             }
-        }
-    }
 
-    override fun onFailure(call: Call<T>, t: Throwable) {
+            override fun onFailure(call: Call<T>, t: Throwable) {
+                noConnectionFunction(t, T::class.simpleName)
+            }
+        })
+    } catch (t: Throwable) {
         noConnectionFunction(t, T::class.simpleName)
     }
-})
+}
 
 inline fun <reified T> Call<T>.baseEnqueueOrNull(
     noinline errorFunction: ((errorBody: ResponseBody, httpCode: Int, className: String?) -> Unit) = { _, _, _ -> },
     noinline noConnectionFunction: ((t: Throwable, className: String?) -> Unit) = { _, _ -> },
     noinline function: (body: T?) -> Unit,
-) = enqueue(object : Callback<T> {
-    override fun onResponse(
-        call: Call<T>,
-        response: Response<T>,
-    ) {
-        val body = response.body()
-        if (response.isSuccessful) {
-            function(body)
-        } else {
-            val errBody = response.errorBody()
-            if (errBody != null) {
-                errorFunction(errBody, response.code(), T::class.simpleName)
-            } else {
-                noConnectionFunction(
-                    IllegalStateException("HTTP ${response.code()}"),
-                    T::class.simpleName
-                )
+) {
+    try {
+        enqueue(object : Callback<T> {
+            override fun onResponse(
+                call: Call<T>,
+                response: Response<T>,
+            ) {
+                val body = response.body()
+                if (response.isSuccessful) {
+                    try {
+                        function(body)
+                    } catch (t: Throwable) {
+                        noConnectionFunction(t, T::class.simpleName)
+                    }
+                } else {
+                    val errBody = response.errorBody()
+                    if (errBody != null) {
+                        runCatching { errorFunction(errBody, response.code(), T::class.simpleName) }
+                            .onFailure { noConnectionFunction(it, T::class.simpleName) }
+                    } else {
+                        noConnectionFunction(
+                            IllegalStateException("HTTP ${response.code()}"),
+                            T::class.simpleName
+                        )
+                    }
+                }
             }
-        }
-    }
 
-    override fun onFailure(call: Call<T>, t: Throwable) {
+            override fun onFailure(call: Call<T>, t: Throwable) {
+                noConnectionFunction(t, T::class.simpleName)
+            }
+        })
+    } catch (t: Throwable) {
         noConnectionFunction(t, T::class.simpleName)
     }
-})
+}
 
 inline fun <reified T> Call<T>.extendedEnqueue(
     noinline errorFunction: ((errorBody: ResponseBody, httpCode: Int, className: String?) -> Unit) = { _, _, _ -> },
@@ -331,12 +353,15 @@ fun DataService.baseInternalExceptionFunction(t: Throwable, className: String?) 
 fun Date.formatToDay(): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(this)
 
 /** Safely parses yyyy-MM-dd format [String] to [Date] **/
-fun String.parseFromDayOrNull(): Date? = runCatching {
-    SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { isLenient = false }.parse(this.take(10))
-}.getOrNull()
+fun String?.parseFromDayOrNull(): Date? {
+    val raw = this?.takeIf { it.isNotBlank() } ?: return null
+    return runCatching {
+        SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { isLenient = false }.parse(raw.take(10))
+    }.getOrNull()
+}
 
 /** Parses yyyy-MM-dd format [String] to [Date] with safe fallback **/
-fun String.parseFromDay(): Date = parseFromDayOrNull() ?: Date(0)
+fun String?.parseFromDay(): Date = parseFromDayOrNull() ?: Date(0)
 
 /** Formats [Date] to d MMMM format [String] **/
 @ReadOnlyComposable
@@ -367,20 +392,26 @@ fun Date.formatToWeekday(ctx: Context): String =
     SimpleDateFormat("EEEE", ctx.resources.configuration.locales[0]).format(this)
 
 /** Safely parses ISO-8601 [OffsetDateTime] string to [Date] **/
-fun String.parseLongDateOrNull(): Date? = runCatching {
-    Date(OffsetDateTime.parse(this).toInstant().toEpochMilli())
-}.getOrNull() ?: parseSimpleLongDateOrNull() ?: parseFromDayOrNull()
+fun String?.parseLongDateOrNull(): Date? {
+    val raw = this?.takeIf { it.isNotBlank() } ?: return null
+    return runCatching {
+        Date(OffsetDateTime.parse(raw).toInstant().toEpochMilli())
+    }.getOrNull() ?: raw.parseSimpleLongDateOrNull() ?: raw.parseFromDayOrNull()
+}
 
 /** Parses [String] of [OffsetDateTime] (very long with TZ) to [Date] **/
-fun String.parseLongDate(): Date = parseLongDateOrNull() ?: Date(0)
+fun String?.parseLongDate(): Date = parseLongDateOrNull() ?: Date(0)
 
 /** Safely parses long date without TZ to [Date] **/
-fun String.parseSimpleLongDateOrNull(): Date? = runCatching {
-    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).parse(this.take(19))
-}.getOrNull()
+fun String?.parseSimpleLongDateOrNull(): Date? {
+    val raw = this?.takeIf { it.isNotBlank() } ?: return null
+    return runCatching {
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).parse(raw.take(19))
+    }.getOrNull()
+}
 
 /** Parses [String] of long date without TZ to [Date] **/
-fun String.parseSimpleLongDate(): Date = parseSimpleLongDateOrNull() ?: Date(0)
+fun String?.parseSimpleLongDate(): Date = parseSimpleLongDateOrNull() ?: Date(0)
 
 /** Formats [Date] to human time [String] **/
 fun Date.formatToTime(): String = SimpleDateFormat("HH:mm", Locale.ROOT).format(this)
@@ -538,6 +569,10 @@ fun errorListenerForMessage(errorListener: (String) -> Unit): (errorBody: Respon
 
 val String.jwtPayload: Map<String, Any?>?
     get() = split(".").getOrNull(1)?.let { decodeJwtPayloadMap(it) }
+
+/** Strips non-HTTP-header characters (newlines, spaces, non-ASCII) from auth tokens. */
+fun sanitizeHttpHeaderToken(raw: String?): String =
+    raw?.trim()?.filter { it.code in 0x21..0x7E }.orEmpty()
 
 fun isLikelyJwt(candidate: String): Boolean {
     val trimmed = candidate.trim()

@@ -30,8 +30,8 @@ android {
         applicationId = "ru.myschool.clean"
         minSdk = 26
         targetSdk = 36
-        versionCode = 140
-        versionName = "3.4.0"
+        versionCode = 141
+        versionName = "3.4.1"
         archivesName = "myschool-clean-$versionName"
         buildConfigField("String", "GITHUB_REPO", "\"blinoed-UWU/myschool-clean\"")
 

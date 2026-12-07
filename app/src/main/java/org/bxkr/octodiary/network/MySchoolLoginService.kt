@@ -15,6 +15,7 @@ import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.network.NetworkService.MySchoolAPIConfig.LOGIN_PASSWORD_TEMPLATE
 import org.bxkr.octodiary.network.interfaces.SecondaryAPI
+import org.bxkr.octodiary.sanitizeHttpHeaderToken
 import org.bxkr.octodiary.saveSync
 import org.bxkr.octodiary.screenLive
 import org.bxkr.octodiary.screens.CallbackType
@@ -75,7 +76,7 @@ object MySchoolLoginService {
                     onError(t.message ?: "Ошибка сети при входе")
                 }
             ) { exchange ->
-                val jwt = exchange.token
+                val jwt = sanitizeHttpHeaderToken(exchange.token)
                 if (jwt.isBlank()) {
                     onError("Сервер вернул пустой токен авторизации")
                     return@baseEnqueue
@@ -102,10 +103,15 @@ object MySchoolLoginService {
         token: String,
         diary: Diary,
     ) {
+        val cleanToken = sanitizeHttpHeaderToken(token)
+        if (cleanToken.isBlank()) {
+            screenLive.value = Screen.Login
+            return
+        }
         context.authPrefs.saveSync(
             "auth" to true,
             "subsystem" to diary.ordinal,
-            "access_token" to token.trim(),
+            "access_token" to cleanToken,
             "pending_diary" to null,
             "state" to null
         )
