@@ -16,7 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import org.bxkr.octodiary.LocalActivity
+import androidx.lifecycle.LifecycleOwner
 import kotlin.math.hypot
 import kotlin.math.tanh
 
@@ -85,10 +85,10 @@ fun ProvideGyroscopeTilt(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val activity = LocalActivity.current
+    val lifecycleOwner = context as? LifecycleOwner
     var tilt by remember { mutableStateOf(GyroTilt()) }
 
-    DisposableEffect(enabled, activity, context) {
+    DisposableEffect(enabled, lifecycleOwner, context) {
         if (!enabled) {
             tilt = GyroTilt()
             onDispose { }
@@ -152,21 +152,28 @@ fun ProvideGyroscopeTilt(
                     runCatching { sensorManager.unregisterListener(listener) }
                 }
 
-                if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    register()
-                }
-                val observer = LifecycleEventObserver { _, event ->
-                    when (event) {
-                        Lifecycle.Event.ON_RESUME -> register()
-                        Lifecycle.Event.ON_PAUSE -> unregister()
-                        else -> Unit
+                if (lifecycleOwner != null) {
+                    if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        register()
                     }
-                }
-                activity.lifecycle.addObserver(observer)
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> register()
+                            Lifecycle.Event.ON_PAUSE -> unregister()
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
 
-                onDispose {
-                    activity.lifecycle.removeObserver(observer)
-                    unregister()
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                        unregister()
+                    }
+                } else {
+                    register()
+                    onDispose {
+                        unregister()
+                    }
                 }
             }
         }

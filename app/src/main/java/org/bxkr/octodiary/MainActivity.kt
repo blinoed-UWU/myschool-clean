@@ -128,10 +128,14 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import org.bxkr.octodiary.components.AuthWebViewDialog
 import org.bxkr.octodiary.components.AuthWebViewRequest
+import org.bxkr.octodiary.components.OnboardingGuideOverlay
+import org.bxkr.octodiary.components.PREF_ONBOARDING_DONE
 import org.bxkr.octodiary.components.ProfileChooser
 import org.bxkr.octodiary.components.SettingsDialog
 import org.bxkr.octodiary.components.TokenLogin
 import org.bxkr.octodiary.components.UpdateDialog
+import org.bxkr.octodiary.components.shouldShowOnboardingGuide
+import org.bxkr.octodiary.components.showOnboardingGuideLive
 import org.bxkr.octodiary.components.settings.About
 import org.bxkr.octodiary.network.MySchoolLoginService
 import org.bxkr.octodiary.screens.AuthCallbackPayload
@@ -284,34 +288,58 @@ class MainActivity : FragmentActivity() {
         }
         runCatching { enableEdgeToEdge() }
         setContent {
-            val sysDark = isSystemInDarkTheme()
-            LaunchedEffect(Unit) {
-                colorSchemeLive.value = mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
-                darkThemeLive.value = mainPrefs.get("is_dark_theme") ?: sysDark
-            }
-            val colorSchemeIndex by colorSchemeLive.observeAsState(
-                mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
-            )
-            val darkThemeState by darkThemeLive.observeAsState(
-                mainPrefs.get("is_dark_theme") ?: sysDark
-            )
-            val isDark = darkThemeState ?: sysDark
-            val currentScheme = when {
-                colorSchemeIndex == -1 -> CustomColorScheme.Monochrome
-                colorSchemeIndex in CustomColorScheme.values().indices -> CustomColorScheme.values()[colorSchemeIndex]
-                else -> CustomColorScheme.Monochrome
-            }
-            val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
-            OctoDiaryTheme(
-                darkTheme = true,
-                dynamicColor = false,
-                lightScheme = currentScheme.lightColorScheme,
-                darkScheme = currentScheme.darkColorScheme,
-                glowPalette = currentScheme.glowPalette
-            ) {
-                ProvideGyroscopeTilt(enabled = featureConfig.gyroscopeEnabled) {
-                    CosmicWaterBackdrop {
-                        MyApp(modifier = Modifier.fillMaxSize())
+            CompositionLocalProvider(LocalActivity provides this@MainActivity) {
+                val sysDark = isSystemInDarkTheme()
+                LaunchedEffect(Unit) {
+                    colorSchemeLive.value = mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
+                    darkThemeLive.value = mainPrefs.get("is_dark_theme") ?: sysDark
+                }
+                val colorSchemeIndex by colorSchemeLive.observeAsState(
+                    mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
+                )
+                val darkThemeState by darkThemeLive.observeAsState(
+                    mainPrefs.get("is_dark_theme") ?: sysDark
+                )
+                val isDark = darkThemeState ?: sysDark
+                val currentScheme = when {
+                    colorSchemeIndex == -1 -> CustomColorScheme.Monochrome
+                    colorSchemeIndex in CustomColorScheme.values().indices -> CustomColorScheme.values()[colorSchemeIndex]
+                    else -> CustomColorScheme.Monochrome
+                }
+                val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
+                OctoDiaryTheme(
+                    darkTheme = true,
+                    dynamicColor = false,
+                    lightScheme = currentScheme.lightColorScheme,
+                    darkScheme = currentScheme.darkColorScheme,
+                    glowPalette = currentScheme.glowPalette
+                ) {
+                    var pendingCrashLog by remember { mutableStateOf(CrashGuard.readLastCrash(this@MainActivity)) }
+                    if (pendingCrashLog != null) {
+                        CrashRecoveryScreen(
+                            crashLog = pendingCrashLog!!,
+                            onRetry = {
+                                CrashGuard.clearLastCrash(this@MainActivity)
+                                pendingCrashLog = null
+                            },
+                            onClearCacheAndRetry = {
+                                CrashGuard.clearLastCrash(this@MainActivity)
+                                cachePrefs.clear()
+                                DataService.reset()
+                                pendingCrashLog = null
+                            },
+                            onLogOut = {
+                                CrashGuard.clearLastCrash(this@MainActivity)
+                                pendingCrashLog = null
+                                logOut("Crash recovery logout")
+                            }
+                        )
+                    } else {
+                        ProvideGyroscopeTilt(enabled = featureConfig.gyroscopeEnabled) {
+                            CosmicWaterBackdrop {
+                                MyApp(modifier = Modifier.fillMaxSize())
+                            }
+                        }
                     }
                 }
             }
@@ -339,29 +367,6 @@ class MainActivity : FragmentActivity() {
     private fun MyApp(
         modifier: Modifier = Modifier,
     ) {
-        var pendingCrashLog by remember { mutableStateOf(CrashGuard.readLastCrash(this@MainActivity)) }
-        if (pendingCrashLog != null) {
-            CrashRecoveryScreen(
-                crashLog = pendingCrashLog!!,
-                onRetry = {
-                    CrashGuard.clearLastCrash(this@MainActivity)
-                    pendingCrashLog = null
-                },
-                onClearCacheAndRetry = {
-                    CrashGuard.clearLastCrash(this@MainActivity)
-                    cachePrefs.clear()
-                    DataService.reset()
-                    pendingCrashLog = null
-                },
-                onLogOut = {
-                    CrashGuard.clearLastCrash(this@MainActivity)
-                    pendingCrashLog = null
-                    logOut("Crash recovery logout")
-                }
-            )
-            return
-        }
-
         LaunchedEffect(Unit) {
             if (screenLive.value == null) {
                 screenLive.value = if (authPrefs.get<Boolean>("auth") == true) {
@@ -413,9 +418,24 @@ class MainActivity : FragmentActivity() {
 
         var localLoadedState by remember { mutableStateOf(false) }
         var settingsShown by remember { mutableStateOf(false) }
+        val showOnboardingGuide by showOnboardingGuideLive.observeAsState(false)
         LaunchedEffect(Unit) {
             snapshotFlow { DataService.loadedEverything.value }.onEach { localLoadedState = it }
                 .launchIn(this)
+        }
+        LaunchedEffect(currentScreen, localLoadedState) {
+            val alreadyDone = mainPrefs.get<Boolean>(PREF_ONBOARDING_DONE) == true
+            if (shouldShowOnboardingGuide(
+                    isLoggedIn = currentScreen == Screen.MainNav,
+                    isLoaded = localLoadedState,
+                    alreadyCompleted = alreadyDone
+                )
+            ) {
+                showOnboardingGuideLive.value = true
+            }
+        }
+        LaunchedEffect(showOnboardingGuide) {
+            if (showOnboardingGuide) settingsShown = false
         }
 
         val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -433,8 +453,7 @@ class MainActivity : FragmentActivity() {
             else -> R.string.app_name
         }
 
-        CompositionLocalProvider(LocalActivity provides this) {
-            Box {
+        Box {
                 Scaffold(
                     modifier = modifier,
                     containerColor = Color.Transparent,
@@ -775,9 +794,20 @@ class MainActivity : FragmentActivity() {
                         }
                     )
                 }
+                AnimatedVisibility(
+                    visible = showOnboardingGuide,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(180))
+                ) {
+                    OnboardingGuideOverlay(
+                        onFinish = {
+                            mainPrefs.save(PREF_ONBOARDING_DONE to true)
+                            showOnboardingGuideLive.value = false
+                        }
+                    )
+                }
                 UpdateDialog()
             }
-        }
     }
 
     @Preview(name = "Not Night", locale = "ru")

@@ -33,9 +33,11 @@ import org.bxkr.octodiary.LocalActivity
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.audio.OrganicSoundEngine
 import org.bxkr.octodiary.components.SwitchPreference
+import org.bxkr.octodiary.components.showOnboardingGuideLive
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.save
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.cosmic.PREF_COSMIC_INTENSITY
@@ -222,6 +224,18 @@ fun AudioAndMotion() {
         ) { enabled ->
             FeaturePrefs.update(activity) { it.copy(showModuleHolidays = enabled) }
         }
+
+        SectionHeader("Обучение")
+
+        LiquidGlassButton(
+            text = "Показать гайд заново",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            onClick = {
+                showOnboardingGuideLive.value = true
+            }
+        )
     }
 }
 

@@ -329,6 +329,14 @@ class CoreLogicTest {
         assertEquals(listOf(NavSection.Daybook, NavSection.Marks, NavSection.Profile), custom.visibleNavSections())
     }
 
+    @Test
+    fun onboardingGuideTriggerMatchesLoginLoadedAndCompletionState() {
+        assertTrue(org.bxkr.octodiary.components.shouldShowOnboardingGuide(isLoggedIn = true, isLoaded = true, alreadyCompleted = false))
+        assertFalse(org.bxkr.octodiary.components.shouldShowOnboardingGuide(isLoggedIn = false, isLoaded = true, alreadyCompleted = false))
+        assertFalse(org.bxkr.octodiary.components.shouldShowOnboardingGuide(isLoggedIn = true, isLoaded = false, alreadyCompleted = false))
+        assertFalse(org.bxkr.octodiary.components.shouldShowOnboardingGuide(isLoggedIn = true, isLoaded = true, alreadyCompleted = true))
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,
