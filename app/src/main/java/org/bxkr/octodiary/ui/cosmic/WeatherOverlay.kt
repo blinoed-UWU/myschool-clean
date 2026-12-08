@@ -17,8 +17,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import org.bxkr.octodiary.LocalAppCustomization
+import org.bxkr.octodiary.PerformanceProfile
 import org.bxkr.octodiary.WeatherConfig
 import org.bxkr.octodiary.WeatherType
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -42,10 +45,17 @@ fun WeatherOverlay(
     config: WeatherConfig,
     modifier: Modifier = Modifier,
 ) {
-    if (config.type == WeatherType.OFF || config.particleCount <= 0) return
+    val custom = LocalAppCustomization.current
+    val metrics = LocalAdaptiveMetrics.current
+    if (config.type == WeatherType.OFF || config.particleCount <= 0 || !custom.effects.animationsEnabled) return
 
     val gyroTilt = LocalGyroTilt.current
-    val count = config.particleCount.coerceIn(8, 160)
+    val maxCap = when (metrics.effectiveTier) {
+        PerformanceProfile.ECO -> 18
+        PerformanceProfile.BALANCED -> 48
+        else -> 120
+    }
+    val count = config.particleCount.coerceIn(6, maxCap)
     val particles = remember(count, config.type) {
         val rng = Random(20265500 + config.type.ordinal * 97)
         List(count) {
@@ -113,6 +123,8 @@ fun WeatherOverlay(
 
     val brightness = config.brightness.coerceIn(0.1f, 1.0f)
     val sizeMul = config.sizeScale.coerceIn(0.4f, 2.4f)
+    val scratchPath1 = remember { Path() }
+    val scratchPath2 = remember { Path() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         // Read tickNanos so Canvas invalidates each frame
@@ -130,9 +142,9 @@ fun WeatherOverlay(
                 WeatherType.OFF -> Unit
                 WeatherType.SNOW -> drawSnowflake(cx, cy, s * 4.5f, p.spin, a)
                 WeatherType.RAIN -> drawRaindrop(cx, cy, s * 16f, config.wind, a)
-                WeatherType.LEAVES -> drawLeaf(cx, cy, s * 7.5f, p.spin, p.phase, a)
-                WeatherType.BUTTERFLIES -> drawButterfly(cx, cy, s * 8.5f, p.spin, p.phase, a)
-                WeatherType.SAKURA -> drawSakuraPetal(cx, cy, s * 6.8f, p.spin, p.phase, a)
+                WeatherType.LEAVES -> drawLeaf(scratchPath1, cx, cy, s * 7.5f, p.spin, p.phase, a)
+                WeatherType.BUTTERFLIES -> drawButterfly(scratchPath1, scratchPath2, cx, cy, s * 8.5f, p.spin, p.phase, a)
+                WeatherType.SAKURA -> drawSakuraPetal(scratchPath1, cx, cy, s * 6.8f, p.spin, p.phase, a)
             }
         }
     }
@@ -171,15 +183,14 @@ private fun DrawScope.drawRaindrop(cx: Float, cy: Float, len: Float, wind: Float
     )
 }
 
-private fun DrawScope.drawLeaf(cx: Float, cy: Float, r: Float, spin: Float, phase: Float, alpha: Float) {
+private fun DrawScope.drawLeaf(path: Path, cx: Float, cy: Float, r: Float, spin: Float, phase: Float, alpha: Float) {
     val tiltScale = (0.45f + 0.55f * abs(cos(phase))).coerceIn(0.35f, 1f)
     rotate(degrees = spin, pivot = Offset(cx, cy)) {
-        val path = Path().apply {
-            moveTo(cx, cy - r)
-            quadraticBezierTo(cx + r * 0.9f * tiltScale, cy - r * 0.15f, cx, cy + r)
-            quadraticBezierTo(cx - r * 0.9f * tiltScale, cy - r * 0.15f, cx, cy - r)
-            close()
-        }
+        path.reset()
+        path.moveTo(cx, cy - r)
+        path.quadraticBezierTo(cx + r * 0.9f * tiltScale, cy - r * 0.15f, cx, cy + r)
+        path.quadraticBezierTo(cx - r * 0.9f * tiltScale, cy - r * 0.15f, cx, cy - r)
+        path.close()
         drawPath(path, color = Color(0xFFE5DFD2).copy(alpha = alpha * 0.72f))
         drawLine(
             color = Color.White.copy(alpha = alpha * 0.45f),
@@ -190,20 +201,18 @@ private fun DrawScope.drawLeaf(cx: Float, cy: Float, r: Float, spin: Float, phas
     }
 }
 
-private fun DrawScope.drawButterfly(cx: Float, cy: Float, r: Float, spin: Float, phase: Float, alpha: Float) {
+private fun DrawScope.drawButterfly(leftWing: Path, rightWing: Path, cx: Float, cy: Float, r: Float, spin: Float, phase: Float, alpha: Float) {
     val flap = (0.28f + 0.72f * abs(sin(phase * 3.1f))).coerceIn(0.25f, 1f)
     rotate(degrees = spin * 0.25f, pivot = Offset(cx, cy)) {
         val wingW = r * flap
-        val leftWing = Path().apply {
-            moveTo(cx, cy)
-            cubicTo(cx - wingW * 1.1f, cy - r * 0.95f, cx - wingW * 1.25f, cy + r * 0.2f, cx, cy + r * 0.3f)
-            close()
-        }
-        val rightWing = Path().apply {
-            moveTo(cx, cy)
-            cubicTo(cx + wingW * 1.1f, cy - r * 0.95f, cx + wingW * 1.25f, cy + r * 0.2f, cx, cy + r * 0.3f)
-            close()
-        }
+        leftWing.reset()
+        leftWing.moveTo(cx, cy)
+        leftWing.cubicTo(cx - wingW * 1.1f, cy - r * 0.95f, cx - wingW * 1.25f, cy + r * 0.2f, cx, cy + r * 0.3f)
+        leftWing.close()
+        rightWing.reset()
+        rightWing.moveTo(cx, cy)
+        rightWing.cubicTo(cx + wingW * 1.1f, cy - r * 0.95f, cx + wingW * 1.25f, cy + r * 0.2f, cx, cy + r * 0.3f)
+        rightWing.close()
         val wingColor = Color.White.copy(alpha = alpha * 0.82f)
         drawPath(leftWing, color = wingColor)
         drawPath(rightWing, color = wingColor)
@@ -212,17 +221,16 @@ private fun DrawScope.drawButterfly(cx: Float, cy: Float, r: Float, spin: Float,
     }
 }
 
-private fun DrawScope.drawSakuraPetal(cx: Float, cy: Float, r: Float, spin: Float, phase: Float, alpha: Float) {
+private fun DrawScope.drawSakuraPetal(petal: Path, cx: Float, cy: Float, r: Float, spin: Float, phase: Float, alpha: Float) {
     val flutter = (0.5f + 0.5f * abs(sin(phase * 1.4f))).coerceIn(0.4f, 1f)
     rotate(degrees = spin, pivot = Offset(cx, cy)) {
-        val petal = Path().apply {
-            moveTo(cx, cy + r * 0.85f)
-            cubicTo(cx - r * 0.85f * flutter, cy + r * 0.2f, cx - r * 0.65f * flutter, cy - r * 0.85f, cx - r * 0.14f, cy - r * 0.6f)
-            lineTo(cx, cy - r * 0.35f)
-            lineTo(cx + r * 0.14f, cy - r * 0.6f)
-            cubicTo(cx + r * 0.65f * flutter, cy - r * 0.85f, cx + r * 0.85f * flutter, cy + r * 0.2f, cx, cy + r * 0.85f)
-            close()
-        }
+        petal.reset()
+        petal.moveTo(cx, cy + r * 0.85f)
+        petal.cubicTo(cx - r * 0.85f * flutter, cy + r * 0.2f, cx - r * 0.65f * flutter, cy - r * 0.85f, cx - r * 0.14f, cy - r * 0.6f)
+        petal.lineTo(cx, cy - r * 0.35f)
+        petal.lineTo(cx + r * 0.14f, cy - r * 0.6f)
+        petal.cubicTo(cx + r * 0.65f * flutter, cy - r * 0.85f, cx + r * 0.85f * flutter, cy + r * 0.2f, cx, cy + r * 0.85f)
+        petal.close()
         drawPath(petal, color = Color(0xFFFFE6EE).copy(alpha = alpha * 0.80f))
         drawPath(petal, color = Color.White.copy(alpha = alpha * 0.45f), style = Stroke(0.75f))
     }

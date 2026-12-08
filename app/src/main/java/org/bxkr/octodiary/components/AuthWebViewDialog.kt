@@ -151,7 +151,7 @@ fun AuthWebViewDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(2.dp),
-                        color = glow.primaryGlow,
+                        color = Color.White,
                         trackColor = Color.White.copy(alpha = 0.08f)
                     )
                 }

@@ -30,8 +30,8 @@ import org.bxkr.octodiary.components.ErrorMessage
 import org.bxkr.octodiary.network.MESLoginService.MosExchangeToken
 import org.bxkr.octodiary.network.MySchoolLoginService.EsiaExchangeToken
 import org.bxkr.octodiary.screenLive
+import org.bxkr.octodiary.ui.cosmic.InlineLoadingIndicator
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPrimaryButton
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 
 data class AuthCallbackPayload(
     val code: String,
@@ -49,7 +49,6 @@ fun CallbackScreen(
 ) {
     val hasToken = remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    val glow = LocalAmoledGlow.current
 
     if (!hasToken.value && errorText == null) {
         when (type) {
@@ -86,7 +85,7 @@ fun CallbackScreen(
                     )
                 }
                 !hasToken.value -> {
-                    CircularProgressIndicator(color = glow.primaryGlow)
+                    InlineLoadingIndicator(label = "Loading")
                     Spacer(Modifier.height(16.dp))
                     Text(
                         text = stringResource(R.string.exchanging_code_to_token),

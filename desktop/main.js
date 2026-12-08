@@ -1,18 +1,77 @@
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, session, Tray, Menu, Notification, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 
+const MES_AUTH_ISSUER = 'Bearer FqzGn1dTJ9BQCHgV0rmMjtYFIgaFf9TrGVEzgtju-zbtIbeJSkIyDcl0e2QMirTNpEqovTT8NvOLZI0XklVEIw';
+const MES_SOFTWARE_STATEMENT = 'eyJ0eXAiOiJKV1QiLCJibGl0ejpraW5kIjoiU09GVF9TVE0iLCJhbGciOiJSUzI1NiJ9.eyJncmFudF90eXBlcyI6WyJhdXRob3JpemF0aW9uX2NvZGUiLCJwYXNzd29yZCIsImNsaWVudF9jcmVkZW50aWFscyIsInJlZnJlc2hfdG9rZW4iXSwic2NvcGUiOiJiaXJ0aGRheSBibGl0el9jaGFuZ2VfcGFzc3dvcmQgYmxpdHpfYXBpX3VzZWNfY2hnIGJsaXR6X3VzZXJfcmlnaHRzIGNvbnRhY3RzIG9wZW5pZCBwcm9maWxlIGJsaXR6X3JtX3JpZ2h0cyBibGl0el9hcGlfc3lzX3VzZXJfY2hnIGJsaXR6X2FwaV9zeXNfdXNlcnMgYmxpdHpfYXBpX3N5c191c2Vyc19jaGcgc25pbHMgYmxpdHpfYXBpX3N5c191c2VjX2NoZyBibGl0el9xcl9hdXRoIiwianRpIjoiYTVlM2NiMGQtYTBmYi00ZjI1LTk3ODctZTllYzRjOTFjM2ZkIiwic29mdHdhcmVfaWQiOiJkbmV2bmlrLm1vcy5ydSIsInNvZnR3YXJlX3ZlcnNpb24iOiIxIiwicmVzcG9uc2VfdHlwZXMiOlsiY29kZSIsInRva2VuIl0sImlhdCI6MTYzNjcyMzQzOSwiaXNzIjoiaHR0cHM6Ly9sb2dpbi5tb3MucnUiLCJyZWRpcmVjdF91cmlzIjpbImh0dHA6Ly9sb2NhbGhvc3QiLCJzaGVsbDovL2F1dGhwb3J0YWwiLCJkbmV2bmlrLW1lczovL29hdXRoMnJlZGlyZWN0IiwiaHR0cHM6Ly9zY2hvb2wubW9zLnJ1L2F1dGgvbWFpbi9jYWxsYmFjayIsImh0dHBzOi8vc2Nob29sLm1vcy5ydS92MS9vYXV0aC9jYWxsYmFjayIsImh0dHBzOi8vZG5ldm5pay5tb3MucnUvc3VkaXIiLCJodHRwczovL3NjaG9vbC5tb3MucnUvYXV0aC9jYWxsYmFjayIsImh0dHA6Ly9kbmV2bmlrLm1vcy5ydS9zdWRpciJdLCJhdWQiOlsiZG5ldm5pay5tb3MucnUiXX0.EERWGw5RGhLQ1vBiGrdG_eJrCyJEyan-H4UWT1gr4B9ZfP58pyJoVw5wTt8YFqzwbvHNQBnvrYfMCzOkHpsU7TxlETJpbWcWbnV5JI-inzXGyKCic2fAVauVCjos3v6AFiP6Uw6ZXIC6b9kQ5WgRVM66B9UwAB2MKTThTohJP7_MNZJ0RiOd8RLlvF4C7yfuqoGU2-KWLwr78ATniTvYFWszl8jAi_SiD9Ai1GWW4mO9-JQ01f4N9umC5Cy2tYiZhxbaz2rOsAQBBjY6rbCCJbCpb1lyGfs2qhhAB-ODGTq7W7r1WBlAm5EXlPpuW_9pi8uxdxiqjkG3d6xy7h7gtQ';
+
 let mainWindow = null;
+let tray = null;
+let isQuitting = false;
+
+function storePath(name) {
+  const safe = String(name || 'store').replace(/[^a-zA-Z0-9_-]/g, '');
+  return path.join(app.getPath('userData'), `${safe}.json`);
+}
+
+function readJsonStore(name) {
+  try {
+    const file = storePath(name);
+    if (!fs.existsSync(file)) return null;
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeJsonStore(name, data) {
+  try {
+    const file = storePath(name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getArgValue(prefix) {
+  const hit = process.argv.find((a) => a.startsWith(prefix));
+  return hit ? hit.slice(prefix.length) : null;
+}
+
+function setupTray() {
+  try {
+    const iconPath = path.join(__dirname, 'assets', 'icon.png');
+    const img = nativeImage.createFromPath(iconPath);
+    if (img.isEmpty()) return;
+    tray = new Tray(img.resize({ width: 18, height: 18 }));
+    tray.setToolTip('MySchool Clean');
+    const menu = Menu.buildFromTemplate([
+      { label: 'Открыть окно', click: () => { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } } },
+      { label: 'Выход', click: () => { isQuitting = true; app.quit(); } }
+    ]);
+    tray.setContextMenu(menu);
+    tray.on('double-click', () => {
+      if (mainWindow) { mainWindow.show(); mainWindow.focus(); }
+    });
+  } catch {}
+}
 
 function createWindow() {
   const isSmoke = process.argv.includes('--smoke-test');
+  const shotDir = getArgValue('--screenshot-dir=');
+  const savedBounds = readJsonStore('window-state') || {};
+
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 780,
-    minWidth: 880,
-    minHeight: 620,
-    show: !isSmoke,
+    width: Math.max(780, Number(savedBounds.width) || 1240),
+    height: Math.max(560, Number(savedBounds.height) || 820),
+    x: typeof savedBounds.x === 'number' ? savedBounds.x : undefined,
+    y: typeof savedBounds.y === 'number' ? savedBounds.y : undefined,
+    minWidth: 780,
+    minHeight: 560,
+    show: isSmoke ? Boolean(shotDir) : true,
     frame: false,
     backgroundColor: '#000000',
     icon: path.join(__dirname, 'assets', 'icon.png'),
@@ -23,12 +82,31 @@ function createWindow() {
     }
   });
 
+  if (savedBounds.isMaximized && !isSmoke) {
+    mainWindow.maximize();
+  }
+
+  const saveBounds = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const bounds = mainWindow.getNormalBounds();
+    writeJsonStore('window-state', {
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      isMaximized: mainWindow.isMaximized()
+    });
+  };
+  mainWindow.on('resize', saveBounds);
+  mainWindow.on('move', saveBounds);
+
   if (isSmoke) {
     const errors = [];
     const timer = setTimeout(() => {
       console.error('SMOKE_TIMEOUT', errors);
       app.exit(1);
-    }, 15000);
+    }, 25000);
+
     mainWindow.webContents.on('console-message', (_, level, msg) => {
       if (level >= 3) errors.push(msg);
     });
@@ -37,37 +115,108 @@ function createWindow() {
       console.error('RENDER_PROCESS_GONE');
       app.exit(1);
     });
+
     mainWindow.webContents.once('did-finish-load', async () => {
       try {
-        const result = await mainWindow.webContents.executeJavaScript(`
+        if (shotDir) fs.mkdirSync(shotDir, { recursive: true });
+        const snap = async (name) => {
+          if (!shotDir) return;
+          const img = await mainWindow.webContents.capturePage();
+          fs.writeFileSync(path.join(shotDir, `${name}.png`), img.toPNG());
+        };
+
+        await mainWindow.webContents.executeJavaScript(`new Promise(r => setTimeout(r, 250))`);
+        await snap('01_login');
+
+        const res1 = await mainWindow.webContents.executeJavaScript(`
           (async () => {
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             document.getElementById('login-demo').click();
-            await wait(350);
+            await wait(550);
             const mainActive = document.getElementById('view-main').classList.contains('active');
-            const bubbles = document.querySelectorAll('#lessons-stage .bubble-node').length;
-            document.querySelector('.nav-item[data-tab="homeworks"]').click();
-            await wait(100);
-            const hwCards = document.querySelectorAll('#homeworks-list .card-item').length;
-            document.querySelector('.nav-item[data-tab="home"]').click();
-            await wait(100);
             const kpiLessons = document.getElementById('kpi-lessons').textContent;
-            document.querySelector('.nav-item[data-tab="marks"]').click();
-            await wait(150);
-            const solar = document.getElementById('solar-canvas').getBoundingClientRect();
-            document.querySelector('.nav-item[data-tab="settings"]').click();
-            await wait(100);
-            const settingsCards = document.querySelectorAll('#settings-container .settings-card').length;
-            return { mainActive, bubbles, hwCards, kpiLessons, solarW: solar.width, solarH: solar.height, settingsCards };
+            return { mainActive, kpiLessons };
           })();
         `);
+        await snap('02_dashboard');
+
+        const res2 = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            document.querySelector('.nav-item[data-tab="lessons"]').click();
+            await wait(220);
+            const bubbles = document.querySelectorAll('#lessons-stage .bubble-node').length;
+            const firstBubble = document.querySelector('#lessons-stage .bubble-node');
+            if (firstBubble) firstBubble.click();
+            await wait(120);
+            const inspectorTitle = document.getElementById('inspector-title').textContent;
+            return { bubbles, inspectorTitle };
+          })();
+        `);
+        await snap('03_lessons');
+
+        const res3 = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            document.querySelector('.nav-item[data-tab="homeworks"]').click();
+            await wait(150);
+            const hwCards = document.querySelectorAll('#homeworks-list .hw-card').length;
+            return { hwCards };
+          })();
+        `);
+        await snap('04_homeworks');
+
+        const res4 = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            document.querySelector('.nav-item[data-tab="marks"]').click();
+            await wait(240);
+            const solar = document.getElementById('solar-canvas').getBoundingClientRect();
+            return { solarW: solar.width, solarH: solar.height };
+          })();
+        `);
+        await snap('05_marks_3d');
+
+        const res5 = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            document.querySelector('.marks-subtab[data-sub="subjects"]').click();
+            await wait(180);
+            const subjCards = document.querySelectorAll('#marks-subjects-list .subj-card').length;
+            return { subjCards };
+          })();
+        `);
+        await snap('06_marks_subjects');
+
+        const res6 = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            document.querySelector('.nav-item[data-tab="focus"]').click();
+            await wait(150);
+            document.querySelector('.nav-item[data-tab="settings"]').click();
+            await wait(150);
+            const settingsPanes = document.querySelectorAll('#settings-nav .settings-nav-btn').length;
+            return { settingsPanes };
+          })();
+        `);
+        await snap('07_settings');
+
+        await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            document.getElementById('btn-cmd-palette').click();
+          })();
+        `);
+        await mainWindow.webContents.executeJavaScript(`new Promise(r => setTimeout(r, 140))`);
+        await snap('08_command_palette');
+
+        const summary = Object.assign({}, res1, res2, res3, res4, res5, res6);
         clearTimeout(timer);
-        if (!result.mainActive || result.bubbles < 5 || result.hwCards < 1 || result.solarW < 50 || result.settingsCards < 2 || errors.length > 0) {
-          console.error('SMOKE_ASSERT_FAIL', JSON.stringify(result), errors);
+        if (!summary.mainActive || summary.bubbles < 4 || summary.hwCards < 1 || summary.solarW < 100 || summary.subjCards < 1 || summary.settingsPanes < 4 || errors.length > 0) {
+          console.error('SMOKE_ASSERT_FAIL', JSON.stringify(summary), errors);
           app.exit(1);
           return;
         }
-        console.log('ELECTRON_SMOKE_PASS', JSON.stringify(result));
+        console.log('ELECTRON_SMOKE_PASS', JSON.stringify(summary));
         app.exit(0);
       } catch (e) {
         clearTimeout(timer);
@@ -78,12 +227,20 @@ function createWindow() {
   }
 
   mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
+  mainWindow.on('close', (event) => {
+    const cfg = readJsonStore('config');
+    if (!isSmoke && !isQuitting && cfg && cfg.minimizeToTray) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
 
 app.whenReady().then(() => {
+  if (!process.argv.includes('--smoke-test')) setupTray();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -108,26 +265,14 @@ ipcMain.on('window:close', () => {
   if (mainWindow) mainWindow.close();
 });
 
-function storePath(name) {
-  const safe = String(name || 'store').replace(/[^a-zA-Z0-9_-]/g, '');
-  return path.join(app.getPath('userData'), `${safe}.json`);
-}
+ipcMain.handle('storage:read', async (_, name) => readJsonStore(name));
+ipcMain.handle('storage:write', async (_, name, data) => writeJsonStore(name, data));
 
-ipcMain.handle('storage:read', async (_, name) => {
+ipcMain.handle('notify:show', async (_, { title, body }) => {
   try {
-    const file = storePath(name);
-    if (!fs.existsSync(file)) return null;
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-});
-
-ipcMain.handle('storage:write', async (_, name, data) => {
-  try {
-    const file = storePath(name);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+    if (Notification.isSupported()) {
+      new Notification({ title: String(title || 'MySchool Clean'), body: String(body || '') }).show();
+    }
     return true;
   } catch {
     return false;
@@ -151,32 +296,100 @@ ipcMain.handle('net:set-proxy', async (_, cfg) => {
 });
 
 ipcMain.handle('api:request', async (_, { url, method = 'GET', headers = {}, body = null }) => {
+  const attempt = async () => {
+    const controller = new AbortController();
+    const tid = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(url, {
+        method,
+        headers,
+        body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+        signal: controller.signal
+      });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch {}
+      return { ok: res.ok, status: res.status, text, json };
+    } finally {
+      clearTimeout(tid);
+    }
+  };
   try {
-    const res = await fetch(url, {
-      method,
-      headers,
-      body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined
-    });
-    const text = await res.text();
-    let json = null;
-    try { json = JSON.parse(text); } catch {}
-    return { ok: res.ok, status: res.status, text, json };
-  } catch (err) {
-    return { ok: false, status: 0, error: String(err) };
+    return await attempt();
+  } catch (firstErr) {
+    try {
+      return await attempt();
+    } catch (err) {
+      return { ok: false, status: 0, error: String(err || firstErr) };
+    }
   }
 });
 
-ipcMain.handle('auth:open-oauth', async (_, diary) => {
-  return new Promise((resolve) => {
-    const isMosreg = diary === 'mosreg';
-    const state = crypto.randomBytes(16).toString('hex');
-    const authUrl = isMosreg
-      ? `https://authedu.mosreg.ru/v3/auth/esia/login?redirect_url=${encodeURIComponent('dnevnik-mes://authRegionRedirect')}&state=${state}`
-      : `https://login.mos.ru/sps/oauth/ae?response_type=code&client_id=dnevnik.mos.ru&scope=${encodeURIComponent('birthday contacts openid profile snils')}&redirect_uri=${encodeURIComponent('dnevnik-mes://oauth2redirect')}&state=${state}`;
+function randomPkceVerifier(len = 80) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = crypto.randomBytes(len);
+  let out = '';
+  for (let i = 0; i < len; i++) out += chars[bytes[i] % chars.length];
+  return out;
+}
 
+ipcMain.handle('auth:open-oauth', async (_, opts) => {
+  const diary = (opts && opts.diary) || 'mosreg';
+  const mode = (opts && opts.mode) || 'esia';
+  const isMosreg = diary === 'mosreg';
+
+  let mesClientId = '';
+  let mesClientSecret = '';
+  let mesCodeVerifier = '';
+  let authUrl = '';
+  const state = crypto.randomUUID();
+
+  if (isMosreg) {
+    const endpoint = mode === 'password'
+      ? 'https://authedu.mosreg.ru/v3/auth/kauth/login'
+      : 'https://authedu.mosreg.ru/v3/auth/esia/login';
+    authUrl = `${endpoint}?redirect_url=${encodeURIComponent('dnevnik-mes://authRegionRedirect')}&state=${state}`;
+  } else {
+    // Register PKCE client against login.mos.ru exactly like MESLoginService.kt
+    try {
+      const regRes = await fetch('https://login.mos.ru/sps/oauth/register', {
+        method: 'POST',
+        headers: {
+          'Authorization': MES_AUTH_ISSUER,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          software_id: 'dnevnik.mos.ru',
+          device_type: 'android_phone',
+          software_statement: MES_SOFTWARE_STATEMENT
+        })
+      });
+      const regJson = await regRes.json();
+      mesClientId = regJson.client_id || '';
+      mesClientSecret = regJson.client_secret || '';
+      mesCodeVerifier = randomPkceVerifier(80);
+      const challenge = crypto.createHash('sha256').update(mesCodeVerifier).digest('base64');
+      const params = new URLSearchParams({
+        scope: 'birthday contacts openid profile snils blitz_change_password blitz_user_rights blitz_qr_auth',
+        access_type: 'offline',
+        response_type: 'code',
+        client_id: mesClientId,
+        redirect_uri: 'dnevnik-mes://oauth2redirect',
+        prompt: 'login',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        bip_action_hint: 'used_sms'
+      });
+      authUrl = `https://login.mos.ru/sps/oauth/ae?${params.toString()}`;
+    } catch (err) {
+      return { ok: false, error: `Ошибка регистрации mos.ru: ${String(err)}` };
+    }
+  }
+
+  return new Promise((resolve) => {
     const authWin = new BrowserWindow({
       width: 520,
-      height: 740,
+      height: 760,
       parent: mainWindow || undefined,
       modal: true,
       backgroundColor: '#000000',
@@ -195,27 +408,87 @@ ipcMain.handle('auth:open-oauth', async (_, diary) => {
       resolve(payload);
     };
 
-    const inspectUrl = (targetUrl) => {
+    const inspectUrl = async (targetUrl) => {
       if (!targetUrl) return false;
       if (targetUrl.startsWith('dnevnik-mes://') || targetUrl.includes('code=') || targetUrl.includes('token=')) {
         try {
           const parsed = new URL(targetUrl.replace('dnevnik-mes://', 'https://local.redirect/'));
           const code = parsed.searchParams.get('code');
-          const token = parsed.searchParams.get('token') || parsed.searchParams.get('access_token');
-          if (code || token) {
-            finish({ ok: true, code, token, diary });
+          const directToken = parsed.searchParams.get('token') || parsed.searchParams.get('access_token');
+          const retState = parsed.searchParams.get('state') || state;
+
+          if (directToken) {
+            finish({ ok: true, token: directToken, diary });
             return true;
           }
-        } catch {}
+          if (code) {
+            if (isMosreg) {
+              const exRes = await fetch(`https://authedu.mosreg.ru/v3/auth/token?code=${encodeURIComponent(code)}&state=${encodeURIComponent(retState)}`);
+              const exJson = await exRes.json();
+              if (exJson && exJson.token) {
+                finish({ ok: true, token: exJson.token, diary });
+                return true;
+              }
+              finish({ ok: false, error: 'Не удалось обменять код на токен Моей школы МО' });
+              return true;
+            } else {
+              const basic = Buffer.from(`${mesClientId}:${mesClientSecret}`).toString('base64');
+              const form = new URLSearchParams({
+                grant_type: 'authorization_code',
+                redirect_uri: 'dnevnik-mes://oauth2redirect',
+                code,
+                code_verifier: mesCodeVerifier
+              });
+              const teRes = await fetch('https://login.mos.ru/sps/oauth/te', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Basic ${basic}`,
+                  'Content-Type': 'application/x-www-form-urlencoded'
+                },
+                body: form.toString()
+              });
+              const teJson = await teRes.json();
+              const mosToken = teJson && teJson.access_token;
+              if (!mosToken) {
+                finish({ ok: false, error: 'Ошибка получения mos.ru токена' });
+                return true;
+              }
+              const sudirRes = await fetch('https://school.mos.ru/v3/auth/sudir/auth', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  user_authentication_for_mobile_request: { mos_access_token: mosToken }
+                })
+              });
+              const sudirJson = await sudirRes.json();
+              const meshToken = sudirJson && sudirJson.user_authentication_for_mobile_response && sudirJson.user_authentication_for_mobile_response.mesh_access_token;
+              if (meshToken) {
+                finish({ ok: true, token: meshToken, diary });
+              } else {
+                finish({ ok: false, error: 'Ошибка обмена mos.ru -> МЭШ токена' });
+              }
+              return true;
+            }
+          }
+        } catch (err) {
+          finish({ ok: false, error: String(err) });
+          return true;
+        }
       }
       return false;
     };
 
     authWin.webContents.on('will-redirect', (event, url) => {
-      if (inspectUrl(url)) event.preventDefault();
+      if (url.startsWith('dnevnik-mes://')) {
+        event.preventDefault();
+        inspectUrl(url);
+      }
     });
     authWin.webContents.on('will-navigate', (event, url) => {
-      if (inspectUrl(url)) event.preventDefault();
+      if (url.startsWith('dnevnik-mes://')) {
+        event.preventDefault();
+        inspectUrl(url);
+      }
     });
     authWin.on('closed', () => {
       if (!settled) resolve({ ok: false, cancelled: true });

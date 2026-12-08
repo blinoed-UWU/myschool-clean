@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.rememberSoundPlayer
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 
 @Composable
 fun SwitchPreference(
@@ -32,7 +31,6 @@ fun SwitchPreference(
     enabled: Boolean = true,
     onToggled: (Boolean) -> Unit,
 ) {
-    val glow = LocalAmoledGlow.current
     val soundPlayer = rememberSoundPlayer()
     LiquidGlassCard(
         modifier = Modifier
@@ -40,7 +38,6 @@ fun SwitchPreference(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .alpha(if (enabled) 1f else 0.5f),
         shape = RoundedCornerShape(18.dp),
-        accentGlow = if (listenState.value) glow.primaryGlow else glow.glassBorderDim,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         onClick = if (enabled) {
             {
@@ -79,9 +76,9 @@ fun SwitchPreference(
                 enabled = enabled,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.Black,
-                    checkedTrackColor = glow.waterSurface,
-                    uncheckedThumbColor = Color.White.copy(alpha = 0.72f),
-                    uncheckedTrackColor = Color(0xFF101722)
+                    checkedTrackColor = Color.White,
+                    uncheckedThumbColor = Color(0xFF888888),
+                    uncheckedTrackColor = Color(0xFF1A1A1A)
                 )
             )
         }

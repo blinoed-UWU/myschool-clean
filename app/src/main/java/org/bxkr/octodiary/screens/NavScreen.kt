@@ -14,20 +14,15 @@ import androidx.biometric.BiometricPrompt.AuthenticationCallback
 import androidx.biometric.BiometricPrompt.AuthenticationResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,13 +34,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
@@ -65,6 +62,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,13 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -92,16 +84,17 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.google.gson.Gson
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.LocalActivity
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.NavSection
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.Screen
@@ -126,18 +119,15 @@ import org.bxkr.octodiary.sanitizeHttpHeaderToken
 import org.bxkr.octodiary.save
 import org.bxkr.octodiary.screenLive
 import org.bxkr.octodiary.sumLists
-import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
-import org.bxkr.octodiary.ui.cosmic.KineticLetterText
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.ui.cosmic.LumMood
+import org.bxkr.octodiary.ui.cosmic.MascotLum
 import org.bxkr.octodiary.ui.cosmic.NothingLoadingScreen
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 import java.util.Calendar
 import java.util.Collections
-import kotlin.math.PI
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -398,15 +388,22 @@ fun EnterPinDialog(
     pinFinished: MutableState<Boolean>,
 ) {
     val currentPin = remember { mutableStateOf(emptyList<Int>()) }
-    var wrongPin by remember { mutableStateOf(false) }
+    var wrongAttempts by remember { mutableIntStateOf(0) }
+    var showErrorFlash by remember { mutableStateOf(false) }
     val fpShown = remember { mutableStateOf(false) }
     val context = LocalContext.current
-    if (currentPin.value.size == 4) {
-        if (currentPin.value.joinToString("") == context.mainPrefs.get<String>("pin")) {
-            pinFinished.value = true
-        } else {
-            currentPin.value = emptyList()
-            wrongPin = !wrongPin
+
+    LaunchedEffect(currentPin.value) {
+        if (currentPin.value.size == 4) {
+            if (currentPin.value.joinToString("") == context.mainPrefs.get<String>("pin")) {
+                pinFinished.value = true
+            } else {
+                showErrorFlash = true
+                wrongAttempts++
+                delay(280L)
+                currentPin.value = emptyList()
+                showErrorFlash = false
+            }
         }
     }
 
@@ -418,132 +415,42 @@ fun EnterPinDialog(
         ),
         onDismissRequest = { }
     ) {
-        CosmicWaterBackdrop {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.Center
-            ) {
-                val activity = LocalActivity.current
-                LiquidGlassPill(
-                    modifier = Modifier.padding(8.dp),
-                    onClick = {
-                        activity.logOut("Passcode is forgotten")
-                    }
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Logout,
-                        stringResource(id = R.string.log_out),
-                        Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(id = R.string.log_out))
-                }
-
-                AnimatedVisibility(
-                    visible = !wrongPin,
-                    label = "pin_screen_animation",
-                    exit = fadeOut(tween(300)),
-                    enter = fadeIn(tween(300))
-                ) {
-                    PinScreen(Modifier.fillMaxHeight(), into = currentPin, fp = true, fpShown)
-                }
-                AnimatedVisibility(
-                    visible = wrongPin,
-                    label = "pin_screen_animation",
-                    exit = fadeOut(tween(300)),
-                    enter = fadeIn(tween(300))
-                ) {
-                    PinScreen(Modifier.fillMaxHeight(), into = currentPin, fp = true, fpShown)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CosmicWaterLoadingOrb(progress: Float) {
-    val glow = LocalAmoledGlow.current
-    val inf = rememberInfiniteTransition(label = "orb_wave")
-    val phase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI.toFloat()),
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
-        label = "orb_phase"
-    )
-    val orbClip = remember { Path() }
-    val fillPath = remember { Path() }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
         Box(
-            modifier = Modifier.size(144.dp),
-            contentAlignment = Alignment.Center
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Canvas(Modifier.fillMaxSize()) {
-                if (size.width <= 1f || size.height <= 1f) return@Canvas
-                val r = (minOf(size.width, size.height) * 0.44f).coerceAtLeast(1f)
-                val cx = size.width * 0.5f
-                val cy = size.height * 0.5f
-                orbClip.reset()
-                orbClip.addOval(Rect(cx - r, cy - r, cx + r, cy + r))
-
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glow.waterSurface.copy(alpha = 0.25f), Color.Transparent),
-                        center = Offset(cx, cy),
-                        radius = r * 1.32f
-                    ),
-                    radius = r * 1.32f,
-                    center = Offset(cx, cy)
+            val activity = LocalActivity.current
+            LiquidGlassPill(
+                modifier = Modifier.align(Alignment.TopEnd),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                onClick = { activity.logOut("Passcode is forgotten") }
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.Logout,
+                    stringResource(id = R.string.log_out),
+                    Modifier.size(16.dp)
                 )
-
-                clipPath(orbClip) {
-                    drawRect(Color(0xE8070B12))
-                    val p = progress.coerceIn(0.06f, 1f)
-                    val topY = cy + r - (2f * r * p)
-                    fillPath.reset()
-                    fillPath.moveTo(0f, size.height)
-                    fillPath.lineTo(0f, topY)
-                    for (s in 1..14) {
-                        val tNorm = s / 14f
-                        val x = size.width * tNorm
-                        val y = topY + sin(phase + tNorm * 2.4f * PI.toFloat()) * 6f
-                        fillPath.lineTo(x, y)
-                    }
-                    fillPath.lineTo(size.width, size.height)
-                    fillPath.close()
-                    drawPath(
-                        fillPath,
-                        Brush.verticalGradient(listOf(glow.waterSurface.copy(alpha = 0.65f), glow.waterDeep))
-                    )
-                }
-
-                drawCircle(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.72f), glow.waterSurface.copy(alpha = 0.4f))
-                    ),
-                    radius = r,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 2.2f)
-                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(id = R.string.log_out), style = MaterialTheme.typography.labelMedium)
             }
-            Text(
-                text = "${(progress * 100).roundToInt()}%",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+
+            PinScreen(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(),
+                into = currentPin,
+                title = if (showErrorFlash) "Неверный код" else "Введите код-пароль",
+                isError = showErrorFlash,
+                errorTrigger = wrongAttempts,
+                fp = true,
+                fpShown = fpShown
             )
         }
-        KineticLetterText(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.titleMedium,
-            color = glow.primaryGlow
-        )
     }
 }
 
@@ -563,57 +470,44 @@ fun SetPinDialog(
         ),
         onDismissRequest = { pinFinished.value = true }
     ) {
-        CosmicWaterBackdrop {
-            Column(
-                Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    LiquidGlassPill(
-                        onClick = {
-                            pinFinished.value = true
-                            context.mainPrefs.save(
-                                "has_pin" to false, "first_launch" to false
-                            )
-                        },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            closeButtonTitle,
-                            Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(closeButtonTitle)
-                    }
-                }
-                val isSecondStep = initialPin.value.size >= 4
-                AnimatedContent(
-                    targetState = isSecondStep, label = "title_animation"
-                ) { second ->
-                    KineticLetterText(
-                        text = stringResource(
-                            if (second) R.string.repeat_pin else R.string.enter_new_pin
-                        ),
-                        modifier = Modifier.padding(vertical = 48.dp),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White,
-                        triggerKey = second
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            LiquidGlassPill(
+                modifier = Modifier.align(Alignment.TopEnd),
+                onClick = {
+                    pinFinished.value = true
+                    context.mainPrefs.save(
+                        "has_pin" to false, "first_launch" to false
                     )
-                }
-                AnimatedContent(
-                    targetState = isSecondStep, label = "pin_screen_animation"
-                ) { second ->
-                    if (second) {
-                        PinScreen(Modifier.fillMaxSize(), secondPin, fp = false)
-                    } else {
-                        PinScreen(Modifier.fillMaxSize(), initialPin, fp = false)
-                    }
-                }
+                },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Rounded.Close, closeButtonTitle, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(closeButtonTitle, style = MaterialTheme.typography.labelMedium)
+            }
+
+            val isSecondStep = initialPin.value.size >= 4
+            AnimatedContent(
+                targetState = isSecondStep,
+                label = "pin_screen_animation",
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth()
+            ) { second ->
+                PinScreen(
+                    modifier = Modifier.fillMaxWidth(),
+                    into = if (second) secondPin else initialPin,
+                    title = stringResource(if (second) R.string.repeat_pin else R.string.enter_new_pin),
+                    fp = false
+                )
             }
         }
     }
@@ -623,19 +517,35 @@ fun SetPinDialog(
 fun PinScreen(
     modifier: Modifier = Modifier,
     into: MutableState<List<Int>>,
+    title: String = "Введите код-пароль",
+    isError: Boolean = false,
+    errorTrigger: Int = 0,
     fp: Boolean = false,
-    fpShown: MutableState<Boolean> = remember { mutableStateOf(false) }
+    fpShown: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     val enteredNumbers = remember { mutableStateOf(emptyList<Int>()) }
     val hapticFeedback = LocalHapticFeedback.current
     val soundPlayer = rememberSoundPlayer()
-    val glow = LocalAmoledGlow.current
+    val metrics = LocalAdaptiveMetrics.current
+    val showMascot = LocalAppCustomization.current.showMascot
     val context = LocalActivity.current
     val biometricManager = BiometricManager.from(context)
     val isBiometricAvailable = (biometricManager.canAuthenticate(
         BIOMETRIC_STRONG or DEVICE_CREDENTIAL or BIOMETRIC_WEAK
     ) == BiometricManager.BIOMETRIC_SUCCESS) && (context.mainPrefs.get<Boolean>("biometric")
         ?: true)
+
+    val shakeOffset = remember { Animatable(0f) }
+    LaunchedEffect(errorTrigger) {
+        if (errorTrigger > 0) {
+            enteredNumbers.value = emptyList()
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            val pattern = listOf(-14f, 14f, -10f, 10f, -5f, 0f)
+            for (x in pattern) {
+                shakeOffset.animateTo(x, tween(45))
+            }
+        }
+    }
 
     LaunchedEffect(enteredNumbers.value) {
         if (enteredNumbers.value.size >= 4) {
@@ -652,89 +562,123 @@ fun PinScreen(
         }
     }
 
+    val keySize = metrics.pinKeySize
+    val keyGap = if (metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL) 10.dp else 14.dp
+
     Column(
-        modifier,
+        modifier = modifier,
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        if (showMascot) {
+            MascotLum(
+                mood = LumMood.LOCKED,
+                size = if (metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL) 44.dp else 54.dp
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium,
+            color = if (isError) Color(0xFFE55353) else Color.White
+        )
+
         Row(
-            Modifier
-                .padding(32.dp)
-                .zIndex(2f),
+            modifier = Modifier
+                .padding(vertical = 22.dp)
+                .graphicsLayer { translationX = shakeOffset.value },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             (0..3).forEach { dotIdx ->
                 val filled = enteredNumbers.value.size > dotIdx
                 val dotScale by animateFloatAsState(
-                    targetValue = if (filled) 1.35f else 1f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                    targetValue = if (filled) 1.22f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
                     label = "pin_dot"
                 )
                 Box(
                     Modifier
-                        .padding(horizontal = 14.dp)
-                        .size(12.dp)
+                        .size(10.dp)
                         .graphicsLayer {
                             scaleX = dotScale
                             scaleY = dotScale
                         }
                         .clip(CircleShape)
                         .background(
-                            if (filled) glow.waterSurface else Color.White.copy(alpha = 0.14f)
+                            when {
+                                isError -> Color(0xFFE55353)
+                                filled -> Color.White
+                                else -> Color.Transparent
+                            }
                         )
                         .border(
                             1.dp,
-                            if (filled) Color.White else Color.White.copy(alpha = 0.25f),
+                            when {
+                                isError -> Color(0xFFE55353)
+                                filled -> Color.White
+                                else -> Color(0xFF333333)
+                            },
                             CircleShape
                         )
                 )
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(keyGap)
+        ) {
             (0..9).toList().also { Collections.rotate(it, -1) }.chunked(3).forEach { triplet ->
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.spacedBy(keyGap + 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (triplet[0] == 0 && isBiometricAvailable && fp) {
-                        Icon(
-                            Icons.Rounded.Fingerprint,
-                            stringResource(R.string.fingerprint),
-                            Modifier
-                                .padding(8.dp)
-                                .size(68.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(keySize)
                                 .clip(CircleShape)
                                 .clickable {
                                     soundPlayer.play(CosmicSound.CosmicChime)
                                     biometricAuth(context, enteredNumbers)
-                                }
-                                .padding(16.dp),
-                            glow.waterSurface
-                        )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Fingerprint,
+                                stringResource(R.string.fingerprint),
+                                tint = Color(0xFFA3A3A3),
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                     } else if (triplet[0] == 0) {
-                        Box(Modifier.padding(8.dp).size(68.dp))
+                        Spacer(Modifier.size(keySize))
                     }
                     triplet.forEach {
-                        PinKeyboardButton(it, enteredNumbers)
+                        PinKeyboardButton(it, enteredNumbers, keySize)
                     }
                     if (triplet[0] == 0) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.Backspace,
-                            stringResource(R.string.cancel),
-                            Modifier
-                                .padding(8.dp)
-                                .size(68.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(keySize)
                                 .clip(CircleShape)
                                 .clickable {
                                     removeNumber(enteredNumbers)
                                     soundPlayer.play(CosmicSound.SoftTap)
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                                .padding(20.dp),
-                            glow.primaryGlow
-                        )
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Backspace,
+                                stringResource(R.string.cancel),
+                                tint = Color(0xFFA3A3A3),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -743,43 +687,29 @@ fun PinScreen(
 }
 
 @Composable
-fun PinKeyboardButton(number: Int, enteredNumbers: MutableState<List<Int>>) {
+fun PinKeyboardButton(
+    number: Int,
+    enteredNumbers: MutableState<List<Int>>,
+    keySize: androidx.compose.ui.unit.Dp = 66.dp,
+) {
     val soundPlayer = rememberSoundPlayer()
-    val glow = LocalAmoledGlow.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "pin_key_press"
     )
     Box(
         Modifier
-            .padding(8.dp)
-            .size(72.dp)
+            .size(keySize)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xCC162030),
-                        Color(0xE8070B12)
-                    )
-                )
-            )
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.45f),
-                        glow.primaryGlow.copy(alpha = 0.25f)
-                    )
-                ),
-                CircleShape
-            )
+            .background(if (pressed) Color(0xFF222222) else Color(0xFF0F0F0F))
+            .border(1.dp, if (pressed) Color(0xFF555555) else Color(0xFF262626), CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -789,13 +719,13 @@ fun PinKeyboardButton(number: Int, enteredNumbers: MutableState<List<Int>>) {
                 soundPlayer.play(CosmicSound.WaterDrop, pitchOverride = nextPitch)
                 clickNumber(number, enteredNumbers)
             }
-            .alpha(if (enteredNumbers.value.size >= 4) .3f else 1f),
+            .alpha(if (enteredNumbers.value.size >= 4) 0.35f else 1f),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = number.toString(),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Medium,
             color = Color.White
         )
     }

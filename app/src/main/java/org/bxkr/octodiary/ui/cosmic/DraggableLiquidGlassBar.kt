@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.audio.OrganicSoundEngine
+import org.bxkr.octodiary.computeBarSlotIndex
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -76,19 +77,23 @@ fun DraggableLiquidGlassBar(
     }
 
     var barWidthPx by remember { mutableIntStateOf(0) }
+    var isPressed by remember { mutableStateOf(false) }
     var isDragging by remember { mutableStateOf(false) }
     var rawDragCenterX by remember { mutableFloatStateOf(0f) }
     var dragVelocityX by remember { mutableFloatStateOf(0f) }
 
     val latestSelected by rememberUpdatedState(selectedIndex.coerceIn(0, itemCount - 1))
     val latestOnSelect by rememberUpdatedState(onSelect)
+    val animEnabled = custom.effects.animationsEnabled
 
-    val slotWidthPx = if (barWidthPx > 0) barWidthPx.toFloat() / itemCount else 0f
+    val innerPadPx = with(density) { 3.dp.toPx() }
+    val usableWidthPx = (barWidthPx - innerPadPx * 2f).coerceAtLeast(0f)
+    val slotWidthPx = if (usableWidthPx > 0f) usableWidthPx / itemCount else 0f
     val restLeftPx = latestSelected * slotWidthPx
 
     val targetLeftPx = if (isDragging && slotWidthPx > 0f) {
-        val maxLeft = (barWidthPx - slotWidthPx).coerceAtLeast(0f)
-        val desired = rawDragCenterX - slotWidthPx * 0.5f
+        val maxLeft = (usableWidthPx - slotWidthPx).coerceAtLeast(0f)
+        val desired = (rawDragCenterX - innerPadPx) - slotWidthPx * 0.5f
         when {
             desired < 0f -> desired * 0.25f
             desired > maxLeft -> maxLeft + (desired - maxLeft) * 0.25f
@@ -100,30 +105,32 @@ fun DraggableLiquidGlassBar(
 
     val animatedLeftPx by animateFloatAsState(
         targetValue = targetLeftPx,
-        animationSpec = if (isDragging) {
+        animationSpec = if (!animEnabled) {
+            spring(stiffness = Spring.StiffnessHigh)
+        } else if (isDragging) {
             spring(dampingRatio = 0.88f, stiffness = 900f)
         } else {
-            spring(dampingRatio = 0.72f, stiffness = 420f)
+            spring(dampingRatio = 0.78f, stiffness = 520f)
         },
         label = "liquid_lens_x"
     )
 
     val stretchFactor by animateFloatAsState(
-        targetValue = if (isDragging) {
-            (1.08f + (abs(dragVelocityX) / 60f).coerceAtMost(0.12f))
+        targetValue = if (animEnabled && isDragging) {
+            (1.06f + (abs(dragVelocityX) / 65f).coerceAtMost(0.10f))
         } else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 450f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
         label = "liquid_lens_stretch_x"
     )
 
     val liftScaleY by animateFloatAsState(
-        targetValue = if (isDragging) 1.14f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 450f),
+        targetValue = if (animEnabled && (isDragging || isPressed)) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
         label = "liquid_lens_lift_y"
     )
 
     val activeRimAlpha by animateFloatAsState(
-        targetValue = if (isDragging) 0.82f else 0.42f,
+        targetValue = if (isDragging || isPressed) 0.78f else 0.42f,
         animationSpec = spring(stiffness = 500f),
         label = "liquid_lens_rim"
     )
@@ -139,47 +146,66 @@ fun DraggableLiquidGlassBar(
             .background(Color(0xEB050505))
             .border(0.85.dp, Color.White.copy(alpha = 0.20f), outerShape)
             .onSizeChanged { barWidthPx = it.width }
-            .pointerInput(itemCount) {
+            .pointerInput(itemCount, barHeight) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (barWidthPx <= 0) return@awaitEachGesture
-                    val wSlot = barWidthPx.toFloat() / itemCount
-                    isDragging = true
-                    rawDragCenterX = down.position.x
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                    val wPx = size.width.toFloat().coerceAtLeast(1f)
+                    val padPx = 3.dp.toPx()
+                    val downX = down.position.x
+                    val downIdx = computeBarSlotIndex(downX, wPx, padPx, itemCount)
+                    val touchSlop = viewConfiguration.touchSlop
+
+                    isPressed = true
+                    isDragging = false
+                    rawDragCenterX = downX
                     dragVelocityX = 0f
 
-                    val initialIdx = (down.position.x / wSlot).toInt().coerceIn(0, itemCount - 1)
-                    if (initialIdx != latestSelected) {
-                        if (hapticsEnabled) {
-                            runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                        }
-                        latestOnSelect(initialIdx)
-                    }
+                    var hasDragged = false
+                    var hoveredIdx = downIdx
+                    var lastX = downX
+                    var cancelled = false
 
-                    var lastIdx = initialIdx
-                    var lastX = down.position.x
                     while (true) {
-                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val event = awaitPointerEvent(pass = PointerEventPass.Main)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                        if (change == null || !change.pressed) break
+                        if (change == null || !change.pressed) {
+                            if (change == null) cancelled = true
+                            break
+                        }
 
                         val curX = change.position.x
-                        dragVelocityX = curX - lastX
-                        lastX = curX
-                        rawDragCenterX = curX
-
-                        val hoveredIdx = (curX / wSlot).toInt().coerceIn(0, itemCount - 1)
-                        if (hoveredIdx != lastIdx) {
-                            lastIdx = hoveredIdx
-                            if (hapticsEnabled) {
-                                runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                            }
-                            latestOnSelect(hoveredIdx)
+                        if (!hasDragged && abs(curX - downX) > touchSlop) {
+                            hasDragged = true
+                            isDragging = true
                         }
-                        change.consume()
+                        if (hasDragged) {
+                            dragVelocityX = curX - lastX
+                            rawDragCenterX = curX
+                            val nextIdx = computeBarSlotIndex(curX, wPx, padPx, itemCount)
+                            if (nextIdx != hoveredIdx) {
+                                hoveredIdx = nextIdx
+                                if (hapticsEnabled) {
+                                    runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                }
+                            }
+                            change.consume()
+                        }
+                        lastX = curX
                     }
+
+                    isPressed = false
                     isDragging = false
                     dragVelocityX = 0f
+
+                    if (!cancelled) {
+                        val finalIdx = if (hasDragged) hoveredIdx else downIdx
+                        if (finalIdx != latestSelected) {
+                            if (hapticsEnabled && !hasDragged) {
+                                runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                            }
+                            latestOnSelect(finalIdx)
+                        }
+                    }
                 }
             }
             .padding(3.dp)

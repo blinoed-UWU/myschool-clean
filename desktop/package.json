@@ -1,10 +1,11 @@
 {
   "name": "myschool-clean-desktop",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "description": "MySchool Clean — клиент МЭШ и Моей школы МО для Arch Linux и Windows",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "check": "node --check main.js && node --check preload.js && node --check src/mascot.js && node --check src/api.js && node --check src/solar3d.js && node --check src/app.js",
     "build:linux": "electron-builder --linux AppImage",
     "build:win": "electron-builder --win portable"
   },

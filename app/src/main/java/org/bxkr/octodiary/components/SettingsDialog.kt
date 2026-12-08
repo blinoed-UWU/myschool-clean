@@ -33,11 +33,13 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -70,19 +72,19 @@ import org.bxkr.octodiary.components.settings.ScreenViewsSettings
 import org.bxkr.octodiary.components.settings.Security
 import org.bxkr.octodiary.components.settings.WeatherSettings
 import org.bxkr.octodiary.logOut
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 
 private data class BridgeModule(
     val icon: ImageVector,
     val title: String,
     val desc: String,
-    val accentColor: @Composable () -> Color,
+    val keywords: String,
     val content: @Composable () -> Unit,
 )
 
@@ -94,23 +96,32 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
     ) {
         val defaultTitle = stringResource(R.string.settings)
         var selectScreen by remember { mutableStateOf(true) }
-        var currentTitle by remember { mutableStateOf(defaultTitle) }
-        var currentScreen by remember { mutableStateOf<@Composable () -> Unit>({}) }
+        var selectedIdx by remember { mutableStateOf(0) }
+        var searchQuery by remember { mutableStateOf("") }
         val activity = LocalActivity.current
-        val glow = LocalAmoledGlow.current
+        val metrics = LocalAdaptiveMetrics.current
 
         val modules = listOf(
-            BridgeModule(Icons.Rounded.Brush, "Экраны и вид", "Режимы разделов, шрифт, загрузка", { Color.White }) { ScreenViewsSettings() },
-            BridgeModule(Icons.Rounded.Tune, "Редактор экрана", "Перемещение, размер и скрытие блоков", { Color.White }) { ElementEditorSettings() },
-            BridgeModule(Icons.Rounded.AutoAwesome, "Эффекты и физика", "Отдельные переключатели анимаций", { Color.White }) { EffectsTogglesSettings() },
-            BridgeModule(Icons.Rounded.Cloud, "Погода", "Снег, дождь, листья, сакура, бабочки", { Color.White }) { WeatherSettings() },
-            BridgeModule(Icons.Rounded.Settings, "Конфиги", "Пресеты, сохранение и JSON-экспорт", { Color.White }) { ConfigsSettings() },
-            BridgeModule(Icons.Rounded.GraphicEq, "Сеть и фон", "Синхронизация, офлайн-кэш, VPN/прокси", { Color.White }) { NetworkAndSyncSettings() },
-            BridgeModule(Icons.Rounded.Notifications, stringResource(R.string.notifications), stringResource(R.string.notifications_desc), { glow.secondaryGlow }) { Notifications() },
-            BridgeModule(Icons.Rounded.Lock, stringResource(R.string.security), stringResource(R.string.security_desc), { Color.White }) { Security() },
-            BridgeModule(Icons.Rounded.Settings, stringResource(R.string.common), stringResource(R.string.common_desc), { glow.primaryGlow }) { Common() },
-            BridgeModule(Icons.Rounded.Info, stringResource(R.string.about), stringResource(R.string.about_desc), { Color.White }) { About() },
+            BridgeModule(Icons.Rounded.Brush, "Экраны и вид", "Режимы разделов, шрифт, загрузка, маскот", "уроки оценки задания главная шрифт загрузка маскот люм", { ScreenViewsSettings() }),
+            BridgeModule(Icons.Rounded.Tune, "Редактор экрана", "Перемещение, размер и скрытие блоков", "редактор форма форма урока кнопки панель", { ElementEditorSettings() }),
+            BridgeModule(Icons.Rounded.AutoAwesome, "Эффекты и физика", "Анимации, стекло, гироскоп и производительность", "жидкое стекло анимации гироскоп тряска производительность эко", { EffectsTogglesSettings() }),
+            BridgeModule(Icons.Rounded.Cloud, "Погода", "Снег, дождь, листья, сакура, бабочки", "погода снег дождь сакура бабочки ветер", { WeatherSettings() }),
+            BridgeModule(Icons.Rounded.Settings, "Конфиги", "Пресеты, сохранение и JSON-экспорт", "конфиг пресет json экспорт импорт", { ConfigsSettings() }),
+            BridgeModule(Icons.Rounded.GraphicEq, "Сеть и фон", "Синхронизация, офлайн-кэш, VPN/прокси", "сеть прокси vpn фон синхронизация кэш", { NetworkAndSyncSettings() }),
+            BridgeModule(Icons.Rounded.Notifications, stringResource(R.string.notifications), stringResource(R.string.notifications_desc), "уведомления фон оценки", { Notifications() }),
+            BridgeModule(Icons.Rounded.Lock, stringResource(R.string.security), stringResource(R.string.security_desc), "пин код пароль отпечаток биометрия", { Security() }),
+            BridgeModule(Icons.Rounded.Settings, stringResource(R.string.common), stringResource(R.string.common_desc), "общие звонки неделя гид", { Common() }),
+            BridgeModule(Icons.Rounded.Info, stringResource(R.string.about), stringResource(R.string.about_desc), "версия о приложении обновления", { About() }),
         )
+
+        val filteredModules = remember(searchQuery, modules.size) {
+            val q = searchQuery.trim().lowercase()
+            if (q.isEmpty()) modules else modules.filter {
+                it.title.lowercase().contains(q) || it.desc.lowercase().contains(q) || it.keywords.contains(q)
+            }
+        }
+        val activeModule = modules.getOrElse(selectedIdx) { modules.first() }
+        val currentTitle = if (selectScreen && !metrics.twoPane) defaultTitle else activeModule.title
 
         CosmicWaterBackdrop {
             Column(
@@ -121,13 +132,13 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LiquidGlassIconButton(
                         sound = CosmicSound.SoftTap,
                         onClick = {
-                            if (selectScreen) onDismissRequest() else selectScreen = true
+                            if (selectScreen || metrics.twoPane) onDismissRequest() else selectScreen = true
                         }
                     ) {
                         Icon(
@@ -137,157 +148,226 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                     }
                     Spacer(Modifier.width(14.dp))
                     KineticLetterText(
-                        text = if (selectScreen) defaultTitle else currentTitle,
+                        text = currentTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        triggerKey = if (selectScreen) defaultTitle else currentTitle
+                        triggerKey = currentTitle
                     )
                 }
 
-                Box(Modifier.fillMaxSize()) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !selectScreen,
-                        enter = slideInHorizontally(tween(260)) { it },
-                        exit = slideOutHorizontally(tween(220)) { it }
-                    ) {
+                if (metrics.twoPane) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(
-                            Modifier
-                                .fillMaxSize()
+                            modifier = Modifier
+                                .width(280.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Поиск по настройкам") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFF888888)) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color.White,
+                                    unfocusedBorderColor = Color(0xFF262626),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            filteredModules.forEach { mod ->
+                                val realIdx = modules.indexOf(mod)
+                                val isSel = realIdx == selectedIdx
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isSel) Color(0xFF1A1A1A) else Color(0xFF0A0A0A))
+                                        .clickable { selectedIdx = realIdx }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(mod.icon, null, tint = if (isSel) Color.White else Color(0xFF888888), modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = mod.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSel) Color.White else Color(0xFFA3A3A3)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            LiquidGlassPill(
+                                selected = false,
+                                sound = CosmicSound.SoftTap,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    onDismissRequest()
+                                    activity.logOut("User initiated log out from bridge settings")
+                                }
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(text = stringResource(R.string.log_out), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
                                 .verticalScroll(rememberScrollState())
                                 .padding(bottom = 28.dp)
                         ) {
-                            currentScreen()
+                            activeModule.content()
                         }
                     }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = selectScreen,
-                        enter = slideInHorizontally(tween(260)) { -it },
-                        exit = slideOutHorizontally(tween(220)) { -it }
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                } else {
+                    Box(Modifier.fillMaxSize()) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !selectScreen,
+                            enter = slideInHorizontally(tween(260)) { it },
+                            exit = slideOutHorizontally(tween(220)) { it }
                         ) {
-                            modules.chunked(2).forEachIndexed { rowIdx, pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    pair.forEachIndexed { colIdx, mod ->
-                                        val titleStr = mod.title
-                                        val accent = mod.accentColor()
-                                        OrganicAppear(
-                                            visible = true,
-                                            index = rowIdx * 2 + colIdx,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            LiquidGlassCard(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(132.dp),
-                                                shape = RoundedCornerShape(24.dp),
-                                                accentGlow = accent,
-                                                sound = CosmicSound.WaterDrop,
-                                                contentPadding = PaddingValues(16.dp),
-                                                onClick = {
-                                                    selectScreen = false
-                                                    currentScreen = mod.content
-                                                    currentTitle = titleStr
-                                                }
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = 28.dp)
+                            ) {
+                                activeModule.content()
+                            }
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = selectScreen,
+                            enter = slideInHorizontally(tween(260)) { -it },
+                            exit = slideOutHorizontally(tween(220)) { -it }
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = metrics.horizontalPadding, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text("Поиск по настройкам") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFF888888)) },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color.White,
+                                        unfocusedBorderColor = Color(0xFF262626),
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                filteredModules.chunked(2).forEachIndexed { rowIdx, pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        pair.forEachIndexed { colIdx, mod ->
+                                            val realIdx = modules.indexOf(mod)
+                                            OrganicAppear(
+                                                visible = true,
+                                                index = rowIdx * 2 + colIdx,
+                                                modifier = Modifier.weight(1f)
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    verticalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(38.dp)
-                                                            .clip(CircleShape)
-                                                            .background(accent.copy(alpha = 0.16f)),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            mod.icon,
-                                                            contentDescription = titleStr,
-                                                            tint = accent,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
+                                                LiquidGlassCard(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(126.dp),
+                                                    shape = RoundedCornerShape(18.dp),
+                                                    sound = CosmicSound.WaterDrop,
+                                                    contentPadding = PaddingValues(14.dp),
+                                                    onClick = {
+                                                        selectedIdx = realIdx
+                                                        selectScreen = false
                                                     }
-                                                    Column {
-                                                        Text(
-                                                            text = titleStr,
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color.White,
-                                                            maxLines = 1
-                                                        )
-                                                        Text(
-                                                            text = mod.desc,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = Color.White.copy(alpha = 0.65f),
-                                                            maxLines = 2
-                                                        )
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        verticalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(34.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color.White.copy(alpha = 0.08f)),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                mod.icon,
+                                                                contentDescription = mod.title,
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                        Column {
+                                                            Text(
+                                                                text = mod.title,
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = Color.White,
+                                                                maxLines = 1
+                                                            )
+                                                            Text(
+                                                                text = mod.desc,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = Color(0xFF888888),
+                                                                maxLines = 2
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
+                                        if (pair.size == 1) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
                                     }
                                 }
-                            }
 
-                            Spacer(Modifier.height(6.dp))
-                            OrganicAppear(visible = true, index = 7) {
-                                LiquidGlassPill(
-                                    selected = false,
-                                    accentGlow = MaterialTheme.colorScheme.error,
-                                    sound = CosmicSound.SoftTap,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = {
-                                        onDismissRequest()
-                                        activity.logOut("User initiated log out from bridge settings")
+                                Spacer(Modifier.height(6.dp))
+                                OrganicAppear(visible = true, index = 7) {
+                                    LiquidGlassPill(
+                                        selected = false,
+                                        sound = CosmicSound.SoftTap,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            onDismissRequest()
+                                            activity.logOut("User initiated log out from bridge settings")
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.Logout,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = stringResource(R.string.log_out),
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
                                     }
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.Logout,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.log_out),
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
                                 }
+                                Spacer(Modifier.height(24.dp))
                             }
-                            Spacer(Modifier.height(24.dp))
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun ThemeCard(
-    selected: Boolean,
-    top: Color,
-    middle: Color,
-    bottom: Color,
-    modifier: Modifier = Modifier,
-    showIcon: Boolean = false,
-    onClick: () -> Unit,
-) {
-    OutlinedCard(modifier.padding(8.dp), shape = MaterialTheme.shapes.extraLarge) {
-        Box(Modifier.clickable(onClick = onClick)) {
-            Icon(Icons.Rounded.AutoAwesome, null, Modifier.padding(16.dp), tint = top)
         }
     }
 }

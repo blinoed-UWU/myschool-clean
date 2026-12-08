@@ -96,6 +96,14 @@ enum class NetworkRouteMode(val labelRu: String) {
 }
 
 @Keep
+enum class PerformanceProfile(val labelRu: String) {
+    AUTO("Авто"),
+    HIGH("Максимум"),
+    BALANCED("Баланс"),
+    ECO("Эко (слабое устройство)"),
+}
+
+@Keep
 data class NormalizedPoint(
     val x: Float = 0.5f,
     val y: Float = 0.5f,
@@ -204,6 +212,8 @@ data class AppCustomization(
     val elementOverrides: Map<String, ElementOverride> = emptyMap(),
     val drawnPolygon: List<NormalizedPoint> = emptyList(),
     val shakeChaosEnabled: Boolean = true,
+    val performanceProfile: PerformanceProfile = PerformanceProfile.AUTO,
+    val showMascot: Boolean = true,
 )
 
 @Keep

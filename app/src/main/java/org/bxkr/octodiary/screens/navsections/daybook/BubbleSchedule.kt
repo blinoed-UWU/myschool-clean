@@ -249,15 +249,17 @@ fun BubbleSchedule(
         ) {
             val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
             val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+            val metrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+            val compactFactor = if (metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL) 0.84f else 1.0f
 
-            val nodes = remember(sortedEvents, dayKey, widthPx, heightPx, activeIndex) {
+            val nodes = remember(sortedEvents, dayKey, widthPx, heightPx, activeIndex, compactFactor) {
                 computeConnectedBubbleNodes(
                     events = sortedEvents,
                     dayKey = dayKey,
                     widthPx = widthPx,
                     heightPx = heightPx,
                     focusIndex = activeIndex,
-                    densityScale = density.density
+                    densityScale = density.density * compactFactor
                 )
             }
 

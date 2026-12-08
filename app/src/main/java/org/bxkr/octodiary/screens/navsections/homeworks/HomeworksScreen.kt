@@ -1160,6 +1160,46 @@ private fun HomeworkStarDetailPortal(
                             }
                         }
                     }
+
+                    // Private note + Focus Timer launch
+                    run {
+                        val noteKey = "hw:${homework.homeworkEntryStudentId}"
+                        var noteDraft by remember(noteKey) {
+                            mutableStateOf(org.bxkr.octodiary.LocalNotesStore.getNote(context, noteKey))
+                        }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = noteDraft,
+                            onValueChange = { txt ->
+                                noteDraft = txt
+                                org.bxkr.octodiary.LocalNotesStore.setNote(context, noteKey, txt)
+                            },
+                            label = { Text("Личная заметка") },
+                            minLines = 1,
+                            maxLines = 3,
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.White,
+                                unfocusedBorderColor = Color(0xFF2A2A2A),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedLabelColor = Color.White,
+                                unfocusedLabelColor = Color(0xFF888888)
+                            ),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    org.bxkr.octodiary.ui.cosmic.LiquidGlassButton(
+                        text = "Запустить фокус-таймер",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            onDismiss()
+                            org.bxkr.octodiary.modalBottomSheetContentLive.value = {
+                                org.bxkr.octodiary.components.FocusTimerSheet(linkedTitle = homework.subjectName)
+                            }
+                            org.bxkr.octodiary.modalBottomSheetStateLive.postValue(true)
+                        }
+                    )
                 }
             }
         }

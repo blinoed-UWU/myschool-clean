@@ -13,9 +13,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import org.bxkr.octodiary.PerformanceProfile
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import kotlin.random.Random
 
 const val PREF_COSMIC_INTENSITY = "cosmic_visual_intensity"
@@ -39,17 +40,22 @@ fun CosmicWaterBackdrop(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
+    val metrics = LocalAdaptiveMetrics.current
     val intensity = remember(context) {
         (context.mainPrefs.get<Float>(PREF_COSMIC_INTENSITY) ?: 0.85f).coerceIn(0.25f, 1.3f)
     }
-    val glow = LocalAmoledGlow.current
     val gyroTilt = LocalGyroTilt.current
     val density = LocalDensity.current
     val parallaxPx = with(density) { 9.dp.toPx() }
+    val effectiveCount = when (metrics.effectiveTier) {
+        PerformanceProfile.ECO -> minOf(starCount, 18)
+        PerformanceProfile.BALANCED -> minOf(starCount, 32)
+        else -> starCount
+    }
 
-    val stars = remember(starCount) {
+    val stars = remember(effectiveCount) {
         val rng = Random(2026042)
-        List(starCount) { i ->
+        List(effectiveCount) { i ->
             StarParticle(
                 xFrac = rng.nextFloat(),
                 yFrac = rng.nextFloat(),
@@ -71,14 +77,12 @@ fun CosmicWaterBackdrop(
                     return@drawWithCache onDrawBehind {}
                 }
 
-                // Pure #000000 AMOLED backdrop: only neutral star dust, pre-cached once per size.
+                // Pure #000000 AMOLED backdrop: neutral star dust, pre-cached once per size.
                 onDrawBehind {
                     stars.forEach { star ->
-                        val a = (star.alpha * intensity).coerceIn(0.03f, 0.45f)
-                        val color = if (star.isAccent) glow.primaryGlow.copy(alpha = a * 0.75f)
-                        else Color.White.copy(alpha = a)
+                        val a = (star.alpha * intensity).coerceIn(0.03f, 0.42f)
                         drawCircle(
-                            color = color,
+                            color = Color.White.copy(alpha = a),
                             radius = star.radiusPx,
                             center = Offset(
                                 x = star.xFrac * w + gyroTilt.x * parallaxPx * (0.4f + star.radiusPx * 0.45f),

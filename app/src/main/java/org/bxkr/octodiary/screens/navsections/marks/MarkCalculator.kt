@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -55,6 +58,7 @@ import org.bxkr.octodiary.save
 import org.bxkr.octodiary.simpleMark
 import org.bxkr.octodiary.times
 import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import kotlin.math.round
 import kotlin.math.roundToInt
 
@@ -69,6 +73,8 @@ fun MarkCalculator(
     var textValue by remember { mutableStateOf("") }
     var marks by remember(period) { mutableStateOf(period.marks) }
     var marksAll by remember(period) { mutableStateOf(period.marks) }
+    var targetAvg by remember { mutableDoubleStateOf(4.5) }
+    var plannedWeight by remember { mutableIntStateOf(1) }
     val mainPrefs = LocalContext.current.mainPrefs
     LaunchedEffect(Unit) { mainPrefs.save("show_calc_hint" to false) }
     var choice by remember { mutableStateOf(mainPrefs.get<String>("calculator_mode") ?: "buttons") }
@@ -91,21 +97,40 @@ fun MarkCalculator(
                         AverageChip(safeAvg.toString(), period.dynamic) {}
                         FinalChip(safeAvg.roundToInt().toString())
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(4.5, 4.0, 3.5).forEach { goal ->
+                            LiquidGlassPill(
+                                selected = targetAvg == goal,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                onClick = { targetAvg = goal }
+                            ) {
+                                Text("Цель $goal", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        listOf(1, 2, 3).forEach { w ->
+                            LiquidGlassPill(
+                                selected = plannedWeight == w,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                onClick = { plannedWeight = w }
+                            ) {
+                                Text("×$w", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    val addedGrade = if (targetAvg >= 4.0) 5 else 4
+                    val needed = computeMarksNeededWithWeight(marks, targetAvg, addedGrade, plannedWeight)
                     val targetHint = when {
-                        safeAvg >= 4.5 -> "Средний балл ≥ 4.5 (итоговая 5)"
-                        safeAvg >= 3.5 -> computeMarksNeededForTarget(marks, 4.5, 5)?.let { count ->
-                            "До 4.5 (итог 5): нужно ещё $count×«5»"
-                        }
-                        else -> computeMarksNeededForTarget(marks, 3.5, 4)?.let { count ->
-                            "До 3.5 (итог 4): нужно ещё $count×«4»"
-                        }
+                        safeAvg >= targetAvg -> "Цель $targetAvg достигнута"
+                        needed != null -> "До $targetAvg: нужно ещё $needed×«$addedGrade» (вес ×$plannedWeight)"
+                        else -> null
                     }
                     if (!targetHint.isNullOrBlank()) {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = targetHint,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f)
+                            color = Color.White.copy(alpha = 0.78f)
                         )
                     }
                 }
@@ -250,10 +275,19 @@ internal fun computeMarksNeededForTarget(
     targetAvg: Double,
     addedMarkValue: Int,
     maxAdditional: Int = 30,
+): Int? = computeMarksNeededWithWeight(marks, targetAvg, addedMarkValue, weight = 1, maxAdditional = maxAdditional)
+
+internal fun computeMarksNeededWithWeight(
+    marks: List<Mark>,
+    targetAvg: Double,
+    addedMarkValue: Int,
+    weight: Int = 1,
+    maxAdditional: Int = 30,
 ): Int? {
     val currentAvg = calculateMarkAverage(marks) ?: return null
     if (currentAvg >= targetAvg) return 0
     if (addedMarkValue.toDouble() <= targetAvg) return null
+    val wAdd = weight.coerceIn(1, 10)
     var totalWeightedSum = 0.0
     var totalWeight = 0
     marks.forEach { m ->
@@ -262,7 +296,7 @@ internal fun computeMarksNeededForTarget(
         totalWeight += w
     }
     for (n in 1..maxAdditional) {
-        val nextAvg = round(((totalWeightedSum + n * addedMarkValue) / (totalWeight + n)) * 100.0) / 100.0
+        val nextAvg = round(((totalWeightedSum + n * wAdd * addedMarkValue) / (totalWeight + n * wAdd)) * 100.0) / 100.0
         if (nextAvg >= targetAvg) return n
     }
     return null

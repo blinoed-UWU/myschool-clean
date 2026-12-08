@@ -41,12 +41,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +61,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -103,6 +107,8 @@ import androidx.compose.ui.window.DialogProperties
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.OrganicSoundEngine
 import org.bxkr.octodiary.audio.rememberSoundPlayer
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.ui.adaptive.ProvideAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.CosmicWaterBackdrop
 import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 import org.bxkr.octodiary.ui.cosmic.ElementEditInspectorOverlay
@@ -111,6 +117,8 @@ import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassSurface
 import org.bxkr.octodiary.ui.cosmic.LocalElementEditState
+import org.bxkr.octodiary.ui.cosmic.LumMood
+import org.bxkr.octodiary.ui.cosmic.MascotLum
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.cosmic.ProvideGravityChaos
 import org.bxkr.octodiary.ui.cosmic.ProvideGyroscopeTilt
@@ -353,13 +361,15 @@ class MainActivity : FragmentActivity() {
                             }
                         )
                     } else {
-                        ProvideGyroscopeTilt(enabled = customization.effects.gyroscopeEnabled) {
-                            ProvideGravityChaos(enabled = customization.shakeChaosEnabled) {
-                                CosmicWaterBackdrop {
-                                    Box(Modifier.fillMaxSize()) {
-                                        MyApp(modifier = Modifier.fillMaxSize())
-                                        WeatherOverlay(config = customization.weather)
-                                        ElementEditInspectorOverlay()
+                        ProvideAdaptiveMetrics(profile = customization.performanceProfile) {
+                            ProvideGyroscopeTilt(enabled = customization.effects.gyroscopeEnabled) {
+                                ProvideGravityChaos(enabled = customization.shakeChaosEnabled) {
+                                    CosmicWaterBackdrop {
+                                        Box(Modifier.fillMaxSize()) {
+                                            MyApp(modifier = Modifier.fillMaxSize())
+                                            WeatherOverlay(config = customization.weather)
+                                            ElementEditInspectorOverlay()
+                                        }
                                     }
                                 }
                             }
@@ -442,6 +452,7 @@ class MainActivity : FragmentActivity() {
 
         var localLoadedState by remember { mutableStateOf(false) }
         var settingsShown by remember { mutableStateOf(false) }
+        var quickSearchShown by remember { mutableStateOf(false) }
         val showOnboardingGuide by showOnboardingGuideLive.observeAsState(false)
         val openEditorReq by requestOpenElementEditorLive.observeAsState(false)
         val editState = LocalElementEditState.current
@@ -506,6 +517,13 @@ class MainActivity : FragmentActivity() {
                             actions = {
                                 val btnCfg = LocalAppCustomization.current.buttons
                                 if (localLoadedState && currentScreen == Screen.MainNav) {
+                                    LiquidGlassIconButton(
+                                        sound = CosmicSound.SoftTap,
+                                        onClick = { quickSearchShown = true }
+                                    ) {
+                                        Icon(Icons.Rounded.Search, "Поиск", Modifier.size(20.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
                                     OrganicAppear(currentRoute == NavSection.Profile.route, index = 0) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             if (btnCfg.showTopProfileBtn) {
@@ -686,20 +704,23 @@ class MainActivity : FragmentActivity() {
                     },
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
-                        if (currentScreen == Screen.MainNav && localLoadedState) {
+                        val metrics = LocalAdaptiveMetrics.current
+                        if (currentScreen == Screen.MainNav && localLoadedState && !metrics.useNavRail) {
                             val currentDestination = navBackStackEntry?.destination
                             val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
                             val sections = remember(featureConfig) { featureConfig.visibleNavSections() }
                             val selectedSectionIndex = sections.indexOfFirst { section ->
                                 currentDestination?.hierarchy?.any { destination -> destination.route == section.route } == true
                             }.coerceAtLeast(0)
+                            val showLabels = LocalAppCustomization.current.buttons.showBottomNavLabels &&
+                                !(metrics.compactNavLabels && sections.size >= 5)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
                                     .tourTarget("bottom_nav")
                                     .editableElement("bottom_nav", "Нижняя панель")
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = metrics.horizontalPadding, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 DraggableLiquidGlassBar(
@@ -716,22 +737,15 @@ class MainActivity : FragmentActivity() {
                                         soundPlayer.play(itemSound)
                                         showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
                                         runCatching {
-                                            navController.navigate(section.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) {
-                                                    saveState = true
-                                                }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
+                                            navigateToNavSection(navController, section)
                                         }
                                     },
                                     modifier = Modifier.fillMaxWidth(),
-                                    barHeight = 58.dp,
-                                    cornerRadius = 29.dp
+                                    barHeight = if (showLabels) 56.dp else 48.dp,
+                                    cornerRadius = 28.dp
                                 ) { idx, isSelected, lensProximity ->
                                     val section = sections[idx]
-                                    val showLabels = LocalAppCustomization.current.buttons.showBottomNavLabels
-                                    val itemScale = 0.94f + 0.12f * lensProximity
+                                    val itemScale = 0.94f + 0.10f * lensProximity
                                     Column(
                                         modifier = Modifier
                                             .chaosDetachable("nav_${section.route}")
@@ -768,7 +782,81 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 ) { padding ->
-                    Surface(color = Color.Transparent) {
+                    val metrics = LocalAdaptiveMetrics.current
+                    val showRail = currentScreen == Screen.MainNav && localLoadedState && metrics.useNavRail
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (showRail) {
+                            val currentDestination = navBackStackEntry?.destination
+                            val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
+                            val sections = remember(featureConfig) { featureConfig.visibleNavSections() }
+                            val selectedSectionIndex = sections.indexOfFirst { section ->
+                                currentDestination?.hierarchy?.any { destination -> destination.route == section.route } == true
+                            }.coerceAtLeast(0)
+                            Column(
+                                modifier = Modifier
+                                    .width(82.dp)
+                                    .fillMaxHeight()
+                                    .background(Color(0xFF070707))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.08f))
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                                    .padding(vertical = 16.dp, horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    sections.forEachIndexed { idx, section ->
+                                        val isSelected = idx == selectedSectionIndex
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (isSelected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                                                .border(
+                                                    width = if (isSelected) 0.75.dp else 0.dp,
+                                                    color = if (isSelected) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable {
+                                                    soundPlayer.play(CosmicSound.SoftTap)
+                                                    showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
+                                                    runCatching { navigateToNavSection(navController, section) }
+                                                }
+                                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                imageVector = section.icon,
+                                                contentDescription = stringResource(id = section.title),
+                                                tint = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = stringResource(id = section.title),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                                ),
+                                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                if (LocalAppCustomization.current.showMascot) {
+                                    MascotLum(mood = LumMood.IDLE, size = 40.dp)
+                                }
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            color = Color.Transparent
+                        ) {
                         AnimatedContent(
                             targetState = currentScreen,
                             transitionSpec = {
@@ -798,6 +886,7 @@ class MainActivity : FragmentActivity() {
                                 else -> LoginScreen(Modifier.padding(padding))
                             }
                         }
+                        }
                     }
 
                     if (showBottomSheet && webViewDialog == null) {
@@ -826,6 +915,9 @@ class MainActivity : FragmentActivity() {
                     }
                     AnimatedVisibility(visible = settingsShown) {
                         SettingsDialog { settingsShown = false }
+                    }
+                    if (quickSearchShown) {
+                        org.bxkr.octodiary.components.QuickSearchDialog { quickSearchShown = false }
                     }
                 }
                 if (webViewDialog != null) {

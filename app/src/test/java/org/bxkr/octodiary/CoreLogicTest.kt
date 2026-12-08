@@ -456,6 +456,95 @@ class CoreLogicTest {
         assertNull(CustomizationPrefs.importFromJson("{not-valid-json"))
     }
 
+    @Test
+    fun barSlotIndex_mapsTapCoordinatesDeterministicallyWithPaddingAndClamping() {
+        // 500px wide, 3px padding each side -> usable = 494px -> ~98.8px per slot (5 items)
+        assertEquals(0, computeBarSlotIndex(xPx = 10f, totalWidthPx = 500f, innerPaddingPx = 3f, itemCount = 5))
+        assertEquals(0, computeBarSlotIndex(xPx = -20f, totalWidthPx = 500f, innerPaddingPx = 3f, itemCount = 5))
+        assertEquals(2, computeBarSlotIndex(xPx = 250f, totalWidthPx = 500f, innerPaddingPx = 3f, itemCount = 5))
+        assertEquals(4, computeBarSlotIndex(xPx = 495f, totalWidthPx = 500f, innerPaddingPx = 3f, itemCount = 5))
+        assertEquals(4, computeBarSlotIndex(xPx = 999f, totalWidthPx = 500f, innerPaddingPx = 3f, itemCount = 5))
+    }
+
+    @Test
+    fun solarRenderOrderAndHitTest_occludeRearPlanetsBehindSunAndPickFrontBody() {
+        val items = listOf(
+            org.bxkr.octodiary.screens.navsections.marks.SolarDepthItem("FrontMars", z = 120f, isSun = false, payload = "FrontMars"),
+            org.bxkr.octodiary.screens.navsections.marks.SolarDepthItem("SUN", z = 0f, isSun = true, payload = "SUN"),
+            org.bxkr.octodiary.screens.navsections.marks.SolarDepthItem("RearVenus", z = -95f, isSun = false, payload = "RearVenus"),
+        )
+        val ordered = org.bxkr.octodiary.screens.navsections.marks.sortSolarRenderOrder(items)
+        // Farthest (RearVenus) must render first, then SUN (occludes RearVenus), then FrontMars
+        assertEquals(listOf("RearVenus", "SUN", "FrontMars"), ordered.map { it.id })
+
+        val hit = org.bxkr.octodiary.screens.navsections.marks.hitTestSolarBodiesFrontToBack(
+            tapX = 100f,
+            tapY = 100f,
+            bodies = listOf(
+                org.bxkr.octodiary.screens.navsections.marks.SolarHitCircle("Rear", 100f, 100f, z = -50f, radiusPx = 30f),
+                org.bxkr.octodiary.screens.navsections.marks.SolarHitCircle("Front", 104f, 102f, z = 40f, radiusPx = 24f),
+            )
+        )
+        assertEquals("Front", hit?.id)
+    }
+
+    @Test
+    fun adaptiveMetricsAndBellCountdownAndCalculatorWeightAndLumMood_workAccurately() {
+        val small = org.bxkr.octodiary.ui.adaptive.resolveAdaptiveMetrics(
+            widthDp = 320, heightDp = 568, isLowRam = true, cpuCores = 4, profile = PerformanceProfile.AUTO
+        )
+        assertEquals(org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL, small.tier)
+        assertEquals(PerformanceProfile.ECO, small.effectiveTier)
+        assertFalse(small.useNavRail)
+        assertTrue(small.compactNavLabels)
+
+        val tablet = org.bxkr.octodiary.ui.adaptive.resolveAdaptiveMetrics(
+            widthDp = 834, heightDp = 1194, isLowRam = false, cpuCores = 8, profile = PerformanceProfile.AUTO
+        )
+        assertEquals(org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.TABLET, tablet.tier)
+        assertTrue(tablet.useNavRail)
+        assertTrue(tablet.twoPane)
+
+        val bells = LocalNotesStore.defaultBells()
+        val inLesson = computeBellCountdown(nowMinutes = 8 * 60 + 50, bells = bells)
+        assertTrue(inLesson.active && !inLesson.isBreak)
+        assertEquals(1, inLesson.slotNumber)
+        assertEquals(25, inLesson.minutesLeft)
+
+        val onBreak = computeBellCountdown(nowMinutes = 9 * 60 + 20, bells = bells)
+        assertTrue(onBreak.active && onBreak.isBreak)
+        assertEquals(2, onBreak.slotNumber)
+        assertEquals(5, onBreak.minutesLeft)
+
+        val marks = listOf(simpleMark(4, weight = 1), simpleMark(4, weight = 1))
+        assertEquals(1, org.bxkr.octodiary.screens.navsections.marks.computeMarksNeededWithWeight(marks, 4.5, 5, weight = 2))
+
+        assertEquals(
+            org.bxkr.octodiary.ui.cosmic.LumMood.DIZZY,
+            org.bxkr.octodiary.ui.cosmic.pickLumMoodForContext(avgMark = 4.9, isWeekendOrHoliday = false, isChaos = true)
+        )
+        assertEquals(
+            org.bxkr.octodiary.ui.cosmic.LumMood.SLEEPING,
+            org.bxkr.octodiary.ui.cosmic.pickLumMoodForContext(avgMark = 4.9, isWeekendOrHoliday = true, isChaos = false)
+        )
+        assertEquals(
+            org.bxkr.octodiary.ui.cosmic.LumMood.PROUD,
+            org.bxkr.octodiary.ui.cosmic.pickLumMoodForContext(avgMark = 4.7, isWeekendOrHoliday = false, isChaos = false)
+        )
+    }
+
+    @Test
+    fun customizationPrefs_v7FieldsSurviveJsonRoundTrip() {
+        val orig = AppCustomization(
+            performanceProfile = PerformanceProfile.ECO,
+            showMascot = false
+        )
+        val parsed = CustomizationPrefs.importFromJson(CustomizationPrefs.exportToJson(orig))
+        assertNotNull(parsed)
+        assertEquals(PerformanceProfile.ECO, parsed!!.performanceProfile)
+        assertEquals(false, parsed.showMascot)
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

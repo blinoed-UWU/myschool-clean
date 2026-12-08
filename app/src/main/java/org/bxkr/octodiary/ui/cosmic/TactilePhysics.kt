@@ -17,6 +17,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import org.bxkr.octodiary.PerformanceProfile
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.tanh
 
@@ -86,10 +89,12 @@ fun ProvideGyroscopeTilt(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = context as? LifecycleOwner
+    val metrics = LocalAdaptiveMetrics.current
+    val effectiveEnabled = enabled && metrics.effectiveTier != PerformanceProfile.ECO
     var tilt by remember { mutableStateOf(GyroTilt()) }
 
-    DisposableEffect(enabled, lifecycleOwner, context) {
-        if (!enabled) {
+    DisposableEffect(effectiveEnabled, lifecycleOwner, context) {
+        if (!effectiveEnabled) {
             tilt = GyroTilt()
             onDispose { }
         } else {
@@ -108,11 +113,14 @@ fun ProvideGyroscopeTilt(
                 var baseY: Float? = null
                 var smoothX = 0f
                 var smoothY = 0f
+                var lastEmitMs = 0L
                 val rotMatrix = FloatArray(9)
                 val orientation = FloatArray(3)
 
                 val listener = object : SensorEventListener {
                     override fun onSensorChanged(event: SensorEvent) {
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        if (nowMs - lastEmitMs < 33L) return
                         val rawX: Float
                         val rawY: Float
                         if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
@@ -131,10 +139,15 @@ fun ProvideGyroscopeTilt(
                         }
                         val normX = (((rawX - (baseX ?: 0f)) * 2.2f)).coerceIn(-1f, 1f)
                         val normY = (((rawY - (baseY ?: 0f)) * 2.2f)).coerceIn(-1f, 1f)
-                        val alpha = 0.12f
-                        smoothX += (normX - smoothX) * alpha
-                        smoothY += (normY - smoothY) * alpha
-                        tilt = GyroTilt(smoothX, smoothY)
+                        val alpha = 0.14f
+                        val nextX = smoothX + (normX - smoothX) * alpha
+                        val nextY = smoothY + (normY - smoothY) * alpha
+                        if (abs(nextX - smoothX) > 0.008f || abs(nextY - smoothY) > 0.008f) {
+                            smoothX = nextX
+                            smoothY = nextY
+                            lastEmitMs = nowMs
+                            tilt = GyroTilt(smoothX, smoothY)
+                        }
                     }
 
                     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -144,7 +157,7 @@ fun ProvideGyroscopeTilt(
                     baseX = null
                     baseY = null
                     runCatching {
-                        sensorManager.registerListener(listener, activeSensor, SensorManager.SENSOR_DELAY_GAME)
+                        sensorManager.registerListener(listener, activeSensor, SensorManager.SENSOR_DELAY_UI)
                     }
                 }
 

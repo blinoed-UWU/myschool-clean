@@ -117,6 +117,9 @@ fun ScreenViewsSettings() {
             EnumPillGroup("Шрифт", FontPreset.values().toList(), custom.fontPreset, { it.labelRu }) { f ->
                 CustomizationPrefs.update(activity) { it.copy(fontPreset = f) }
             }
+            ToggleRow("Маскот Люм в интерфейсе", custom.showMascot) { v ->
+                CustomizationPrefs.update(activity) { it.copy(showMascot = v) }
+            }
         }
 
         StudioHeader("Экран загрузки")
@@ -435,6 +438,15 @@ fun EffectsTogglesSettings() {
             }
             ToggleRow("Нити созвездий в заданиях", ef.constellationThreadsEnabled) { v ->
                 CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(constellationThreadsEnabled = v)) }
+            }
+            val metrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+            EnumPillGroup(
+                "Профиль производительности (${metrics.tier.labelRu})",
+                org.bxkr.octodiary.PerformanceProfile.values().toList(),
+                custom.performanceProfile,
+                { it.labelRu }
+            ) { p ->
+                CustomizationPrefs.update(activity) { it.copy(performanceProfile = p) }
             }
         }
 

@@ -1118,6 +1118,34 @@ internal fun DropletSpreadOverlay(
                         }
                     }
 
+                    // Private local note for this lesson
+                    run {
+                        val noteKey = "lesson:${event.subjectId ?: event.id}"
+                        var noteDraft by remember(noteKey) {
+                            mutableStateOf(org.bxkr.octodiary.LocalNotesStore.getNote(context, noteKey))
+                        }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = noteDraft,
+                            onValueChange = { txt ->
+                                noteDraft = txt
+                                org.bxkr.octodiary.LocalNotesStore.setNote(context, noteKey, txt)
+                            },
+                            label = { Text("Личная заметка") },
+                            minLines = 1,
+                            maxLines = 3,
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.White,
+                                unfocusedBorderColor = Color(0xFF2A2A2A),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedLabelColor = Color.White,
+                                unfocusedLabelColor = Color(0xFF888888)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     if (!loadError.isNullOrBlank() && lessonInfo == null && teacherName == null) {
                         Text(
                             text = loadError!!,

@@ -162,11 +162,11 @@ fun ProvideGravityChaos(
                         val ay = event.values.getOrNull(1) ?: 9.81f
                         val az = event.values.getOrNull(2) ?: 0f
 
-                        // Normalized screen-plane gravity vector
-                        state.gravityX = (-ax / 9.81f).coerceIn(-1.4f, 1.4f)
-                        state.gravityY = (ay / 9.81f).coerceIn(-1.4f, 1.4f)
-
-                        if (state.isChaosActive) return
+                        if (state.isChaosActive) {
+                            state.gravityX = (-ax / 9.81f).coerceIn(-1.4f, 1.4f)
+                            state.gravityY = (ay / 9.81f).coerceIn(-1.4f, 1.4f)
+                            return
+                        }
 
                         val now = System.nanoTime()
                         val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1_000_000_000f)
@@ -174,7 +174,14 @@ fun ProvideGravityChaos(
 
                         val magG = sqrt(ax * ax + ay * ay + az * az) / 9.81f
                         accumSec = updateShakeAccumulation(accumSec, magG, dt)
-                        state.shakeProgress = (accumSec / SHAKE_CHAOS_DURATION_SECONDS).coerceIn(0f, 1f)
+                        val targetProgress = if (accumSec > 0.35f) {
+                            (accumSec / SHAKE_CHAOS_DURATION_SECONDS).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        if (abs(targetProgress - state.shakeProgress) > 0.02f || (targetProgress == 0f && state.shakeProgress != 0f)) {
+                            state.shakeProgress = targetProgress
+                        }
                         if (accumSec >= SHAKE_CHAOS_DURATION_SECONDS) {
                             accumSec = 0f
                             state.triggerChaos()

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v6.0.0)"
+        description: "Release tag (e.g. v7.0.0)"
         required: true
-        default: "v6.0.0"
+        default: "v7.0.0"
 
 permissions:
   contents: write
@@ -22,6 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Check JS syntax
+        working-directory: desktop
+        run: npm run check
       - name: Install & build AppImage
         working-directory: desktop
         run: |
@@ -41,6 +44,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Check JS syntax
+        working-directory: desktop
+        run: npm run check
       - name: Install & build Windows portable exe
         working-directory: desktop
         run: |

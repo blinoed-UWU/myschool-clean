@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,6 +75,7 @@ import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.modalBottomSheetContentLive
 import org.bxkr.octodiary.modalBottomSheetStateLive
 import org.bxkr.octodiary.navControllerLive
+import org.bxkr.octodiary.navigateToNavSection
 import org.bxkr.octodiary.parseFromDay
 import org.bxkr.octodiary.parseFromDayOrNull
 import org.bxkr.octodiary.parseLongDate
@@ -83,12 +85,16 @@ import org.bxkr.octodiary.screens.navsections.profile.PeriodsAndHolidaysSheet
 import org.bxkr.octodiary.screens.navsections.profile.findUpcomingHoliday
 import org.bxkr.octodiary.screens.navsections.profile.parsedDate
 import org.bxkr.octodiary.toFontFamily
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.ui.cosmic.LocalGravityChaos
+import org.bxkr.octodiary.ui.cosmic.LumMood
+import org.bxkr.octodiary.ui.cosmic.MascotLum
 import org.bxkr.octodiary.ui.cosmic.NothingDotMatrixClock
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.cosmic.editableElement
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
+import org.bxkr.octodiary.ui.cosmic.pickLumMoodForContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,7 +106,8 @@ import kotlin.math.sin
 fun DashboardScreen() {
     val context = LocalContext.current
     val featureConfig by org.bxkr.octodiary.FeaturePrefs.state(context).collectAsState()
-    val glow = LocalAmoledGlow.current
+    val metrics = LocalAdaptiveMetrics.current
+    val isChaos = LocalGravityChaos.current.isChaosActive
     val soundPlayer = rememberSoundPlayer()
     val date = if (context.isDemo) demoScheduleDate else Date()
 
@@ -145,49 +152,104 @@ fun DashboardScreen() {
         }
     }
 
+    var lumQuip by remember { mutableStateOf<String?>(null) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = metrics.horizontalPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(top = 6.dp, bottom = 110.dp)
     ) {
         if (dashViewMode != DashboardViewMode.COMPACT) {
             item {
+                val avgNum = remember(DataService.marksSubject) {
+                    if (!DataService.hasMarksSubject) null else {
+                        val avgs = DataService.marksSubject.mapNotNull { it.currentPeriod?.value?.toDoubleOrNull() }
+                        if (avgs.isEmpty()) null else avgs.average()
+                    }
+                }
+                val dayStatus = remember(date, DataService.periodsSchedules) {
+                    org.bxkr.octodiary.screens.navsections.daybook.classifyDay(date, DataService.periodsSchedules)
+                }
+                val lumMood = pickLumMoodForContext(
+                    avgMark = avgNum,
+                    isWeekendOrHoliday = dayStatus.kind != org.bxkr.octodiary.screens.navsections.daybook.DayKind.SCHOOL_DAY && currentOrNextEvent == null,
+                    isChaos = isChaos
+                )
                 LiquidGlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .editableElement("dash_clock", "Часы и статус дня"),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                    contentPadding = PaddingValues(horizontal = metrics.cardPadding, vertical = 14.dp)
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        NothingDotMatrixClock(
-                            timeText = nowTimeText,
-                            dotSize = 4.2.dp,
-                            gap = 2.2.dp
-                        )
-                        val dayStatus = remember(date, DataService.periodsSchedules) {
-                            org.bxkr.octodiary.screens.navsections.daybook.classifyDay(date, DataService.periodsSchedules)
-                        }
-                        val statusStr = when {
-                            currentOrNextEvent != null -> "Далее: ${currentOrNextEvent.subjectName ?: currentOrNextEvent.title.orEmpty()}"
-                            dayStatus.kind == org.bxkr.octodiary.screens.navsections.daybook.DayKind.HOLIDAY -> dayStatus.title ?: "Каникулы"
-                            dayStatus.kind == org.bxkr.octodiary.screens.navsections.daybook.DayKind.WEEKEND -> "Выходной день"
-                            else -> "Уроки на сегодня завершены"
-                        }
-                        Text(
-                            text = statusStr,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = fontFamily),
-                            color = if (dayStatus.kind != org.bxkr.octodiary.screens.navsections.daybook.DayKind.SCHOOL_DAY && currentOrNextEvent == null) {
-                                Color(0xFFE55353)
-                            } else {
-                                Color.White.copy(alpha = 0.78f)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            NothingDotMatrixClock(
+                                timeText = nowTimeText,
+                                dotSize = metrics.clockDotSize,
+                                gap = 2.0.dp
+                            )
+                            val statusStr = lumQuip ?: when {
+                                currentOrNextEvent != null -> "Далее: ${currentOrNextEvent.subjectName ?: currentOrNextEvent.title.orEmpty()}"
+                                dayStatus.kind == org.bxkr.octodiary.screens.navsections.daybook.DayKind.HOLIDAY -> dayStatus.title ?: "Каникулы"
+                                dayStatus.kind == org.bxkr.octodiary.screens.navsections.daybook.DayKind.WEEKEND -> "Выходной день"
+                                else -> "Уроки на сегодня завершены"
                             }
-                        )
+                            Text(
+                                text = statusStr,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = fontFamily),
+                                color = if (lumQuip == null && dayStatus.kind != org.bxkr.octodiary.screens.navsections.daybook.DayKind.SCHOOL_DAY && currentOrNextEvent == null) {
+                                    Color(0xFFE55353)
+                                } else {
+                                    Color.White.copy(alpha = 0.78f)
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val bellStatus = remember(date.time) {
+                                val cal = java.util.Calendar.getInstance().apply { time = Date() }
+                                val mins = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+                                org.bxkr.octodiary.computeBellCountdown(mins, org.bxkr.octodiary.LocalNotesStore.loadBells(context))
+                            }
+                            if (bellStatus.active) {
+                                Text(
+                                    text = bellStatus.labelRu,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFA3A3A3)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                org.bxkr.octodiary.ui.cosmic.LiquidGlassPill(
+                                    selected = false,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    onClick = {
+                                        modalBottomSheetContentLive.value = { org.bxkr.octodiary.components.FocusTimerSheet() }
+                                        modalBottomSheetStateLive.postValue(true)
+                                    }
+                                ) {
+                                    Text("Фокус-таймер", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                        if (custom.showMascot) {
+                            Spacer(Modifier.width(10.dp))
+                            MascotLum(
+                                mood = lumMood,
+                                size = 54.dp,
+                                onEasterEgg = { msg -> lumQuip = msg }
+                            )
+                        }
                     }
                 }
             }
@@ -204,7 +266,7 @@ fun DashboardScreen() {
                 LiquidGlassCard(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(12.dp),
-                    onClick = { navControllerLive.value?.navigate(NavSection.Daybook.route) }
+                    onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Daybook) } }
                 ) {
                     Text("$todayLessonsCount", style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
                     Text("Уроков", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
@@ -212,7 +274,7 @@ fun DashboardScreen() {
                 LiquidGlassCard(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(12.dp),
-                    onClick = { navControllerLive.value?.navigate(NavSection.Homeworks.route) }
+                    onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Homeworks) } }
                 ) {
                     Text("${activeHomeworks.size}", style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
                     Text("Активных ДЗ", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
@@ -220,7 +282,7 @@ fun DashboardScreen() {
                 LiquidGlassCard(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(12.dp),
-                    onClick = { navControllerLive.value?.navigate(NavSection.Marks.route) }
+                    onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Marks) } }
                 ) {
                     Text(avgMarkText, style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
                     Text("Средний балл", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
@@ -235,7 +297,7 @@ fun DashboardScreen() {
                     modifier = Modifier
                         .fillMaxWidth()
                         .editableElement("dash_homeworks", "Ближайшие задания"),
-                    onClick = { navControllerLive.value?.navigate(NavSection.Homeworks.route) }
+                    onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Homeworks) } }
                 ) {
                     Text("Ближайшие задания", style = MaterialTheme.typography.titleSmall.copy(fontFamily = fontFamily), fontWeight = FontWeight.SemiBold, color = Color.White)
                     Spacer(Modifier.height(6.dp))
@@ -260,7 +322,7 @@ fun DashboardScreen() {
                     modifier = Modifier
                         .fillMaxWidth()
                         .editableElement("dash_marks", "Последние оценки"),
-                    onClick = { navControllerLive.value?.navigate(NavSection.Marks.route) }
+                    onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Marks) } }
                 ) {
                     Text("Последние оценки", style = MaterialTheme.typography.titleSmall.copy(fontFamily = fontFamily), fontWeight = FontWeight.SemiBold, color = Color.White)
                     Spacer(Modifier.height(6.dp))
@@ -287,9 +349,8 @@ fun DashboardScreen() {
                 OrganicAppear(visible = true, index = 1) {
                     LiquidGlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        accentGlow = glow.waterSurface,
                         sound = CosmicSound.WaterSpread,
-                        onClick = { navControllerLive.value?.navigate(NavSection.Daybook.route) }
+                        onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Daybook) } }
                     ) {
                         Row(
                             Modifier.fillMaxWidth(),
@@ -300,11 +361,11 @@ fun DashboardScreen() {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.WaterDrop, null, tint = glow.waterSurface, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.WaterDrop, null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Text(
                                     text = stringResource(if (isLive) R.string.at_lesson_now else R.string.next_lesson_pulse),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = glow.waterSurface
+                                    color = Color.White.copy(alpha = 0.88f)
                                 )
                             }
                             Text(
@@ -338,8 +399,8 @@ fun DashboardScreen() {
                                     .fillMaxWidth()
                                     .height(5.dp)
                                     .clip(RoundedCornerShape(4.dp)),
-                                color = glow.waterSurface,
-                                trackColor = Color.White.copy(alpha = 0.1f)
+                                color = Color.White,
+                                trackColor = Color.White.copy(alpha = 0.14f)
                             )
                         }
                     }
@@ -362,14 +423,13 @@ fun DashboardScreen() {
                         } else null
                         LiquidGlassCard(
                             modifier = Modifier.weight(1f),
-                            accentGlow = Color(0xFFFFD86B),
                             sound = CosmicSound.StarChime,
                             onClick = {
                                 modalBottomSheetContentLive.value = { RankingList() }
                                 modalBottomSheetStateLive.postValue(true)
                             }
                         ) {
-                            Icon(Icons.Rounded.EmojiEvents, null, tint = Color(0xFFFFD86B), modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.EmojiEvents, null, tint = Color(0xFFA3A3A3), modifier = Modifier.size(20.dp))
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = "#${place ?: "?"}",
@@ -393,14 +453,13 @@ fun DashboardScreen() {
                         if (lastVisit != null && firstEntry != null) {
                             LiquidGlassCard(
                                 modifier = Modifier.weight(1f),
-                                accentGlow = glow.secondaryGlow,
                                 sound = CosmicSound.WaterDrop,
                                 onClick = {
                                     modalBottomSheetContentLive.value = { VisitsList() }
                                     modalBottomSheetStateLive.postValue(true)
                                 }
                             ) {
-                                Icon(Icons.Rounded.DirectionsWalk, null, tint = glow.secondaryGlow, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.DirectionsWalk, null, tint = Color(0xFFA3A3A3), modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.height(8.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -412,7 +471,7 @@ fun DashboardScreen() {
                                     Icon(
                                         Icons.AutoMirrored.Rounded.ArrowForward,
                                         null,
-                                        tint = glow.secondaryGlow,
+                                        tint = Color(0xFFA3A3A3),
                                         modifier = Modifier
                                             .padding(horizontal = 4.dp)
                                             .size(14.dp)
@@ -443,7 +502,6 @@ fun DashboardScreen() {
                 OrganicAppear(visible = true, index = 3) {
                     LiquidGlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        accentGlow = glow.tertiaryGlow,
                         sound = CosmicSound.CosmicChime,
                         onClick = {
                             modalBottomSheetContentLive.value = { NotificationsFeed() }
@@ -457,7 +515,7 @@ fun DashboardScreen() {
                             Icon(
                                 Icons.Rounded.Notifications,
                                 contentDescription = null,
-                                tint = glow.tertiaryGlow,
+                                tint = Color(0xFFA3A3A3),
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(Modifier.width(12.dp))
@@ -499,7 +557,6 @@ fun DashboardScreen() {
                 OrganicAppear(visible = true, index = 4) {
                     LiquidGlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        accentGlow = glow.primaryGlow,
                         sound = CosmicSound.PlanetWhoosh,
                         onClick = {
                             modalBottomSheetContentLive.value = { PeriodsAndHolidaysSheet() }
@@ -513,7 +570,7 @@ fun DashboardScreen() {
                             Icon(
                                 Icons.Rounded.Weekend,
                                 contentDescription = null,
-                                tint = glow.primaryGlow,
+                                tint = Color(0xFFA3A3A3),
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(Modifier.width(12.dp))
@@ -542,90 +599,6 @@ fun DashboardScreen() {
         // 6. Changelog Card
         item {
             ChangelogCard(context)
-        }
-    }
-}
-
-@Composable
-private fun AstroWaterRippleOrbCard() {
-    val glow = LocalAmoledGlow.current
-    val soundPlayer = rememberSoundPlayer()
-    var tapCount by remember { mutableIntStateOf(0) }
-    val rippleAnim = remember { Animatable(1f) }
-
-    LaunchedEffect(tapCount) {
-        if (tapCount > 0) {
-            rippleAnim.snapTo(0f)
-            rippleAnim.animateTo(1f, tween(950))
-        }
-    }
-
-    LiquidGlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        accentGlow = glow.waterSurface,
-        contentPadding = PaddingValues(14.dp),
-        onClick = {
-            tapCount++
-            val pitches = floatArrayOf(0.88f, 1.0f, 1.12f, 1.25f, 1.32f)
-            soundPlayer.play(CosmicSound.WaterDrop, pitchOverride = pitches[tapCount % pitches.size])
-        }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(60.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(Modifier.fillMaxSize()) {
-                    if (size.width <= 1f || size.height <= 1f) return@Canvas
-                    val cx = size.width * 0.5f
-                    val cy = size.height * 0.5f
-                    val r = (size.minDimension * 0.38f).coerceAtLeast(1f)
-
-                    if (rippleAnim.value < 0.99f) {
-                        val rr = r + rippleAnim.value * r * 0.85f
-                        drawCircle(
-                            color = glow.waterSurface.copy(alpha = (1f - rippleAnim.value) * 0.8f),
-                            radius = rr,
-                            center = Offset(cx, cy),
-                            style = Stroke(width = 2.4f)
-                        )
-                    }
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                glow.starCore,
-                                glow.waterSurface,
-                                glow.waterDeep,
-                                Color.Black
-                            ),
-                            center = Offset(cx - r * 0.25f, cy - r * 0.25f),
-                            radius = r * 1.25f
-                        ),
-                        radius = r * (0.94f + 0.08f * sin(rippleAnim.value * PI.toFloat())),
-                        center = Offset(cx, cy)
-                    )
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                KineticLetterText(
-                    text = stringResource(R.string.cosmic_orb_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    triggerKey = tapCount / 4
-                )
-                Text(
-                    text = if (tapCount == 0) stringResource(R.string.cosmic_orb_hint)
-                    else stringResource(R.string.cosmic_orb_ripples_t, tapCount),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = glow.waterSurface.copy(alpha = 0.88f)
-                )
-            }
-            Icon(Icons.Rounded.AutoAwesome, null, tint = glow.primaryGlow, modifier = Modifier.size(20.dp))
         }
     }
 }

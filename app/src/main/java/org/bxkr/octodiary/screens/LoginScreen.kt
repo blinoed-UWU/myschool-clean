@@ -2,6 +2,7 @@ package org.bxkr.octodiary.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,9 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,15 +41,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.bxkr.octodiary.Diary
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
-import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassDivider
-import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPrimaryButton
+import org.bxkr.octodiary.ui.cosmic.LumMood
+import org.bxkr.octodiary.ui.cosmic.MascotLum
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
-import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -59,7 +59,7 @@ fun LoginScreen(
     val diaries = remember { Diary.values() }
     val pagerState = rememberPagerState { diaries.size }
     val coroutineScope = rememberCoroutineScope()
-    val glow = LocalAmoledGlow.current
+    val showMascot = LocalAppCustomization.current.showMascot
 
     Column(
         modifier = modifier
@@ -76,7 +76,9 @@ fun LoginScreen(
                     pagerState.animateScrollToPage(idx)
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(),
             barHeight = 44.dp,
             cornerRadius = 22.dp
         ) { idx, isSelected, lensProximity ->
@@ -108,6 +110,7 @@ fun LoginScreen(
             state = pagerState,
             modifier = Modifier
                 .weight(1f)
+                .widthIn(max = 460.dp)
                 .fillMaxWidth()
         ) { page ->
             val diary = diaries[page]
@@ -119,41 +122,27 @@ fun LoginScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(CircleShape)
-                        .border(
-                            width = 1.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.42f),
-                                    glow.primaryGlow.copy(alpha = 0.22f),
-                                    Color.White.copy(alpha = 0.08f)
-                                )
-                            ),
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_app_crest_round),
-                        contentDescription = stringResource(R.string.app_name),
+                if (showMascot) {
+                    Box(
                         modifier = Modifier
                             .size(84.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
+                            .clip(CircleShape)
+                            .background(Color(0xFF0C0C0C))
+                            .border(1.dp, Color(0xFF262626), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MascotLum(mood = LumMood.IDLE, size = 68.dp)
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
 
-                KineticLetterText(
+                Text(
                     text = stringResource(id = diary.title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
-                    triggerKey = diary
+                    textAlign = TextAlign.Center
                 )
 
                 Spacer(Modifier.height(6.dp))
@@ -161,15 +150,14 @@ fun LoginScreen(
                 Text(
                     text = stringResource(R.string.privacy_title),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.56f),
+                    color = Color(0xFF888888),
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
 
                 LiquidGlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    accentGlow = glow.primaryGlow
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     LiquidGlassPrimaryButton(
                         text = stringResource(id = diary.primaryLogInLabel),

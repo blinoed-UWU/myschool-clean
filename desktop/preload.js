@@ -6,7 +6,8 @@ contextBridge.exposeInMainWorld('myschool', {
   close: () => ipcRenderer.send('window:close'),
   readStore: (name) => ipcRenderer.invoke('storage:read', name),
   writeStore: (name, data) => ipcRenderer.invoke('storage:write', name, data),
-  setProxy: (cfg) => ipcRenderer.invoke('net:set-proxy', cfg),
+  openOAuth: (diary, mode) => ipcRenderer.invoke('auth:open-oauth', { diary, mode }),
   apiRequest: (opts) => ipcRenderer.invoke('api:request', opts),
-  openOAuth: (diary) => ipcRenderer.invoke('auth:open-oauth', diary)
+  setProxy: (cfg) => ipcRenderer.invoke('net:set-proxy', cfg),
+  notify: (title, body) => ipcRenderer.invoke('notify:show', { title, body })
 });

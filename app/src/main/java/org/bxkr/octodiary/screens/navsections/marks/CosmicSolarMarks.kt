@@ -99,6 +99,8 @@ import org.bxkr.octodiary.getMarkConfig
 import org.bxkr.octodiary.models.events.Mark.MarkCompanion.fromMarkListDate
 import org.bxkr.octodiary.parseFromDayOrNull
 import org.bxkr.octodiary.parseSimpleLongDateOrNull
+import org.bxkr.octodiary.PerformanceProfile
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
@@ -199,6 +201,7 @@ fun CosmicSolarMarks(
 
     // Interactive 3D orbital camera (1-finger orbit yaw/pitch, 2-finger pinch up to 10x + pan, double-tap reset)
     val customization = org.bxkr.octodiary.LocalAppCustomization.current
+    val metrics = LocalAdaptiveMetrics.current
     val effects = customization.effects
     val gyroTilt = LocalGyroTilt.current
     var zoomScale by remember { mutableFloatStateOf(1f) }
@@ -209,7 +212,12 @@ fun CosmicSolarMarks(
     var blackHolePos by remember { mutableStateOf<Offset?>(null) }
     var blackHoleActive by remember { mutableStateOf(false) }
 
-    val starSphere = remember { generateStarSphere3D(260) }
+    val starCount = when (metrics.effectiveTier) {
+        PerformanceProfile.ECO -> 70
+        PerformanceProfile.BALANCED -> 140
+        else -> 260
+    }
+    val starSphere = remember(starCount) { generateStarSphere3D(starCount) }
     val spinTransition = rememberInfiniteTransition(label = "planet_3d_spin")
     val planetSpinDeg by spinTransition.animateFloat(
         initialValue = 0f,
@@ -221,9 +229,6 @@ fun CosmicSolarMarks(
         label = "spin_deg"
     )
 
-    // Heavy rubber-band Sun pull state
-    var sunRawDrag by remember { mutableStateOf(Offset.Zero) }
-    var isSunDragging by remember { mutableStateOf(false) }
     val planetDrags = remember { mutableStateMapOf<SolarPlanet, Offset>() }
 
     val eightPlanets = remember {
@@ -252,48 +257,7 @@ fun CosmicSolarMarks(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = 86.dp)
-            .pointerInput(effects.blackHoleStarsEnabled) {
-                if (!effects.blackHoleStarsEnabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    blackHolePos = down.position
-                    blackHoleActive = true
-                    while (true) {
-                        val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
-                        if (ch == null || !ch.pressed) break
-                        blackHolePos = ch.position
-                    }
-                    blackHoleActive = false
-                }
-            }
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    if (kotlin.math.abs(zoom - 1f) > 0.01f) {
-                        zoomScale = (zoomScale * zoom).coerceIn(0.65f, 10.0f)
-                        panOffset = Offset(
-                            x = (panOffset.x + pan.x).coerceIn(-900f, 900f),
-                            y = (panOffset.y + pan.y).coerceIn(-900f, 900f)
-                        )
-                    } else {
-                        // 1-finger or steady drag orbits 3D camera around the system or focused planet
-                        yawDeg = (yawDeg + pan.x * 0.35f) % 360f
-                        pitchDeg = (pitchDeg + pan.y * 0.28f).coerceIn(-82f, 82f)
-                    }
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        focusedPlanet = null
-                        zoomScale = 1f
-                        yawDeg = 24f
-                        pitchDeg = 38f
-                        panOffset = Offset.Zero
-                    }
-                )
-            }
+            .padding(bottom = if (metrics.useNavRail) 12.dp else 86.dp)
     ) {
         val density = LocalDensity.current
         val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
@@ -301,31 +265,10 @@ fun CosmicSolarMarks(
         val sunGyroX = gyroTilt.x * with(density) { 5.dp.toPx() }
         val sunGyroY = gyroTilt.y * with(density) { 5.dp.toPx() }
 
-        val sunMaxStretchPx = with(density) { RubberMass.Sun.maxStretchDp.dp.toPx() }
-        val targetSunPull = if (effects.rubberPhysicsEnabled && isSunDragging) {
-            Offset(
-                computeRubberPull(sunRawDrag.x, sunMaxStretchPx, RubberMass.Sun.resistance),
-                computeRubberPull(sunRawDrag.y, sunMaxStretchPx, RubberMass.Sun.resistance)
-            )
-        } else Offset.Zero
-        val animSunPullX by animateFloatAsState(
-            targetValue = targetSunPull.x,
-            animationSpec = spring(dampingRatio = RubberMass.Sun.damping, stiffness = RubberMass.Sun.stiffness),
-            label = "sun_rubber_x"
-        )
-        val animSunPullY by animateFloatAsState(
-            targetValue = targetSunPull.y,
-            animationSpec = spring(dampingRatio = RubberMass.Sun.damping, stiffness = RubberMass.Sun.stiffness),
-            label = "sun_rubber_y"
-        )
-
         val systemRadius = (minOf(maxWidthPx, maxHeightPx) * 0.44f * zoomScale)
             .coerceAtLeast(with(density) { 96.dp.toPx() })
-
-        // Normalized orbital radii for Mercury..Neptune (with Asteroid Belt gap between Mars & Jupiter)
         val orbitFractions = floatArrayOf(0.19f, 0.27f, 0.35f, 0.43f, 0.57f, 0.71f, 0.84f, 0.96f)
 
-        // Focus world offset: if a planet is in 3D Inspect mode, center camera origin on that planet
         val focusIdx = focusedPlanet?.let { eightPlanets.indexOf(it) } ?: -1
         val (focusWorldX, focusWorldZ) = if (focusIdx >= 0) {
             val fDeg = realTimeAngles[eightPlanets[focusIdx]] ?: (focusIdx * 45.0)
@@ -346,8 +289,43 @@ fun CosmicSolarMarks(
             cy = cy,
             baseScale = systemRadius
         )
-        val sunCenterX = sunProj.x + animSunPullX
-        val sunCenterY = sunProj.y + animSunPullY
+        val sunCenterX = sunProj.x
+        val sunCenterY = sunProj.y
+        val sunRadiusPx = (systemRadius * 0.088f * sunProj.scale).coerceIn(14f, 120f)
+
+        // Project all 8 planets with proportional world-scale radii (never larger than Sun!)
+        val projectedPlanets = eightPlanets.mapIndexed { idx, planet ->
+            val deg = realTimeAngles[planet] ?: (idx * 45.0)
+            val rad = Math.toRadians(deg - 90.0)
+            val orbitR = systemRadius * orbitFractions[idx]
+            val wx = (kotlin.math.cos(rad) * orbitR).toFloat() - focusWorldX
+            val wz = (kotlin.math.sin(rad) * orbitR).toFloat() - focusWorldZ
+            val proj = projectPoint3D(wx, 0f, wz, yawDeg, pitchDeg, cx, cy, systemRadius)
+            val depthPx = with(density) { (6f + idx * 1.3f).dp.toPx() }
+            val drag = planetDrags[planet] ?: Offset.Zero
+            val px = proj.x + gyroTilt.x * depthPx + drag.x
+            val py = proj.y + gyroTilt.y * depthPx + drag.y
+            val baseWeight = when (planet) {
+                SolarPlanet.Jupiter -> 0.58f
+                SolarPlanet.Saturn -> 0.50f
+                SolarPlanet.Uranus, SolarPlanet.Neptune -> 0.36f
+                SolarPlanet.Earth, SolarPlanet.Venus -> 0.33f
+                else -> 0.24f
+            }
+            val rPx = (sunRadiusPx * baseWeight * proj.scale).coerceIn(5.5f, sunRadiusPx * 0.68f)
+            Triple(planet, proj.copy(x = px, y = py), rPx)
+        }
+
+        val hitBodies = remember(projectedPlanets, sunProj, sunRadiusPx) {
+            buildList {
+                projectedPlanets.filter { it.second.visible }.forEach { (planet, proj, rPx) ->
+                    add(SolarHitCircle(planet.name, proj.x, proj.y, proj.z, rPx))
+                }
+                if (sunProj.visible) {
+                    add(SolarHitCircle("SUN", sunCenterX, sunCenterY, sunProj.z, sunRadiusPx))
+                }
+            }
+        }
 
         val wellStrength by animateFloatAsState(
             targetValue = if (effects.blackHoleStarsEnabled && blackHoleActive && blackHolePos != null) 1f else 0f,
@@ -356,295 +334,217 @@ fun CosmicSolarMarks(
         )
         val wellRadiusPx = with(density) { 210.dp.toPx() }
 
-        // 3D Deep-Space Canvas: Rotating 3D Starfield + Black Hole + 3D Orbits + Asteroid Belt + Sun
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 1f || h <= 1f) return@Canvas
-
-            // 1. 3D spherical starfield that rotates coherently with yawDeg/pitchDeg
-            val bhPos = blackHolePos
-            starSphere.forEach { star ->
-                val proj = projectStarSphere3D(
-                    starX = star.x,
-                    starY = star.y,
-                    starZ = star.z,
-                    yawDeg = yawDeg + gyroTilt.x * 6f,
-                    pitchDeg = pitchDeg + gyroTilt.y * 6f,
-                    width = w,
-                    height = h
-                ) ?: return@forEach
-                val (sx, sy) = if (bhPos != null && wellStrength > 0.005f) {
-                    computeBlackHoleDisplacedPoint(
-                        homeX = proj.x,
-                        homeY = proj.y,
-                        wellX = bhPos.x,
-                        wellY = bhPos.y,
-                        radiusPx = wellRadiusPx,
-                        strength = wellStrength
-                    )
-                } else {
-                    proj.x to proj.y
-                }
-                drawCircle(
-                    color = Color.White.copy(alpha = (star.alpha * proj.scale).coerceIn(0.08f, 0.92f)),
-                    radius = (star.radiusPx * proj.scale).coerceIn(0.6f, 3.2f),
-                    center = Offset(sx, sy)
-                )
-            }
-
-            if (bhPos != null && wellStrength > 0.04f) {
-                val horizonR = with(density) { 22.dp.toPx() } * (0.75f + 0.35f * wellStrength)
-                drawCircle(
-                    color = Color.Black.copy(alpha = 0.78f * wellStrength),
-                    radius = horizonR * 0.75f,
-                    center = bhPos
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.42f * wellStrength),
-                    radius = horizonR,
-                    center = bhPos,
-                    style = Stroke(width = 1.1f)
-                )
-            }
-
-            // 2. 3D projected planetary orbits (polygonal ellipses in 3D space)
-            orbitFractions.forEachIndexed { idx, frac ->
-                val orbitR = systemRadius * frac
-                val hasMarks = clusterByPlanet.containsKey(eightPlanets[idx])
-                val orbitPath = Path()
-                val steps = 48
-                for (s in 0..steps) {
-                    val ang = (s.toFloat() / steps) * 2f * kotlin.math.PI.toFloat()
-                    val wx = kotlin.math.cos(ang) * orbitR - focusWorldX
-                    val wz = kotlin.math.sin(ang) * orbitR - focusWorldZ
-                    val pt = projectPoint3D(wx, 0f, wz, yawDeg, pitchDeg, cx, cy, systemRadius)
-                    if (s == 0) orbitPath.moveTo(pt.x, pt.y) else orbitPath.lineTo(pt.x, pt.y)
-                }
-                drawPath(
-                    path = orbitPath,
-                    color = Color.White.copy(alpha = if (hasMarks) 0.30f else 0.11f),
-                    style = Stroke(width = if (hasMarks) 1.25f else 0.75f)
-                )
-            }
-
-            // 3. 3D Asteroid belt between Mars and Jupiter
-            asteroidParticles.forEach { (angle, frac, rPx) ->
-                val ar = systemRadius * (frac + 0.045f)
-                val wx = kotlin.math.cos(angle) * ar - focusWorldX
-                val wz = kotlin.math.sin(angle) * ar - focusWorldZ
-                val pt = projectPoint3D(wx, 0f, wz, yawDeg, pitchDeg, cx, cy, systemRadius)
-                drawCircle(
-                    color = Color.White.copy(alpha = (0.24f * pt.scale).coerceIn(0.06f, 0.45f)),
-                    radius = (rPx * pt.scale).coerceAtLeast(0.6f),
-                    center = Offset(pt.x, pt.y)
-                )
-            }
-
-            // 4. High-detail Sun with corona and granulation
-            val sunR = (systemRadius * 0.085f * sunProj.scale).coerceIn(14f, 110f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFFF8DF),
-                        Color(0xFFFFD578).copy(alpha = 0.72f),
-                        Color(0xFFFF9B3A).copy(alpha = 0.18f),
-                        Color.Transparent
-                    ),
-                    center = Offset(sunCenterX, sunCenterY),
-                    radius = sunR * 2.5f
-                ),
-                radius = sunR * 2.5f,
-                center = Offset(sunCenterX, sunCenterY)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFE599), Color(0xFFFFB24A)),
-                    center = Offset(sunCenterX, sunCenterY),
-                    radius = sunR
-                ),
-                radius = sunR,
-                center = Offset(sunCenterX, sunCenterY)
-            )
-
-            // Dashed orbital tethers for any planets currently being rubber-pulled
-            eightPlanets.forEachIndexed { idx, planet ->
-                val drag = planetDrags[planet]
-                if (drag != null && (drag.x != 0f || drag.y != 0f)) {
-                    val deg = realTimeAngles[planet] ?: (idx * 45.0)
-                    val rad = Math.toRadians(deg - 90.0)
-                    val orbitR = systemRadius * orbitFractions[idx]
-                    val wx = (kotlin.math.cos(rad) * orbitR).toFloat() - focusWorldX
-                    val wz = (kotlin.math.sin(rad) * orbitR).toFloat() - focusWorldZ
-                    val pt = projectPoint3D(wx, 0f, wz, yawDeg, pitchDeg, cx, cy, systemRadius)
-                    val homeX = pt.x + gyroTilt.x * with(density) { (8f + idx * 1.5f).dp.toPx() }
-                    val homeY = pt.y + gyroTilt.y * with(density) { (8f + idx * 1.5f).dp.toPx() }
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.35f),
-                        start = Offset(homeX, homeY),
-                        end = Offset(homeX + drag.x, homeY + drag.y),
-                        strokeWidth = 1.2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-                    )
-                }
-            }
-        }
-
-        // Heavy-mass interactive Sun touch target
-        val sunTouchSize = 54.dp
-        val sunTouchPx = with(density) { sunTouchSize.toPx() }
+        // Unified 3D Deep-Space Canvas: Stars + Black Hole + Orbits + Unified Z-sorted Sun & Planets
         Box(
             modifier = Modifier
-                .offset {
-                    IntOffset(
-                        (sunCenterX - sunTouchPx * 0.5f).roundToInt(),
-                        (sunCenterY - sunTouchPx * 0.5f).roundToInt()
-                    )
-                }
-                .size(sunTouchSize)
-                .clip(CircleShape)
-                .pointerInput(effects.rubberPhysicsEnabled) {
-                    if (!effects.rubberPhysicsEnabled) return@pointerInput
+                .fillMaxSize()
+                .pointerInput(effects.blackHoleStarsEnabled) {
+                    if (!effects.blackHoleStarsEnabled) return@pointerInput
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var total = Offset.Zero
-                        isSunDragging = true
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        blackHolePos = down.position
+                        blackHoleActive = true
                         while (true) {
-                            val ev = awaitPointerEvent()
+                            val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
                             if (ch == null || !ch.pressed) break
-                            total += ch.position - ch.previousPosition
-                            sunRawDrag = total
-                            ch.consume()
+                            blackHolePos = ch.position
                         }
-                        isSunDragging = false
-                        sunRawDrag = Offset.Zero
+                        blackHoleActive = false
                     }
                 }
-        )
-
-        // 8 Real Planets projected in 3D + depth-sorted + rubber pull + high-detail procedural shader
-        val sortedPlanetEntries = eightPlanets.mapIndexed { idx, planet ->
-            val deg = realTimeAngles[planet] ?: (idx * 45.0)
-            val rad = Math.toRadians(deg - 90.0)
-            val orbitR = systemRadius * orbitFractions[idx]
-            val wx = (kotlin.math.cos(rad) * orbitR).toFloat() - focusWorldX
-            val wz = (kotlin.math.sin(rad) * orbitR).toFloat() - focusWorldZ
-            val proj = projectPoint3D(wx, 0f, wz, yawDeg, pitchDeg, cx, cy, systemRadius)
-            Triple(idx, planet, proj)
-        }.sortedBy { it.third.z }
-
-        sortedPlanetEntries.forEach { (idx, planet, proj) ->
-            key(planet) {
-                val deg = realTimeAngles[planet] ?: (idx * 45.0)
-                val depthPx = with(density) { (8f + idx * 1.5f).dp.toPx() }
-                val homeX = proj.x + gyroTilt.x * depthPx
-                val homeY = proj.y + gyroTilt.y * depthPx
-
-                var rawPlanetDrag by remember(planet) { mutableStateOf(Offset.Zero) }
-                var isDraggingPlanet by remember(planet) { mutableStateOf(false) }
-                val planetMaxStretchPx = with(density) { RubberMass.Planet.maxStretchDp.dp.toPx() }
-                val targetPlanetPull = if (effects.rubberPhysicsEnabled && isDraggingPlanet) {
-                    Offset(
-                        computeRubberPull(rawPlanetDrag.x, planetMaxStretchPx, RubberMass.Planet.resistance),
-                        computeRubberPull(rawPlanetDrag.y, planetMaxStretchPx, RubberMass.Planet.resistance)
-                    )
-                } else Offset.Zero
-                val animPullX by animateFloatAsState(
-                    targetValue = targetPlanetPull.x,
-                    animationSpec = spring(dampingRatio = RubberMass.Planet.damping, stiffness = RubberMass.Planet.stiffness),
-                    label = "planet_rubber_x"
-                )
-                val animPullY by animateFloatAsState(
-                    targetValue = targetPlanetPull.y,
-                    animationSpec = spring(dampingRatio = RubberMass.Planet.damping, stiffness = RubberMass.Planet.stiffness),
-                    label = "planet_rubber_y"
-                )
-                LaunchedEffect(animPullX, animPullY) {
-                    val cur = Offset(animPullX, animPullY)
-                    if (cur == Offset.Zero) planetDrags.remove(planet) else planetDrags[planet] = cur
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        if (kotlin.math.abs(zoom - 1f) > 0.01f) {
+                            zoomScale = (zoomScale * zoom).coerceIn(0.55f, 10.0f)
+                            val panLimit = (systemRadius * 1.35f).coerceIn(320f, 3600f)
+                            panOffset = Offset(
+                                x = (panOffset.x + pan.x).coerceIn(-panLimit, panLimit),
+                                y = (panOffset.y + pan.y).coerceIn(-panLimit, panLimit)
+                            )
+                        } else {
+                            yawDeg = (yawDeg + pan.x * 0.35f) % 360f
+                            pitchDeg = (pitchDeg + pan.y * 0.28f).coerceIn(-84f, 84f)
+                        }
+                    }
                 }
-
-                val px = homeX + animPullX
-                val py = homeY + animPullY
-                val lightAngleRad = atan2((sunCenterY - py).toDouble(), (sunCenterX - px).toDouble()).toFloat()
-
-                val cluster = clusterByPlanet[planet]
-                val planetDp = when (planet) {
-                    SolarPlanet.Jupiter -> 28.dp
-                    SolarPlanet.Saturn -> 26.dp
-                    SolarPlanet.Earth, SolarPlanet.Venus -> 20.dp
-                    SolarPlanet.Uranus, SolarPlanet.Neptune -> 22.dp
-                    else -> 16.dp
-                } * (zoomScale.coerceIn(0.8f, 6.2f) * proj.scale).coerceIn(0.65f, 7.5f)
-
-                val hitSizeDp = planetDp.coerceAtLeast(48.dp)
-                val hitPx = with(density) { hitSizeDp.toPx() }
-                val leftPx = (px - hitPx * 0.5f).roundToInt()
-                val topPx = (py - hitPx * 0.5f).roundToInt()
-                val touchSlopPx = with(density) { 8.dp.toPx() }
-
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(leftPx, topPx) }
-                        .size(hitSizeDp)
-                        .clip(CircleShape)
-                        .pointerInput(planet, cluster, deg, effects.rubberPhysicsEnabled) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                var totalDrag = Offset.Zero
-                                var moved = false
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
-                                    if (ch == null || !ch.pressed) break
-                                    val delta = ch.position - ch.previousPosition
-                                    totalDrag += delta
-                                    if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
-                                        moved = true
-                                        if (effects.rubberPhysicsEnabled) {
-                                            isDraggingPlanet = true
-                                        }
-                                    }
-                                    if (moved && effects.rubberPhysicsEnabled) {
-                                        rawPlanetDrag = totalDrag
-                                        ch.consume()
-                                    }
-                                }
-                                isDraggingPlanet = false
-                                rawPlanetDrag = Offset.Zero
-                                if (!moved) {
+                .pointerInput(hitBodies, realTimeAngles, clusterByPlanet) {
+                    detectTapGestures(
+                        onTap = { tap ->
+                            val hit = hitTestSolarBodiesFrontToBack(
+                                tapX = tap.x,
+                                tapY = tap.y,
+                                bodies = hitBodies,
+                                minHitRadiusPx = with(density) { 24.dp.toPx() }
+                            )
+                            if (hit != null && hit.id != "SUN") {
+                                val planet = SolarPlanet.values().firstOrNull { it.name == hit.id }
+                                if (planet != null) {
                                     soundPlayer.play(CosmicSound.PlanetWhoosh)
+                                    val cluster = clusterByPlanet[planet]
                                     if (cluster != null) {
                                         selectedCluster = cluster
                                     } else {
-                                        inspectedEmptyPlanet = planet to deg
+                                        inspectedEmptyPlanet = planet to (realTimeAngles[planet] ?: 0.0)
                                     }
                                 }
                             }
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    SatellitePlanetSphere(
-                        planet = planet,
-                        lightAngleRad = lightAngleRad,
-                        sunScreenPos = Offset(sunCenterX, sunCenterY),
-                        yawDeg = yawDeg,
-                        pitchDeg = pitchDeg,
-                        spinDeg = planetSpinDeg,
-                        hasTodayMarks = cluster != null,
-                        size = planetDp
+                        onDoubleTap = {
+                            focusedPlanet = null
+                            zoomScale = 1f
+                            yawDeg = 24f
+                            pitchDeg = 38f
+                            panOffset = Offset.Zero
+                        }
+                    )
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                if (w <= 1f || h <= 1f) return@Canvas
+
+                // 1. 3D Spherical Starfield
+                val bhPos = blackHolePos
+                starSphere.forEach { star ->
+                    val proj = projectStarSphere3D(
+                        starX = star.x,
+                        starY = star.y,
+                        starZ = star.z,
+                        yawDeg = yawDeg + gyroTilt.x * 6f,
+                        pitchDeg = pitchDeg + gyroTilt.y * 6f,
+                        width = w,
+                        height = h
+                    ) ?: return@forEach
+                    val (sx, sy) = if (bhPos != null && wellStrength > 0.005f) {
+                        computeBlackHoleDisplacedPoint(
+                            homeX = proj.x,
+                            homeY = proj.y,
+                            wellX = bhPos.x,
+                            wellY = bhPos.y,
+                            radiusPx = wellRadiusPx,
+                            strength = wellStrength
+                        )
+                    } else {
+                        proj.x to proj.y
+                    }
+                    drawCircle(
+                        color = Color.White.copy(alpha = (star.alpha * proj.scale).coerceIn(0.08f, 0.92f)),
+                        radius = (star.radiusPx * proj.scale).coerceIn(0.6f, 3.2f),
+                        center = Offset(sx, sy)
                     )
                 }
 
-                // Satellite callout label for planets with TODAY'S marks
-                if (cluster != null) {
+                if (bhPos != null && wellStrength > 0.04f) {
+                    val horizonR = with(density) { 22.dp.toPx() } * (0.75f + 0.35f * wellStrength)
+                    drawCircle(color = Color.Black.copy(alpha = 0.78f * wellStrength), radius = horizonR * 0.75f, center = bhPos)
+                    drawCircle(color = Color.White.copy(alpha = 0.42f * wellStrength), radius = horizonR, center = bhPos, style = Stroke(width = 1.1f))
+                }
+
+                // 2. 3D Projected Planetary Orbits
+                orbitFractions.forEachIndexed { idx, frac ->
+                    val orbitR = systemRadius * frac
+                    val hasMarks = clusterByPlanet.containsKey(eightPlanets[idx])
+                    val orbitPath = Path()
+                    val steps = 56
+                    for (s in 0..steps) {
+                        val ang = (s.toFloat() / steps) * 2f * kotlin.math.PI.toFloat()
+                        val wx = kotlin.math.cos(ang) * orbitR - focusWorldX
+                        val wz = kotlin.math.sin(ang) * orbitR - focusWorldZ
+                        val pt = projectPoint3D(wx, 0f, wz, yawDeg, pitchDeg, cx, cy, systemRadius)
+                        if (pt.visible) {
+                            if (s == 0) orbitPath.moveTo(pt.x, pt.y) else orbitPath.lineTo(pt.x, pt.y)
+                        }
+                    }
+                    drawPath(
+                        path = orbitPath,
+                        color = Color.White.copy(alpha = if (hasMarks) 0.30f else 0.11f),
+                        style = Stroke(width = if (hasMarks) 1.25f else 0.75f)
+                    )
+                }
+
+                // 3. Asteroid belt
+                asteroidParticles.forEach { (angle, frac, rPx) ->
+                    val ar = systemRadius * (frac + 0.045f)
+                    val wx = kotlin.math.cos(angle) * ar - focusWorldX
+                    val wz = kotlin.math.sin(angle) * ar - focusWorldZ
+                    val pt = projectPoint3D(wx, 0f, wz, yawDeg, pitchDeg, cx, cy, systemRadius)
+                    if (pt.visible) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = (0.24f * pt.scale).coerceIn(0.06f, 0.45f)),
+                            radius = (rPx * pt.scale).coerceAtLeast(0.6f),
+                            center = Offset(pt.x, pt.y)
+                        )
+                    }
+                }
+
+                // 4. Unified Z-sorted Sun & Planets (back-to-front painter's order so Sun occludes rear planets!)
+                val renderQueue = buildList<SolarDepthItem<Triple<SolarPlanet, ProjectedPoint, Float>?>> {
+                    if (sunProj.visible) {
+                        add(SolarDepthItem("SUN", sunProj.z, isSun = true, payload = null))
+                    }
+                    projectedPlanets.filter { it.second.visible }.forEach { entry ->
+                        add(SolarDepthItem(entry.first.name, entry.second.z, isSun = false, payload = entry))
+                    }
+                }
+                val orderedBodies = sortSolarRenderOrder(renderQueue)
+
+                orderedBodies.forEach { item ->
+                    if (item.isSun) {
+                        drawHighDetailSun3D(
+                            center = Offset(sunCenterX, sunCenterY),
+                            radiusPx = sunRadiusPx,
+                            spinDeg = planetSpinDeg
+                        )
+                    } else {
+                        val (planet, proj, rPx) = item.payload ?: return@forEach
+                        val hasToday = clusterByPlanet.containsKey(planet)
+                        if (hasToday) {
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.72f),
+                                radius = rPx * 1.44f,
+                                center = Offset(proj.x, proj.y),
+                                style = Stroke(width = 1.2f)
+                            )
+                        }
+                        val lightZDir = ((sunProj.z - proj.z) / systemRadius.coerceAtLeast(1f)).coerceIn(-0.8f, 0.8f)
+                        drawDetailedPlanet3D(
+                            planet = planet,
+                            center = Offset(proj.x, proj.y),
+                            radiusPx = rPx,
+                            sunScreenPos = Offset(sunCenterX, sunCenterY),
+                            yawDeg = yawDeg,
+                            pitchDeg = pitchDeg,
+                            spinDeg = planetSpinDeg,
+                            lightZDir = lightZDir
+                        )
+                        if (planet == SolarPlanet.Earth) {
+                            val moonAngle = Math.toRadians((planetSpinDeg * 6f).toDouble())
+                            val mx = proj.x + kotlin.math.cos(moonAngle).toFloat() * rPx * 1.75f
+                            val my = proj.y + kotlin.math.sin(moonAngle).toFloat() * rPx * 0.72f
+                            drawCircle(
+                                color = Color(0xFFDCE2EB),
+                                radius = (rPx * 0.24f).coerceAtLeast(1.8f),
+                                center = Offset(mx, my)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Smart callout labels only for planets NOT occluded directly behind the Sun disc
+            projectedPlanets.forEach { (planet, proj, rPx) ->
+                val cluster = clusterByPlanet[planet]
+                val occludedBySun = sunProj.visible && proj.z < sunProj.z &&
+                    hypot(proj.x - sunCenterX, proj.y - sunCenterY) < (sunRadiusPx * 0.92f)
+                if (cluster != null && proj.visible && !occludedBySun) {
                     val marksStr = cluster.marks.joinToString(", ") { it.value }
-                    val labelLeft = (px + with(density) { 18.dp.toPx() }).coerceIn(
+                    val labelLeft = (proj.x + rPx + 6f).coerceIn(
                         4f,
                         (maxWidthPx - with(density) { 126.dp.toPx() }).coerceAtLeast(4f)
                     )
-                    val labelTop = (py - with(density) { 26.dp.toPx() }).coerceIn(4f, (maxHeightPx - 40f).coerceAtLeast(4f))
+                    val labelTop = (proj.y - rPx - 14f).coerceIn(4f, (maxHeightPx - 40f).coerceAtLeast(4f))
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(labelLeft.roundToInt(), labelTop.roundToInt()) }
