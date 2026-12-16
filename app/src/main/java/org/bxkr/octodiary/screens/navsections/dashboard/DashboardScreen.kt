@@ -95,6 +95,11 @@ import org.bxkr.octodiary.ui.cosmic.NothingDotMatrixClock
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.cosmic.editableElement
 import org.bxkr.octodiary.ui.cosmic.pickLumMoodForContext
+import org.bxkr.octodiary.watch.WatchGradeSimulatorModal
+import org.bxkr.octodiary.watch.WatchLessonChronographModal
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -146,9 +151,10 @@ fun DashboardScreen() {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
     }
     val todayKey = remember(date) { date.formatToDay() }
-    val todayLessonsCount = remember(events, todayKey, dataVersion) {
-        events.count { it.startAt.parseLongDateOrNull()?.formatToDay() == todayKey }
+    val todayEvents = remember(events, todayKey, dataVersion) {
+        events.filter { it.startAt.parseLongDateOrNull()?.formatToDay() == todayKey }
     }
+    val todayLessonsCount = todayEvents.size
     val activeHomeworks = remember(DataService.homeworks, dataVersion) {
         DataService.homeworks.filter { !it.isDone }
     }
@@ -168,13 +174,24 @@ fun DashboardScreen() {
     }
 
     var lumQuip by remember { mutableStateOf<String?>(null) }
+    var showWristChronograph by remember { mutableStateOf(false) }
+    var showGradeSimulator by remember { mutableStateOf(false) }
+    val dashListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
+        state = dashListState,
         modifier = Modifier
             .fillMaxSize()
+            .then(
+                if (metrics.isWatch) Modifier.watchRotaryLazyScroll(dashListState) else Modifier
+            )
             .padding(horizontal = metrics.horizontalPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 110.dp)
+        verticalArrangement = Arrangement.spacedBy(if (metrics.isWatch) 8.dp else 12.dp),
+        contentPadding = PaddingValues(
+            top = if (metrics.isWatch) metrics.roundTopPadding + 4.dp else 6.dp,
+            bottom = if (metrics.isWatch) metrics.roundBottomPadding + 8.dp else 110.dp
+        )
     ) {
         if (dashViewMode != DashboardViewMode.COMPACT) {
             item {
@@ -242,26 +259,42 @@ fun DashboardScreen() {
                                 )
                             }
                             Row(
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .clip(RoundedCornerShape(8.dp)),
+                                horizontalArrangement = Arrangement.spacedBy(if (metrics.isWatch) 5.dp else 8.dp)
                             ) {
                                 org.bxkr.octodiary.ui.cosmic.LiquidGlassPill(
+                                    selected = true,
+                                    contentPadding = PaddingValues(horizontal = if (metrics.isWatch) 8.dp else 10.dp, vertical = 4.dp),
+                                    onClick = { showWristChronograph = true }
+                                ) {
+                                    Text(if (metrics.isWatch) "Циферблат" else "Циферблат урока", style = MaterialTheme.typography.labelSmall)
+                                }
+                                org.bxkr.octodiary.ui.cosmic.LiquidGlassPill(
                                     selected = false,
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    contentPadding = PaddingValues(horizontal = if (metrics.isWatch) 8.dp else 10.dp, vertical = 4.dp),
                                     onClick = {
                                         modalBottomSheetContentLive.value = { org.bxkr.octodiary.components.FocusTimerSheet() }
                                         modalBottomSheetStateLive.postValue(true)
                                     }
                                 ) {
-                                    Text("Фокус-таймер", style = MaterialTheme.typography.labelSmall)
+                                    Text(if (metrics.isWatch) "Фокус" else "Фокус-таймер", style = MaterialTheme.typography.labelSmall)
+                                }
+                                org.bxkr.octodiary.ui.cosmic.LiquidGlassPill(
+                                    selected = false,
+                                    contentPadding = PaddingValues(horizontal = if (metrics.isWatch) 8.dp else 10.dp, vertical = 4.dp),
+                                    onClick = { showGradeSimulator = true }
+                                ) {
+                                    Text("Балл", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
                         if (custom.showMascot) {
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(if (metrics.isWatch) 6.dp else 10.dp))
                             MascotLum(
                                 mood = lumMood,
-                                size = 54.dp,
+                                size = if (metrics.isWatch) 36.dp else 54.dp,
                                 onEasterEgg = { msg -> lumQuip = msg }
                             )
                         }
@@ -678,9 +711,24 @@ fun DashboardScreen() {
             }
         }
 
-        // 6. Changelog Card
-        item {
-            ChangelogCard(context)
+        if (!org.bxkr.octodiary.BuildConfig.IS_WATCH_BUILD && !metrics.isWatch) {
+            item {
+                ChangelogCard(context)
+            }
         }
+    }
+
+    if (showWristChronograph) {
+        WatchLessonChronographModal(
+            dayEvents = todayEvents,
+            onDismiss = { showWristChronograph = false }
+        )
+    }
+
+    if (showGradeSimulator) {
+        WatchGradeSimulatorModal(
+            onDismiss = { showGradeSimulator = false }
+        )
+    }
     }
 }

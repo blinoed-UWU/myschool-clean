@@ -215,6 +215,8 @@ data class AppCustomization(
     val performanceProfile: PerformanceProfile = PerformanceProfile.AUTO,
     val showMascot: Boolean = true,
     val showGradeRadar: Boolean = true,
+    val showWatchBezelTicks: Boolean = true,
+    val wristBellHapticsEnabled: Boolean = true,
 )
 
 @Keep
@@ -512,7 +514,9 @@ object CustomizationPrefs {
             shakeChaosEnabled = p.shakeChaosEnabled,
             performanceProfile = coalesce(p.performanceProfile, def.performanceProfile),
             showMascot = p.showMascot,
-            showGradeRadar = p.showGradeRadar
+            showGradeRadar = p.showGradeRadar,
+            showWatchBezelTicks = p.showWatchBezelTicks,
+            wristBellHapticsEnabled = p.wristBellHapticsEnabled
         )
     }
 

@@ -129,6 +129,7 @@ import org.bxkr.octodiary.ui.cosmic.LumMood
 import org.bxkr.octodiary.ui.cosmic.MascotLum
 import org.bxkr.octodiary.ui.cosmic.NothingLoadingScreen
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
+import org.bxkr.octodiary.watch.watchRotaryScroll
 import java.util.Collections
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -306,32 +307,61 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                         }
                     }
 
-                    Column(
-                        Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        if (loadError != null) {
+                    val errMetrics = LocalAdaptiveMetrics.current
+                    if (loadError != null) {
+                        val errScroll = rememberScrollState()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (errMetrics.isWatch) Modifier.watchRotaryScroll(errScroll) else Modifier)
+                                .verticalScroll(errScroll)
+                                .padding(
+                                    top = if (errMetrics.isWatch) errMetrics.roundTopPadding else 16.dp,
+                                    bottom = if (errMetrics.isWatch) errMetrics.roundBottomPadding else 16.dp,
+                                    start = if (errMetrics.isWatch) 14.dp else 16.dp,
+                                    end = if (errMetrics.isWatch) 14.dp else 16.dp
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
                             ErrorMessage(errorText = loadError)
-                            Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                LiquidGlassButton(
-                                    text = stringResource(R.string.try_again),
+                            Spacer(Modifier.height(if (errMetrics.isWatch) 6.dp else 12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(if (errMetrics.isWatch) 8.dp else 12.dp)) {
+                                LiquidGlassPill(
+                                    selected = true,
+                                    contentPadding = if (errMetrics.isWatch) PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    else PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                     onClick = {
                                         DataService.loadError.value = null
                                         DataService.loadingStarted = false
                                         DataService.updateAll(activity)
                                     }
-                                )
+                                ) {
+                                    Text(
+                                        stringResource(R.string.try_again),
+                                        style = if (errMetrics.isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge
+                                    )
+                                }
                                 LiquidGlassPill(
+                                    contentPadding = if (errMetrics.isWatch) PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    else PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                     onClick = {
                                         activity.logOut("User cancelled after load error")
                                     }
                                 ) {
-                                    Text(stringResource(R.string.log_out))
+                                    Text(
+                                        stringResource(R.string.log_out),
+                                        style = if (errMetrics.isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge
+                                    )
                                 }
                             }
-                        } else {
+                        }
+                    } else {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
                             NothingLoadingScreen(progress = progressAnimated)
                         }
                     }
@@ -435,27 +465,35 @@ fun EnterPinDialog(
         ),
         onDismissRequest = { }
     ) {
+        val watchMetrics = LocalAdaptiveMetrics.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(
+                    horizontal = if (watchMetrics.isWatch) 12.dp else 20.dp,
+                    vertical = if (watchMetrics.isWatch) 6.dp else 12.dp
+                )
         ) {
             val activity = LocalActivity.current
             LiquidGlassPill(
-                modifier = Modifier.align(Alignment.TopEnd),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                modifier = Modifier.align(if (watchMetrics.isWatch) Alignment.TopCenter else Alignment.TopEnd),
+                contentPadding = if (watchMetrics.isWatch) PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                else PaddingValues(horizontal = 12.dp, vertical = 7.dp),
                 onClick = { activity.logOut("Passcode is forgotten") }
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.Logout,
                     stringResource(id = R.string.log_out),
-                    Modifier.size(16.dp)
+                    Modifier.size(if (watchMetrics.isWatch) 12.dp else 16.dp)
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(id = R.string.log_out), style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    stringResource(id = R.string.log_out),
+                    style = if (watchMetrics.isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+                )
             }
 
             PinScreen(
@@ -495,27 +533,35 @@ fun SetPinDialog(
         ),
         onDismissRequest = { pinFinished.value = true }
     ) {
+        val watchMetrics = LocalAdaptiveMetrics.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(
+                    horizontal = if (watchMetrics.isWatch) 12.dp else 20.dp,
+                    vertical = if (watchMetrics.isWatch) 6.dp else 12.dp
+                )
         ) {
             LiquidGlassPill(
-                modifier = Modifier.align(Alignment.TopEnd),
+                modifier = Modifier.align(if (watchMetrics.isWatch) Alignment.TopCenter else Alignment.TopEnd),
                 onClick = {
                     pinFinished.value = true
                     context.mainPrefs.save(
                         "has_pin" to false, "first_launch" to false
                     )
                 },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                contentPadding = if (watchMetrics.isWatch) PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                else PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Icon(Icons.Rounded.Close, closeButtonTitle, Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(closeButtonTitle, style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Rounded.Close, closeButtonTitle, Modifier.size(if (watchMetrics.isWatch) 12.dp else 16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    closeButtonTitle,
+                    style = if (watchMetrics.isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+                )
             }
 
             val isSecondStep = initialPin.value.size >= 4
@@ -589,14 +635,20 @@ fun PinScreen(
     }
 
     val keySize = metrics.pinKeySize
-    val keyGap = if (metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL) 10.dp else 14.dp
+    val keyGap = when {
+        metrics.isWatch -> 4.dp
+        metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL -> 10.dp
+        else -> 14.dp
+    }
 
     Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(top = if (metrics.isWatch) 26.dp else 0.dp, bottom = if (metrics.isWatch) 10.dp else 0.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (showMascot) {
+        if (showMascot && !metrics.isWatch) {
             MascotLum(
                 mood = LumMood.LOCKED,
                 size = if (metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL) 44.dp else 54.dp
@@ -606,17 +658,17 @@ fun PinScreen(
 
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (metrics.isWatch) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Medium,
             color = if (isError) Color(0xFFE55353) else Color.White
         )
 
         Row(
             modifier = Modifier
-                .padding(vertical = 22.dp)
+                .padding(vertical = if (metrics.isWatch) 8.dp else 22.dp)
                 .graphicsLayer { translationX = shakeOffset.value },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (metrics.isWatch) 10.dp else 14.dp)
         ) {
             (0..3).forEach { dotIdx ->
                 val filled = enteredNumbers.value.size > dotIdx
@@ -627,7 +679,7 @@ fun PinScreen(
                 )
                 Box(
                     Modifier
-                        .size(10.dp)
+                        .size(if (metrics.isWatch) 7.dp else 10.dp)
                         .graphicsLayer {
                             scaleX = dotScale
                             scaleY = dotScale
@@ -750,7 +802,8 @@ fun PinKeyboardButton(
     ) {
         Text(
             text = number.toString(),
-            style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+            style = (if (keySize < 44.dp) MaterialTheme.typography.labelLarge else MaterialTheme.typography.headlineSmall)
+                .copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Medium,
             color = Color.White
         )

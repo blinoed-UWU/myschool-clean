@@ -20,14 +20,31 @@ android {
         applicationId = "ru.myschool.clean"
         minSdk = 26
         targetSdk = 36
-        versionCode = 180
-        versionName = "8.0.0"
-        archivesName = "myschool-clean-$versionName"
+        versionCode = 181
+        versionName = "8.1.0"
+        archivesName = "myschool-clean-8.1.0"
         buildConfigField("String", "GITHUB_REPO", "\"blinoed-UWU/myschool-clean\"")
+        buildConfigField("boolean", "IS_WATCH_BUILD", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    flavorDimensions += "device"
+    productFlavors {
+        create("phone") {
+            dimension = "device"
+            applicationId = "ru.myschool.clean"
+            versionName = "8.1.0"
+            buildConfigField("boolean", "IS_WATCH_BUILD", "false")
+        }
+        create("watch") {
+            dimension = "device"
+            applicationId = "ru.myschool.clean.wear"
+            versionName = "8.1.0-watch"
+            buildConfigField("boolean", "IS_WATCH_BUILD", "true")
         }
     }
 

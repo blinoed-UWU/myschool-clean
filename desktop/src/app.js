@@ -796,6 +796,44 @@
         document.getElementById('n-bg-val').textContent = String(cfg.network.bgSyncMinutes);
       };
       document.getElementById('n-bg').onchange = () => { saveCfg(); restartBgSync(); };
+    } else if (activeSettingsCat === 'watch') {
+      box.innerHTML = `
+        <h3>Смарт-часы Wear OS (вход по Wi-Fi в 1 клик)</h3>
+        <div class="muted" style="margin-bottom:12px;">Откройте <b>MySchool Watch</b> на часах (Xiaomi Watch 2 и др.) и нажмите «Вход по Wi-Fi». Убедитесь, что ПК и часы в одной сети Wi-Fi.</div>
+        <div class="setting-row"><span>Автопоиск часов (порт 8788)</span><button id="w-discover" class="btn-secondary">Найти часы в Wi-Fi</button></div>
+        <div class="setting-row"><span>IP-адрес часов</span><input id="w-ip" placeholder="192.168.0.74" /></div>
+        <div class="setting-row"><span>4-значный PIN с экрана часов</span><input id="w-pin" maxlength="6" placeholder="0000" style="width:120px;" /></div>
+        <div class="btn-row" style="display:flex;gap:8px;margin-top:10px;">
+          <button id="w-send" class="btn-primary">Передать аккаунт на часы</button>
+        </div>
+        <div id="w-status" class="muted" style="margin-top:10px;">Готово к подключению.</div>
+      `;
+      const statusEl = document.getElementById('w-status');
+      const ipInput = document.getElementById('w-ip');
+      const pinInput = document.getElementById('w-pin');
+      document.getElementById('w-discover').onclick = async () => {
+        statusEl.textContent = 'Сканирование локальной сети Wi-Fi...';
+        const res = await window.myschool.discoverWatch({ port: 8788 });
+        if (res && res.ok && res.ip) {
+          ipInput.value = res.ip;
+          statusEl.textContent = `Часы найдены: ${res.ip}. Введите 4-значный PIN с экрана часов.`;
+        } else {
+          statusEl.textContent = (res && res.error) || 'Часы не найдены в локальной сети.';
+        }
+      };
+      document.getElementById('w-send').onclick = async () => {
+        statusEl.textContent = 'Передача сессии на часы...';
+        const res = await window.myschool.pairWatch({
+          ip: ipInput.value,
+          port: 8788,
+          pin: pinInput.value
+        });
+        if (res && res.ok) {
+          statusEl.textContent = res.message || 'Вход передан на часы.';
+        } else {
+          statusEl.textContent = (res && res.error) || 'Не удалось передать аккаунт на часы.';
+        }
+      };
     } else {
       box.innerHTML = `
         <h3>Конфиги JSON и горячие клавиши</h3>

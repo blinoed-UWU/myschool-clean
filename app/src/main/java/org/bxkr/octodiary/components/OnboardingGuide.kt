@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -221,58 +223,74 @@ fun OnboardingGuideOverlay(
             )
         }
 
+        val isWatch = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current.isWatch
         // Top skip & counter
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .systemBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(
+                    horizontal = if (isWatch) 26.dp else 20.dp,
+                    vertical = if (isWatch) 8.dp else 14.dp
+                ),
+            horizontalArrangement = if (isWatch) Arrangement.Center else Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Гид · ${stepIndex + 1} / ${tourSteps.size}",
-                style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
-                color = Color.White.copy(alpha = 0.85f)
-            )
+            if (!isWatch) {
+                Text(
+                    text = "Гид · ${stepIndex + 1} / ${tourSteps.size}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+            }
             LiquidGlassPill(
                 onClick = onFinish,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                contentPadding = if (isWatch) PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                else PaddingValues(horizontal = 14.dp, vertical = 7.dp)
             ) {
-                Text("Пропустить", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    if (isWatch) "Пропустить (${stepIndex + 1}/${tourSteps.size})" else "Пропустить",
+                    style = if (isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+                )
             }
         }
 
         // Position tooltip card opposite the highlighted rect so it never covers the target
-        val placeAtTop = animatedRect.center.y > maxHeightPx * 0.5f
+        val placeAtTop = !isWatch && animatedRect.center.y > maxHeightPx * 0.5f
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 68.dp),
-            contentAlignment = if (placeAtTop) Alignment.TopCenter else Alignment.BottomCenter
+                .padding(
+                    horizontal = if (isWatch) 14.dp else 18.dp,
+                    vertical = if (isWatch) 36.dp else 68.dp
+                ),
+            contentAlignment = if (isWatch) Alignment.Center else if (placeAtTop) Alignment.TopCenter else Alignment.BottomCenter
         ) {
             LiquidGlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                contentPadding = PaddingValues(18.dp)
+                shape = RoundedCornerShape(if (isWatch) 18.dp else 22.dp),
+                contentPadding = PaddingValues(if (isWatch) 10.dp else 18.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = if (isWatch) Modifier.verticalScroll(rememberScrollState()) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(if (isWatch) 6.dp else 10.dp)
+                ) {
                     Text(
                         text = step.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (isWatch) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Text(
                         text = step.description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = if (isWatch) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.82f)
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(if (isWatch) 2.dp else 4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isWatch) 6.dp else 10.dp)
                     ) {
                         if (stepIndex > 0) {
                             LiquidGlassButton(

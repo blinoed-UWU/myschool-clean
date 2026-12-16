@@ -225,62 +225,81 @@ fun HomeworksScreen() {
     val context = LocalContext.current
     val custom = LocalAppCustomization.current
     val hwViewMode = custom.homeworksViewMode
+    val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(
+                top = if (watchMetrics.isWatch) watchMetrics.roundTopPadding + 2.dp else 0.dp,
+                bottom = if (watchMetrics.isWatch) watchMetrics.roundBottomPadding else 0.dp
+            )
+    ) {
         // Compact status + date-sector controls
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(
+                    horizontal = if (watchMetrics.isWatch) 14.dp else 12.dp,
+                    vertical = if (watchMetrics.isWatch) 3.dp else 6.dp
+                ),
+            horizontalArrangement = Arrangement.spacedBy(if (watchMetrics.isWatch) 5.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val pillPad = if (watchMetrics.isWatch) PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            else PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            val pillStyle = if (watchMetrics.isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
             LiquidGlassPill(
                 selected = statusFilter == HwStatusFilter.ALL,
                 sound = CosmicSound.SoftTap,
+                contentPadding = pillPad,
                 onClick = { statusFilter = HwStatusFilter.ALL }
             ) {
-                Text("${stringResource(R.string.filter_all)} (${DataService.homeworks.size})", style = MaterialTheme.typography.labelMedium)
+                Text("${stringResource(R.string.filter_all)} (${DataService.homeworks.size})", style = pillStyle)
             }
             LiquidGlassPill(
                 selected = statusFilter == HwStatusFilter.ACTIVE,
                 sound = CosmicSound.SoftTap,
+                contentPadding = pillPad,
                 onClick = { statusFilter = HwStatusFilter.ACTIVE }
             ) {
                 val activeCount = DataService.homeworks.count { !it.isDone }
-                Text("${stringResource(R.string.hw_status_active)} ($activeCount)", style = MaterialTheme.typography.labelMedium)
+                Text("${stringResource(R.string.hw_status_active)} ($activeCount)", style = pillStyle)
             }
             LiquidGlassPill(
                 selected = statusFilter == HwStatusFilter.DONE,
                 sound = CosmicSound.SoftTap,
+                contentPadding = pillPad,
                 onClick = { statusFilter = HwStatusFilter.DONE }
             ) {
                 val doneCount = DataService.homeworks.count { it.isDone }
-                Text("${stringResource(R.string.hw_status_done)} ($doneCount)", style = MaterialTheme.typography.labelMedium)
+                Text("${stringResource(R.string.hw_status_done)} ($doneCount)", style = pillStyle)
             }
-            val clipboardManager = LocalClipboardManager.current
-            LiquidGlassPill(
-                selected = false,
-                sound = CosmicSound.SoftTap,
-                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
-                onClick = {
-                    val text = org.bxkr.octodiary.domain.formatActiveHomeworksPlainText(visibleHomeworks)
-                    clipboardManager.setText(AnnotatedString(text))
-                    Toast.makeText(context, "Домашние задания скопированы", Toast.LENGTH_SHORT).show()
+            if (!watchMetrics.isWatch) {
+                val clipboardManager = LocalClipboardManager.current
+                LiquidGlassPill(
+                    selected = false,
+                    sound = CosmicSound.SoftTap,
+                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                    onClick = {
+                        val text = org.bxkr.octodiary.domain.formatActiveHomeworksPlainText(visibleHomeworks)
+                        clipboardManager.setText(AnnotatedString(text))
+                        Toast.makeText(context, "Домашние задания скопированы", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("Копировать ДЗ", style = MaterialTheme.typography.labelMedium)
                 }
-            ) {
-                Text("Копировать ДЗ", style = MaterialTheme.typography.labelMedium)
             }
             LiquidGlassIconButton(
-                size = 34.dp,
+                size = if (watchMetrics.isWatch) 26.dp else 34.dp,
                 sound = CosmicSound.CosmicChime,
                 onClick = { constellationSeed++ }
             ) {
                 Icon(
                     Icons.Rounded.Refresh,
                     contentDescription = stringResource(R.string.shuffle_constellation),
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(if (watchMetrics.isWatch) 13.dp else 17.dp)
                 )
             }
         }
@@ -348,8 +367,8 @@ fun HomeworksScreen() {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 108.dp),
+                    .padding(horizontal = if (watchMetrics.isWatch) 8.dp else 12.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = if (watchMetrics.isWatch) 10.dp else 108.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(activeDayList, key = { it.homeworkEntryStudentId }) { hw ->
@@ -482,7 +501,11 @@ fun HomeworksScreen() {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 92.dp)
+                    .padding(
+                        start = if (watchMetrics.isWatch) 8.dp else 12.dp,
+                        end = if (watchMetrics.isWatch) 8.dp else 12.dp,
+                        bottom = if (watchMetrics.isWatch) 4.dp else 92.dp
+                    )
                     .pointerInput(effects.constellationThreadsEnabled) {
                         if (!effects.constellationThreadsEnabled) return@pointerInput
                         awaitEachGesture {
@@ -842,10 +865,79 @@ private fun HomeworkStarDetailPortal(
         }
     }
 
+    val hwWatchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        if (hwWatchMetrics.isWatch) {
+            org.bxkr.octodiary.watch.WatchFullScreenModal(
+                title = homework.subjectName ?: "Задание",
+                onDismiss = onDismiss
+            ) {
+                val hwScroll = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            with(org.bxkr.octodiary.watch.WatchScrollExt) {
+                                Modifier.rotaryVertical(hwScroll)
+                            }
+                        )
+                        .verticalScroll(hwScroll)
+                        .padding(
+                            top = hwWatchMetrics.roundTopPadding + 4.dp,
+                            bottom = hwWatchMetrics.roundBottomPadding,
+                            start = 12.dp,
+                            end = 12.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = homework.subjectName.orEmpty(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = bodyText.ifBlank { "Без описания" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.88f)
+                    )
+                    if (!cabinet.isNullOrBlank()) {
+                        Text(
+                            text = "Кабинет: $cabinet${building?.let { " · $it" }.orEmpty()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.65f)
+                        )
+                    }
+                    if (!teacherName.isNullOrBlank()) {
+                        Text(
+                            text = teacherName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.65f)
+                        )
+                    }
+                    LiquidGlassPill(
+                        selected = isDone,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        onClick = {
+                            val next = !isDone
+                            isDone = next
+                            DataService.setHomeworkDoneState(homework.homeworkEntryStudentId, next) {
+                                soundPlayer.play(CosmicSound.StarChime)
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = if (isDone) "Выполнено" else "Отметить готовым",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+            return@Dialog
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

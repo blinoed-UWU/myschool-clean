@@ -197,24 +197,163 @@ class CoreLogicTest {
     fun updaterJsonParser_extractsApkReleaseInfo() {
         val sampleJson = """
             {
-              "tag_name": "v3.2.0",
-              "name": "MySchool Clean 3.2.0",
-              "body": "Исправлен вход и ускорен интерфейс",
-              "html_url": "https://github.com/blinoed-UWU/myschool-clean/releases/tag/v3.2.0",
+              "tag_name": "v8.1.0",
+              "name": "MySchool Clean 8.1.0",
+              "body": "Добавлена версия для часов Wear OS",
+              "html_url": "https://github.com/blinoed-UWU/myschool-clean/releases/tag/v8.1.0",
               "assets": [
                 {
-                  "name": "myschool-clean-3.2.0.apk",
+                  "name": "myschool-clean-watch-8.1.0.apk",
+                  "size": 5242880,
+                  "browser_download_url": "https://github.com/blinoed-UWU/myschool-clean/releases/download/v8.1.0/myschool-clean-watch-8.1.0.apk"
+                },
+                {
+                  "name": "myschool-clean-8.1.0.apk",
                   "size": 10485760,
-                  "browser_download_url": "https://github.com/blinoed-UWU/myschool-clean/releases/download/v3.2.0/myschool-clean-3.2.0.apk"
+                  "browser_download_url": "https://github.com/blinoed-UWU/myschool-clean/releases/download/v8.1.0/myschool-clean-8.1.0.apk"
                 }
               ]
             }
         """.trimIndent()
         val parsed = org.bxkr.octodiary.updater.AppUpdater.parseReleaseJson(sampleJson)
         assertNotNull(parsed)
-        assertEquals("3.2.0", parsed!!.versionName)
+        assertEquals("8.1.0", parsed!!.versionName)
         assertEquals(10485760L, parsed.apkSizeBytes)
-        assertTrue(parsed.apkDownloadUrl.endsWith(".apk"))
+        assertTrue(parsed.apkDownloadUrl.endsWith("myschool-clean-8.1.0.apk"))
+    }
+
+    @Test
+    fun watchAdaptiveMetrics_detectsXiaomiWatch2RoundScreenAndSafeDockGeometry() {
+        val watch = org.bxkr.octodiary.ui.adaptive.resolveAdaptiveMetrics(
+            widthDp = 225,
+            heightDp = 225,
+            isLowRam = false,
+            cpuCores = 4,
+            profile = PerformanceProfile.AUTO,
+            isScreenRound = true,
+            isWatchDevice = true
+        )
+        assertEquals(org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.WATCH_ROUND, watch.tier)
+        assertTrue(watch.isWatch)
+        assertTrue(watch.isRound)
+        assertEquals(PerformanceProfile.BALANCED, watch.effectiveTier)
+        assertTrue(
+            org.bxkr.octodiary.ui.adaptive.isCapsuleInsideRoundWatch(
+                watchDiameterDp = 225f,
+                capsuleWidthDp = org.bxkr.octodiary.watch.WATCH_BOTTOM_DOCK_WIDTH_DP,
+                capsuleHeightDp = org.bxkr.octodiary.watch.WATCH_BOTTOM_DOCK_HEIGHT_DP,
+                verticalMarginDp = org.bxkr.octodiary.watch.WATCH_BOTTOM_DOCK_MARGIN_DP
+            )
+        )
+        assertTrue(
+            org.bxkr.octodiary.ui.adaptive.isCapsuleInsideRoundWatch(
+                watchDiameterDp = 225f,
+                capsuleWidthDp = org.bxkr.octodiary.watch.WATCH_TOP_CAPSULE_MAX_WIDTH_DP,
+                capsuleHeightDp = org.bxkr.octodiary.watch.WATCH_TOP_CAPSULE_HEIGHT_DP,
+                verticalMarginDp = org.bxkr.octodiary.watch.WATCH_TOP_CAPSULE_MARGIN_DP
+            )
+        )
+    }
+
+    @Test
+    fun watchPairingServer_validatesPinDirectJwtAndCallbackUrl() {
+        val jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiaXNzIjoiaHR0cHM6Ly9hdXRoZWR1Lm1vc3JlZy5ydSJ9.signaturepart12345"
+
+        val badPin = org.bxkr.octodiary.watch.parsePairingSubmission(
+            pinInput = "9999",
+            expectedPin = "4821",
+            diaryParam = "myschool",
+            secretInput = jwt
+        )
+        assertTrue(badPin is org.bxkr.octodiary.watch.WatchPairingSubmission.Invalid)
+
+        val okJwt = org.bxkr.octodiary.watch.parsePairingSubmission(
+            pinInput = "4821",
+            expectedPin = "4821",
+            diaryParam = "mes",
+            secretInput = "Bearer $jwt"
+        )
+        assertTrue(okJwt is org.bxkr.octodiary.watch.WatchPairingSubmission.DirectToken)
+        okJwt as org.bxkr.octodiary.watch.WatchPairingSubmission.DirectToken
+        assertEquals(jwt, okJwt.token)
+        assertEquals(Diary.MES, okJwt.diary)
+
+        val okCode = org.bxkr.octodiary.watch.parsePairingSubmission(
+            pinInput = "4821",
+            expectedPin = "4821",
+            diaryParam = "myschool",
+            secretInput = "dnevnik-mes://authRegionRedirect?code=abc123xyz&state=guid-777"
+        )
+        assertTrue(okCode is org.bxkr.octodiary.watch.WatchPairingSubmission.AuthCode)
+        okCode as org.bxkr.octodiary.watch.WatchPairingSubmission.AuthCode
+        assertEquals("abc123xyz", okCode.code)
+        assertEquals("guid-777", okCode.state)
+        assertEquals(Diary.MySchool, okCode.diary)
+
+        assertTrue(org.bxkr.octodiary.watch.isPrivateLanIpv4("192.168.0.74"))
+        assertTrue(org.bxkr.octodiary.watch.isPrivateLanIpv4("10.0.0.5"))
+        assertTrue(org.bxkr.octodiary.watch.isPrivateLanIpv4("172.16.1.20"))
+        assertFalse(org.bxkr.octodiary.watch.isPrivateLanIpv4("8.8.8.8"))
+        assertFalse(org.bxkr.octodiary.watch.isPrivateLanIpv4("127.0.0.1"))
+    }
+
+    @Test
+    fun networkService_fallbackDnsPreservesHostnameForTlsSni() {
+        val mosreg = org.bxkr.octodiary.network.NetworkService.fallbackAddressesForHost("myschool.mosreg.ru")
+        assertTrue(mosreg.size >= 2)
+        assertEquals("myschool.mosreg.ru", mosreg.first().hostName)
+        assertEquals("212.11.155.165", mosreg.first().hostAddress)
+
+        val mos = org.bxkr.octodiary.network.NetworkService.fallbackAddressesForHost("school.mos.ru")
+        assertTrue(mos.size >= 2)
+        assertEquals("school.mos.ru", mos.first().hostName)
+        assertTrue(org.bxkr.octodiary.network.NetworkService.fallbackAddressesForHost("example.com").isEmpty())
+    }
+
+    @Test
+    fun watchLessonChronograph_computesInLessonBreakAndAfterSchoolPhases() {
+        val gson = com.google.gson.Gson()
+        val ev1 = gson.fromJson(
+            """{"id":1,"subject_name":"Алгебра","room_number":"304","start_at":"2026-12-16T08:30:00","finish_at":"2026-12-16T09:15:00"}""",
+            org.bxkr.octodiary.models.events.Event::class.java
+        )
+        val ev2 = gson.fromJson(
+            """{"id":2,"subject_name":"Физика","room_number":"210","start_at":"2026-12-16T09:30:00","finish_at":"2026-12-16T10:15:00"}""",
+            org.bxkr.octodiary.models.events.Event::class.java
+        )
+        val list = listOf(ev1, ev2)
+        val start1 = ev1.startAt.parseLongDateOrNull()!!.time
+        val finish1 = ev1.finishAt.parseLongDateOrNull()!!.time
+        val finish2 = ev2.finishAt.parseLongDateOrNull()!!.time
+
+        val midLesson = org.bxkr.octodiary.watch.computeWristChronographState(start1 + 15 * 60_000L, list)
+        assertEquals(org.bxkr.octodiary.watch.WristChronographPhase.IN_LESSON, midLesson.phase)
+        assertEquals("Алгебра", midLesson.primaryTitle)
+        assertEquals("КАБ. 304", midLesson.roomLabel)
+        assertEquals("01/02", midLesson.lessonIndexLabel)
+        assertTrue(midLesson.progress in 0.30f..0.36f)
+
+        val midBreak = org.bxkr.octodiary.watch.computeWristChronographState(finish1 + 5 * 60_000L, list)
+        assertEquals(org.bxkr.octodiary.watch.WristChronographPhase.BREAK, midBreak.phase)
+        assertEquals("Физика", midBreak.primaryTitle)
+        assertEquals("КАБ. 210", midBreak.roomLabel)
+
+        val afterAll = org.bxkr.octodiary.watch.computeWristChronographState(finish2 + 10 * 60_000L, list)
+        assertEquals(org.bxkr.octodiary.watch.WristChronographPhase.AFTER_SCHOOL, afterAll.phase)
+    }
+
+    @Test
+    fun watchGradeSimulator_computesWeightedProjectionAndNeededFives() {
+        val existing = listOf(4 to 2, 5 to 1) // sum=13, weight=3 => 4.333...
+        val base = org.bxkr.octodiary.watch.simulateWeightedAverage(existing, emptyList())
+        assertEquals(13.0 / 3.0, base.currentAvg, 0.001)
+        assertEquals(4.5, base.nextTarget, 0.001)
+        assertEquals(1, base.neededFivesForTarget) // (13+5)/4 = 4.50
+
+        val plusFive = org.bxkr.octodiary.watch.simulateWeightedAverage(existing, listOf(5))
+        assertEquals(4.5, plusFive.projectedAvg, 0.001)
+        assertEquals(0, plusFive.neededFivesForTarget)
+        assertTrue(plusFive.delta > 0.16)
     }
 
     @Test

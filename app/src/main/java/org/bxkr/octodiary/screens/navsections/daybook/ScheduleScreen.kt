@@ -173,7 +173,12 @@ fun ScheduleScreen() {
             if (showOnlyPlan) combined.filter { it.source == "PLAN" || it.authorId == "local" }
             else combined
         }
-        Column(Modifier.fillMaxSize()) {
+        val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(top = if (watchMetrics.isWatch) watchMetrics.roundTopPadding + 2.dp else 0.dp)
+        ) {
             CalendarBar(
                 selectedDate = selectedDate,
                 todayDate = todayDate,
@@ -307,27 +312,32 @@ fun WeekPager(
         val isLoadingThisWeek = loadingWeekKey == weekStartKey
         val dateHeader = SimpleDateFormat("d MMMM, EEEE", LocalConfiguration.current.locales[0]).format(date)
 
+        val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+                .padding(
+                    start = if (watchMetrics.isWatch) 8.dp else 12.dp,
+                    end = if (watchMetrics.isWatch) 8.dp else 12.dp,
+                    top = if (watchMetrics.isWatch) 2.dp else 4.dp
+                )
         ) {
             val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, bottom = 4.dp),
+                    .padding(start = 4.dp, bottom = if (watchMetrics.isWatch) 2.dp else 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 KineticLetterText(
                     text = dateHeader,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (watchMetrics.isWatch) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium,
                     color = Color.White.copy(alpha = 0.88f),
                     triggerKey = dayKey
                 )
-                if (dayEvents.isNotEmpty()) {
+                if (dayEvents.isNotEmpty() && !watchMetrics.isWatch) {
                     LiquidGlassPill(
                         selected = false,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),

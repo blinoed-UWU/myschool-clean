@@ -82,6 +82,7 @@ import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
+import org.bxkr.octodiary.watch.watchRotaryScroll
 
 private data class BridgeModule(
     val icon: ImageVector,
@@ -115,7 +116,7 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
             BridgeModule(Icons.Rounded.Notifications, stringResource(R.string.notifications), stringResource(R.string.notifications_desc), "уведомления фон оценки", { Notifications() }),
             BridgeModule(Icons.Rounded.Lock, stringResource(R.string.security), stringResource(R.string.security_desc), "пин код пароль отпечаток биометрия", { Security() }),
             BridgeModule(Icons.Rounded.Settings, stringResource(R.string.common), stringResource(R.string.common_desc), "общие звонки неделя гид", { Common() }),
-            BridgeModule(Icons.Rounded.Info, stringResource(R.string.about), stringResource(R.string.about_desc), "версия о приложении обновления", { About() }),
+            BridgeModule(Icons.Rounded.Info, stringResource(R.string.about), stringResource(R.string.about_desc), "версия о приложении часы", { About() }),
         )
 
         val filteredModules = remember(searchQuery, modules.size) {
@@ -138,10 +139,15 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = metrics.horizontalPadding, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(
+                            horizontal = if (metrics.isWatch) 24.dp else metrics.horizontalPadding,
+                            vertical = if (metrics.isWatch) 8.dp else 12.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (metrics.isWatch) Arrangement.Center else Arrangement.Start
                 ) {
                     LiquidGlassIconButton(
+                        size = if (metrics.isWatch) 28.dp else 40.dp,
                         sound = CosmicSound.SoftTap,
                         onClick = {
                             if (selectScreen || metrics.twoPane) onDismissRequest() else selectScreen = true
@@ -149,13 +155,14 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
-                            stringResource(R.string.back)
+                            stringResource(R.string.back),
+                            modifier = Modifier.size(if (metrics.isWatch) 16.dp else 20.dp)
                         )
                     }
-                    Spacer(Modifier.width(14.dp))
+                    Spacer(Modifier.width(if (metrics.isWatch) 8.dp else 14.dp))
                     KineticLetterText(
                         text = currentTitle,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = if (metrics.isWatch) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         triggerKey = currentTitle
@@ -239,11 +246,13 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                             enter = slideInHorizontally(tween(260)) { it },
                             exit = slideOutHorizontally(tween(220)) { it }
                         ) {
+                            val detailScroll = rememberScrollState()
                             Column(
                                 Modifier
                                     .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(bottom = 28.dp)
+                                    .then(if (metrics.isWatch) Modifier.watchRotaryScroll(detailScroll) else Modifier)
+                                    .verticalScroll(detailScroll)
+                                    .padding(bottom = if (metrics.isWatch) metrics.roundBottomPadding else 28.dp)
                             ) {
                                 activeModule.content()
                             }
@@ -254,10 +263,12 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                             enter = slideInHorizontally(tween(260)) { -it },
                             exit = slideOutHorizontally(tween(220)) { -it }
                         ) {
+                            val listScroll = rememberScrollState()
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
+                                    .then(if (metrics.isWatch) Modifier.watchRotaryScroll(listScroll) else Modifier)
+                                    .verticalScroll(listScroll)
                                     .padding(horizontal = metrics.horizontalPadding, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {

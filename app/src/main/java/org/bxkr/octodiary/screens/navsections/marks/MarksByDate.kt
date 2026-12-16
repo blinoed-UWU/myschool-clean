@@ -24,6 +24,9 @@ import org.bxkr.octodiary.models.marklistdate.Mark
 import org.bxkr.octodiary.parseFromDay
 import org.bxkr.octodiary.parseFromDayOrNull
 import org.bxkr.octodiary.parseSimpleLongDateOrNull
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 
 @Composable
 fun MarksByDate() {
@@ -56,9 +59,20 @@ fun MarksByDate() {
             sum
         }
     }
+    val metrics = LocalAdaptiveMetrics.current
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 100.dp)
+        state = listState,
+        modifier = Modifier
+            .then(if (metrics.isWatch) Modifier.watchRotaryLazyScroll(listState) else Modifier)
+            .padding(
+                top = if (metrics.isWatch) 4.dp else 8.dp,
+                start = if (metrics.isWatch) 10.dp else 16.dp,
+                end = if (metrics.isWatch) 10.dp else 16.dp
+            ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            bottom = if (metrics.isWatch) metrics.roundBottomPadding + 8.dp else 100.dp
+        )
     ) {
         items(daySplitMarks) {
             MarkDay(marks = it, filterState)

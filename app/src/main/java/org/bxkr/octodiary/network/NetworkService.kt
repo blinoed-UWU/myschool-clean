@@ -18,6 +18,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 object NetworkService {
@@ -82,12 +83,42 @@ object NetworkService {
         runCatching { oldClient.connectionPool().evictAll() }
     }
 
+    internal fun fallbackAddressesForHost(hostname: String): List<InetAddress> {
+        val rawIps: List<ByteArray> = when (hostname.trim().lowercase()) {
+            "myschool.mosreg.ru", "authedu.mosreg.ru" -> listOf(
+                byteArrayOf(212.toByte(), 11, 155.toByte(), 165.toByte()),
+                byteArrayOf(212.toByte(), 11, 155.toByte(), 166.toByte()),
+                byteArrayOf(212.toByte(), 11, 155.toByte(), 167.toByte()),
+            )
+            "school.mos.ru", "dnevnik.mos.ru" -> listOf(
+                byteArrayOf(94, 79, 51, 184.toByte()),
+                byteArrayOf(94, 79, 51, 185.toByte()),
+                byteArrayOf(94, 79, 51, 186.toByte()),
+            )
+            else -> emptyList()
+        }
+        return rawIps.mapNotNull { ip ->
+            runCatching { InetAddress.getByAddress(hostname, ip) }.getOrNull()
+        }
+    }
+
     private fun buildHttpClient(config: NetworkSyncConfig): OkHttpClient {
         val ipv4FirstDns = object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
-                val all = Dns.SYSTEM.lookup(hostname)
-                val v4 = all.filterIsInstance<Inet4Address>()
-                return if (v4.isNotEmpty()) v4 + all.filter { it !is Inet4Address } else all
+                val resolved = try {
+                    Dns.SYSTEM.lookup(hostname)
+                } catch (firstErr: UnknownHostException) {
+                    // Wear OS briefly applies standby netd firewall on wake; retry once after short backoff
+                    runCatching { Thread.sleep(450L) }
+                    try {
+                        Dns.SYSTEM.lookup(hostname)
+                    } catch (secondErr: UnknownHostException) {
+                        val fallback = fallbackAddressesForHost(hostname)
+                        if (fallback.isNotEmpty()) fallback else throw secondErr
+                    }
+                }
+                val v4 = resolved.filterIsInstance<Inet4Address>()
+                return if (v4.isNotEmpty()) v4 + resolved.filter { it !is Inet4Address } else resolved
             }
         }
 
@@ -105,12 +136,13 @@ object NetworkService {
                     return@addInterceptor chain.proceed(req)
                 }
                 var lastEx: IOException? = null
-                for (attempt in 0..1) {
+                for (attempt in 0..2) {
                     try {
                         return@addInterceptor chain.proceed(req)
                     } catch (e: IOException) {
                         lastEx = e
-                        if (attempt == 1) throw e
+                        if (attempt == 2) throw e
+                        runCatching { Thread.sleep(500L) }
                     }
                 }
                 throw lastEx ?: IOException("Network request failed")

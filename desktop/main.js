@@ -3,6 +3,8 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
+const http = require('http');
+const tcpNet = require('net');
 
 const IS_SMOKE = process.argv.includes('--smoke-test');
 if (IS_SMOKE) {
@@ -722,4 +724,119 @@ ipcMain.handle('auth:refresh', async (_, sessionAuth) => {
   } catch (err) {
     return { ok: false, error: String(err) };
   }
+});
+
+function isPrivateLanIpv4(rawHost) {
+  const parts = String(rawHost || '').trim().split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
+  if (nums.some((n) => n < 0 || n > 255)) return false;
+  const [a, b] = nums;
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
+function getLocalPrivateIpv4Prefixes() {
+  const ifaces = os.networkInterfaces();
+  const out = [];
+  for (const list of Object.values(ifaces)) {
+    for (const addr of list || []) {
+      if (addr && addr.family === 'IPv4' && !addr.internal && isPrivateLanIpv4(addr.address)) {
+        out.push(addr.address);
+      }
+    }
+  }
+  return out;
+}
+
+function probeWatchHost(ip, port) {
+  return new Promise((resolve) => {
+    const sock = new tcpNet.Socket();
+    let settled = false;
+    let buf = '';
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      try { sock.destroy(); } catch {}
+      resolve(ok ? ip : null);
+    };
+    sock.setTimeout(320);
+    sock.on('timeout', () => done(false));
+    sock.on('error', () => done(false));
+    sock.connect(port, ip, () => {
+      sock.write(`GET /ping HTTP/1.1\r\nHost: ${ip}:${port}\r\nConnection: close\r\n\r\n`);
+    });
+    sock.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      if (buf.includes('myschool-watch')) done(true);
+    });
+    sock.on('end', () => done(buf.includes('myschool-watch')));
+  });
+}
+
+ipcMain.handle('watch:discover', async (_, opts) => {
+  const port = Math.max(1, Math.min(65535, Number(opts && opts.port) || 8788));
+  const localIps = getLocalPrivateIpv4Prefixes();
+  for (const localIp of localIps) {
+    const prefix = localIp.slice(0, localIp.lastIndexOf('.'));
+    const myLast = Number(localIp.slice(localIp.lastIndexOf('.') + 1));
+    const hosts = [];
+    for (let i = 1; i <= 254; i++) {
+      if (i !== myLast) hosts.push(`${prefix}.${i}`);
+    }
+    for (let idx = 0; idx < hosts.length; idx += 48) {
+      const batch = hosts.slice(idx, idx + 48);
+      const res = await Promise.all(batch.map((ip) => probeWatchHost(ip, port)));
+      const found = res.find(Boolean);
+      if (found) return { ok: true, ip: found, port };
+    }
+  }
+  return { ok: false, error: 'Часы не найдены в Wi-Fi. Откройте «Вход по Wi-Fi» на часах или введите IP вручную.' };
+});
+
+ipcMain.handle('watch:pair', async (_, opts) => {
+  const rawHost = String((opts && opts.ip) || '').trim().replace(/^https?:\/\//, '').split(':')[0];
+  const port = Math.max(1, Math.min(65535, Number(opts && opts.port) || 8788));
+  const pin = String((opts && opts.pin) || '').trim();
+  if (!isPrivateLanIpv4(rawHost)) {
+    return { ok: false, error: 'Укажите локальный Wi-Fi IP часов (например 192.168.0.74).' };
+  }
+  if (pin.length < 4) {
+    return { ok: false, error: 'Введите 4-значный PIN с экрана часов.' };
+  }
+  const auth = readJsonStore('auth');
+  if (!auth || !auth.token || auth.demo) {
+    return { ok: false, error: 'Сначала войдите в реальный аккаунт на ПК (не в демо-режим).' };
+  }
+  const diary = auth.diary === 'mes' ? 'mes' : 'myschool';
+  const body = new URLSearchParams({ pin, diary, secret: auth.token }).toString();
+
+  return await new Promise((resolve) => {
+    const req = http.request({
+      hostname: rawHost,
+      port,
+      path: '/pair',
+      method: 'POST',
+      timeout: 7000,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body)
+      }
+    }, (res) => {
+      res.resume();
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        resolve({ ok: true, message: `Аккаунт передан на часы (${rawHost})` });
+      } else {
+        resolve({ ok: false, error: `Часы отклонили вход (HTTP ${res.statusCode}). Проверьте PIN.` });
+      }
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ ok: false, error: 'Таймаут подключения к часам. Проверьте Wi-Fi.' });
+    });
+    req.on('error', (err) => {
+      resolve({ ok: false, error: `Ошибка сети: ${err.message}` });
+    });
+    req.write(body);
+    req.end();
+  });
 });

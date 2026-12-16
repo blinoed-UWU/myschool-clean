@@ -59,13 +59,17 @@ fun FocusTimerSheet(
     }
 
     val activeTitle = linkedTitle?.takeIf { it.isNotBlank() } ?: state.linkedTitle
+    val isWatch = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current.isWatch
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(
+                horizontal = if (isWatch) 6.dp else 20.dp,
+                vertical = if (isWatch) 6.dp else 14.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isWatch) 8.dp else 14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -75,7 +79,7 @@ fun FocusTimerSheet(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "Фокус-таймер",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (isWatch) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White
                 )
@@ -90,7 +94,10 @@ fun FocusTimerSheet(
                 }
             }
             if (showMascot) {
-                MascotLum(mood = if (state.running) LumMood.FOCUSED else LumMood.IDLE, size = 48.dp)
+                MascotLum(
+                    mood = if (state.running) LumMood.FOCUSED else LumMood.IDLE,
+                    size = if (isWatch) 30.dp else 48.dp
+                )
             }
         }
 
@@ -100,39 +107,39 @@ fun FocusTimerSheet(
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF0C0C0C))
                 .border(1.dp, Color(0xFF242424), RoundedCornerShape(16.dp))
-                .padding(vertical = 22.dp),
+                .padding(vertical = if (isWatch) 12.dp else 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             NothingDotMatrixClock(
                 timeText = state.formattedTime,
-                dotSize = 4.6.dp,
-                gap = 2.4.dp
+                dotSize = if (isWatch) 2.6.dp else 4.6.dp,
+                gap = if (isWatch) 1.3.dp else 2.4.dp
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = when {
                     state.remainingSec == 0 -> "Сессия завершена"
-                    state.running -> "Идет фокус-сессия (работает в фоне)"
+                    state.running -> if (isWatch) "В фокусе" else "Идет фокус-сессия (работает в фоне)"
                     else -> "Готов к запуску"
                 },
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFFA3A3A3)
             )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isWatch) 4.dp else 8.dp)
         ) {
             FocusStatBox(
                 modifier = Modifier.weight(1f),
                 value = "${state.completedToday}",
-                label = "Сессий сегодня"
+                label = if (isWatch) "Сессий" else "Сессий сегодня"
             )
             FocusStatBox(
                 modifier = Modifier.weight(1f),
                 value = "${state.focusedMinutesToday} м",
-                label = "В фокусе"
+                label = "Фокус"
             )
             FocusStatBox(
                 modifier = Modifier.weight(1f),
@@ -141,14 +148,18 @@ fun FocusTimerSheet(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(if (isWatch) 4.dp else 8.dp)) {
             FocusTimerController.PRESETS_MIN.forEach { m ->
                 LiquidGlassPill(
                     selected = state.totalMinutes == m && !state.running,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                    contentPadding = if (isWatch) PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                    else PaddingValues(horizontal = 12.dp, vertical = 7.dp),
                     onClick = { FocusTimerController.selectPreset(m) }
                 ) {
-                    Text("$m мин", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        if (isWatch) "${m}м" else "$m мин",
+                        style = if (isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+                    )
                 }
             }
         }

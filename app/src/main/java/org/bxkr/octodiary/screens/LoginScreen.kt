@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.R
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassDivider
@@ -50,12 +51,17 @@ import org.bxkr.octodiary.ui.cosmic.LiquidGlassPrimaryButton
 import org.bxkr.octodiary.ui.cosmic.LumMood
 import org.bxkr.octodiary.ui.cosmic.MascotLum
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
+import org.bxkr.octodiary.watch.WatchLoginScreen
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LoginScreen(
     modifier: Modifier = Modifier,
 ) {
+    if (LocalAdaptiveMetrics.current.isWatch) {
+        WatchLoginScreen(modifier = modifier)
+        return
+    }
     val diaries = remember { Diary.values() }
     val pagerState = rememberPagerState { diaries.size }
     val coroutineScope = rememberCoroutineScope()

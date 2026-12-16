@@ -112,6 +112,13 @@ import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import org.bxkr.octodiary.watch.WatchFullScreenModal
+import org.bxkr.octodiary.watch.WatchGradeSimulatorModal
+import org.bxkr.octodiary.watch.watchRotaryScroll
 import java.util.Locale
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -265,10 +272,33 @@ fun CosmicSolarMarks(
         }
     }
 
+    val solarCrownFocus = remember { FocusRequester() }
+    LaunchedEffect(metrics.isWatch) {
+        if (metrics.isWatch) {
+            runCatching { solarCrownFocus.requestFocus() }
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = if (metrics.useNavRail) 12.dp else 86.dp)
+            .then(
+                if (metrics.isWatch) {
+                    Modifier
+                        .onRotaryScrollEvent { ev ->
+                            val factor = if (ev.verticalScrollPixels > 0f) 1.12f else 0.89f
+                            zoomScale = (zoomScale * factor).coerceIn(0.65f, 14f)
+                            true
+                        }
+                        .focusRequester(solarCrownFocus)
+                        .focusable()
+                } else Modifier
+            )
+            .padding(bottom = when {
+                metrics.isWatch -> 0.dp
+                metrics.useNavRail -> 12.dp
+                else -> 86.dp
+            })
     ) {
         val density = LocalDensity.current
         val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
@@ -584,14 +614,59 @@ fun CosmicSolarMarks(
             }
         }
 
+        val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+
+        // One-finger +/- zoom controls on Xiaomi Watch 2 right inner chord
+        if (watchMetrics.isWatch) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xEB080808))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+                        .clickable {
+                            soundPlayer.play(CosmicSound.SoftTap)
+                            zoomScale = (zoomScale * 1.45f).coerceIn(0.65f, 14f)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xEB080808))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.32f), CircleShape)
+                        .clickable {
+                            soundPlayer.play(CosmicSound.SoftTap)
+                            zoomScale = (zoomScale / 1.45f).coerceIn(0.65f, 14f)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("-", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
         // Floating camera reset / zoom telemetry pill when zoomed, orbited, or focused
         AnimatedVisibility(
             visible = zoomScale != 1f || panOffset != Offset.Zero || focusedPlanet != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 10.dp, end = 12.dp)
+                .align(if (watchMetrics.isWatch) Alignment.TopCenter else Alignment.TopEnd)
+                .padding(
+                    top = if (watchMetrics.isWatch) 4.dp else 10.dp,
+                    end = if (watchMetrics.isWatch) 0.dp else 12.dp
+                )
         ) {
             Box(
                 modifier = Modifier
@@ -606,11 +681,12 @@ fun CosmicSolarMarks(
                         pitchDeg = 38f
                         panOffset = Offset.Zero
                     }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = if (watchMetrics.isWatch) 9.dp else 12.dp, vertical = if (watchMetrics.isWatch) 3.dp else 6.dp)
             ) {
                 Text(
                     text = String.format(Locale.US, "%.1f× · сброс", zoomScale),
                     style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (watchMetrics.isWatch) 9.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum"
                     ),
@@ -623,15 +699,19 @@ fun CosmicSolarMarks(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 8.dp),
+                .padding(bottom = if (watchMetrics.isWatch) watchMetrics.roundBottomPadding + 2.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(if (watchMetrics.isWatch) 3.dp else 6.dp)
         ) {
-            val timeOffsets = remember {
-                listOf(-30 to "-30д", -7 to "-7д", 0 to "Сегодня", 7 to "+7д", 30 to "+30д")
+            val timeOffsets = remember(watchMetrics.isWatch) {
+                if (watchMetrics.isWatch) {
+                    listOf(-7 to "-7д", 0 to "Сег.", 7 to "+7д")
+                } else {
+                    listOf(-30 to "-30д", -7 to "-7д", 0 to "Сегодня", 7 to "+7д", 30 to "+30д")
+                }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (watchMetrics.isWatch) 4.dp else 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 timeOffsets.forEach { (offsetDays, label) ->
@@ -649,12 +729,15 @@ fun CosmicSolarMarks(
                                 soundPlayer.play(CosmicSound.SoftTap)
                                 dayOffset = offsetDays
                             }
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .padding(
+                                horizontal = if (watchMetrics.isWatch) 7.dp else 9.dp,
+                                vertical = if (watchMetrics.isWatch) 2.dp else 4.dp
+                            )
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
+                                fontSize = if (watchMetrics.isWatch) 9.sp else 10.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 fontFeatureSettings = "tnum"
                             ),
@@ -663,32 +746,34 @@ fun CosmicSolarMarks(
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0xEB050505))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                val epochSuffix = when {
-                    dayOffset > 0 -> " · +${dayOffset}д"
-                    dayOffset < 0 -> " · ${dayOffset}д"
-                    else -> ""
+            if (!watchMetrics.isWatch) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xEB050505))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    val epochSuffix = when {
+                        dayOffset > 0 -> " · +${dayOffset}д"
+                        dayOffset < 0 -> " · ${dayOffset}д"
+                        else -> ""
+                    }
+                    val statusText = String.format(
+                        Locale.US,
+                        "Оценок сегодня: %d%s · Азимут %.0f° · Наклон %.0f° · %.1f×",
+                        todayMarks.size,
+                        epochSuffix,
+                        ((yawDeg % 360f) + 360f) % 360f,
+                        pitchDeg,
+                        zoomScale
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
                 }
-                val statusText = String.format(
-                    Locale.US,
-                    "Оценок сегодня: %d%s · Азимут %.0f° · Наклон %.0f° · %.1f×",
-                    todayMarks.size,
-                    epochSuffix,
-                    ((yawDeg % 360f) + 360f) % 360f,
-                    pitchDeg,
-                    zoomScale
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = Color.White.copy(alpha = 0.78f)
-                )
             }
         }
     }
@@ -718,7 +803,68 @@ fun CosmicSolarMarks(
     val emptyPlanetInfo = inspectedEmptyPlanet
     if (emptyPlanetInfo != null) {
         val (planet, lonDeg) = emptyPlanetInfo
-        Dialog(onDismissRequest = { inspectedEmptyPlanet = null }) {
+        val isWatchModal = metrics.isWatch
+        Dialog(
+            onDismissRequest = { inspectedEmptyPlanet = null },
+            properties = DialogProperties(usePlatformDefaultWidth = !isWatchModal)
+        ) {
+            if (isWatchModal) {
+                WatchFullScreenModal(
+                    title = planet.nameRu,
+                    onDismiss = { inspectedEmptyPlanet = null }
+                ) {
+                    val emptyScroll = rememberScrollState()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .watchRotaryScroll(emptyScroll)
+                            .verticalScroll(emptyScroll)
+                            .padding(
+                                top = metrics.roundTopPadding + 4.dp,
+                                bottom = metrics.roundBottomPadding,
+                                start = 14.dp,
+                                end = 14.dp
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SatellitePlanetSphere(
+                            planet = planet,
+                            lightAngleRad = -0.7f,
+                            hasTodayMarks = false,
+                            size = 44.dp
+                        )
+                        Text(
+                            text = planet.nameRu,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = String.format(Locale.US, "Долгота: %.1f°", lonDeg),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = Color.White.copy(alpha = 0.65f)
+                        )
+                        Text(
+                            text = "Оценок за сегодня нет",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.55f)
+                        )
+                        LiquidGlassPill(
+                            selected = true,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            onClick = {
+                                focusedPlanet = planet
+                                zoomScale = 10.0f
+                                panOffset = Offset.Zero
+                                inspectedEmptyPlanet = null
+                            }
+                        ) {
+                            Text("3D Обзор 10×", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            } else {
             LiquidGlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp)
@@ -769,6 +915,7 @@ fun CosmicSolarMarks(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1189,10 +1336,110 @@ private fun PlanetMarksDetailDialog(
         }
     }
 
+    val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+    var showSimulator by remember { mutableStateOf(false) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        if (showSimulator) {
+            WatchGradeSimulatorModal(
+                initialSubjectId = cluster.subjectId,
+                onDismiss = { showSimulator = false }
+            )
+            return@Dialog
+        }
+        if (watchMetrics.isWatch) {
+            WatchFullScreenModal(
+                title = cluster.subjectName,
+                onDismiss = onDismiss
+            ) {
+                val dlgScroll = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .watchRotaryScroll(dlgScroll)
+                        .verticalScroll(dlgScroll)
+                        .padding(
+                            top = watchMetrics.roundTopPadding + 4.dp,
+                            bottom = watchMetrics.roundBottomPadding,
+                            start = 12.dp,
+                            end = 12.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    ProceduralPlanetCanvas(planet = planet, phase = orbitPhase, size = 44.dp)
+                    Text(
+                        text = cluster.subjectName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 2
+                    )
+                    if (numericAvg != null) {
+                        Text(
+                            text = "${stringResource(R.string.overall_gpa)}: $numericAvg",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f)
+                        )
+                    }
+                    cluster.marks.forEach { mark ->
+                        LiquidGlassCard(
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            accentGlow = planetColor
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MarkComp(
+                                    mark = fromMarkListDate(mark),
+                                    subjectId = mark.subjectId,
+                                    markConfig = markConfig
+                                )
+                                Column(Modifier.padding(start = 6.dp)) {
+                                    Text(
+                                        text = mark.controlFormName.ifBlank { stringResource(R.string.marks) },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = mark.lessonDate.parseFromDayOrNull()?.formatToHumanDay() ?: mark.lessonDate,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.60f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LiquidGlassPill(
+                            selected = true,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            onClick = onInspect3D
+                        ) {
+                            Text("3D 10×", style = MaterialTheme.typography.labelSmall)
+                        }
+                        LiquidGlassPill(
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            onClick = { showSimulator = true }
+                        ) {
+                            Text("Балл", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    LiquidGlassPill(
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        onClick = onOpenSubject
+                    ) {
+                        Text(stringResource(R.string.open_subject_marks), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            return@Dialog
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

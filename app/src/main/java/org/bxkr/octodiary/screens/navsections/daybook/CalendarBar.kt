@@ -51,6 +51,8 @@ fun CalendarBar(
     onNextWeek: () -> Unit,
 ) {
     val buttons = LocalAppCustomization.current.buttons
+    val metrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+    val isWatch = metrics.isWatch
     val config = LocalConfiguration.current
     val locale = config.locales[0]
     val weekDays = remember(selectedDate.formatToDay(), weekStartsAlwaysMonday) {
@@ -74,46 +76,49 @@ fun CalendarBar(
         modifier = Modifier
             .fillMaxWidth()
             .tourTarget("calendar_bar")
-            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .padding(
+                horizontal = if (isWatch) 14.dp else 12.dp,
+                vertical = if (isWatch) 1.dp else 2.dp
+            )
     ) {
         // Week switcher header: < | 7 – 13 дек [Сегодня] | >
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .editableElement("calendar_week_bar", "Полоса недели")
-                .padding(horizontal = 2.dp, vertical = 2.dp),
+                .padding(horizontal = 2.dp, vertical = if (isWatch) 1.dp else 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (buttons.showWeekArrows) {
                 LiquidGlassIconButton(
-                    size = 30.dp,
+                    size = if (isWatch) 22.dp else 30.dp,
                     modifier = Modifier.chaosDetachable("week_prev"),
                     onClick = onPrevWeek
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "Предыдущая неделя",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isWatch) 14.dp else 18.dp)
                     )
                 }
             } else {
-                Spacer(Modifier.size(30.dp))
+                Spacer(Modifier.size(if (isWatch) 22.dp else 30.dp))
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = weekRangeLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(
+                    style = (if (isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge).copy(
                         fontFeatureSettings = "tnum",
                         fontWeight = FontWeight.Medium
                     ),
                     color = Color.White.copy(alpha = 0.86f)
                 )
-                if (!isCurrentWeek && buttons.showTodayBtn) {
+                if (!isCurrentWeek && buttons.showTodayBtn && !isWatch) {
                     LiquidGlassPill(
                         selected = true,
                         modifier = Modifier.chaosDetachable("today_pill"),
@@ -133,22 +138,22 @@ fun CalendarBar(
 
             if (buttons.showWeekArrows) {
                 LiquidGlassIconButton(
-                    size = 30.dp,
+                    size = if (isWatch) 22.dp else 30.dp,
                     modifier = Modifier.chaosDetachable("week_next"),
                     onClick = onNextWeek
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = "Следующая неделя",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isWatch) 14.dp else 18.dp)
                     )
                 }
             } else {
-                Spacer(Modifier.size(30.dp))
+                Spacer(Modifier.size(if (isWatch) 22.dp else 30.dp))
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(if (isWatch) 2.dp else 4.dp))
 
         // Draggable Liquid Glass 7-day selector
         DraggableLiquidGlassBar(
@@ -158,8 +163,8 @@ fun CalendarBar(
                 weekDays.getOrNull(idx)?.let(onDateSelected)
             },
             modifier = Modifier.editableElement("calendar_days_strip", "Дни недели"),
-            barHeight = 48.dp,
-            cornerRadius = 18.dp
+            barHeight = if (isWatch) 34.dp else 48.dp,
+            cornerRadius = if (isWatch) 14.dp else 18.dp
         ) { idx, isSelected, _ ->
             val dayDate = weekDays[idx]
             val cal = remember(dayDate) { Calendar.getInstance().apply { time = dayDate } }

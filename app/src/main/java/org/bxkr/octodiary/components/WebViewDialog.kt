@@ -37,11 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.security.SecureTokenStore
+import org.bxkr.octodiary.watch.hasWatchWebView
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,17 +115,31 @@ fun WebViewDialog(url: String, onDismissRequest: () -> Unit) {
                 .fillMaxSize()
         ) {
             Column {
-                AndroidView(
-                    factory = {
-                        it.webViewFactory(url) { newUrl -> currentUrl = newUrl }
-                            .also { wv -> webViewRef = wv }
-                    },
-                    onRelease = { wv ->
-                        wv.stopLoading()
-                        wv.destroy()
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                val webViewOk = remember(context) { context.hasWatchWebView() }
+                if (!webViewOk) {
+                    Text(
+                        text = "Встроенный WebView отсутствует на этих часах. Ссылку можно скопировать сверху.",
+                        modifier = Modifier.padding(16.dp)
+                    )
+                } else {
+                    AndroidView(
+                        factory = {
+                            runCatching {
+                                it.webViewFactory(url) { newUrl -> currentUrl = newUrl }
+                                    .also { wv -> webViewRef = wv }
+                            }.getOrElse { _ -> android.view.View(it) }
+                        },
+                        onRelease = { view ->
+                            (view as? WebView)?.let { wv ->
+                                runCatching {
+                                    wv.stopLoading()
+                                    wv.destroy()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
     }

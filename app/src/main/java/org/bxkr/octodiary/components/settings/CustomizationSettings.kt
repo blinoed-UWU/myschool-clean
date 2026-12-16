@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.MutableLiveData
+import kotlinx.coroutines.launch
 import org.bxkr.octodiary.ButtonVisualStyle
 import org.bxkr.octodiary.CustomShapePreset
 import org.bxkr.octodiary.CustomizationPrefs
@@ -124,6 +125,12 @@ fun ScreenViewsSettings() {
             }
             ToggleRow("Радар четверти на главной", custom.showGradeRadar) { v ->
                 CustomizationPrefs.update(activity) { it.copy(showGradeRadar = v) }
+            }
+            ToggleRow("Деления безеля часов", custom.showWatchBezelTicks) { v ->
+                CustomizationPrefs.update(activity) { it.copy(showWatchBezelTicks = v) }
+            }
+            ToggleRow("Тихий вибро-звонок за 2 мин до конца", custom.wristBellHapticsEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(wristBellHapticsEnabled = v) }
             }
         }
 
@@ -812,6 +819,104 @@ fun NetworkAndSyncSettings() {
                     val next = net.copy(proxyIsSocks = s)
                     CustomizationPrefs.update(activity) { it.copy(network = next) }
                 }
+            }
+        }
+
+        val adaptive = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+        if (!adaptive.isWatch && !org.bxkr.octodiary.BuildConfig.IS_WATCH_BUILD) {
+            StudioHeader("Смарт-часы Wear OS (вход в 1 клик)")
+
+            LiquidGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                var watchIp by remember { mutableStateOf("") }
+                var watchPin by remember { mutableStateOf("") }
+                var watchBusy by remember { mutableStateOf(false) }
+                var watchStatus by remember { mutableStateOf("Откройте «Вход по Wi-Fi» на часах, затем нажмите поиск.") }
+
+                Text(
+                    text = watchStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f)
+                )
+                Spacer(Modifier.height(8.dp))
+                LiquidGlassButton(
+                    text = if (watchBusy) "Поиск в сети Wi-Fi..." else "Найти часы в Wi-Fi",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (watchBusy) return@LiquidGlassButton
+                        watchBusy = true
+                        watchStatus = "Сканирование локальной сети (порт 8788)..."
+                        scope.launch {
+                            val found = org.bxkr.octodiary.watch.WatchCompanionClient.discoverWatchIpOnLan()
+                            watchBusy = false
+                            if (found != null) {
+                                watchIp = found
+                                watchStatus = "Часы найдены: $found. Введите 4-значный PIN с экрана часов."
+                            } else {
+                                watchStatus = "Часы не найдены автоматически. Проверьте, что «Вход по Wi-Fi» открыт на часах, или введите IP вручную."
+                            }
+                        }
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = watchIp,
+                    onValueChange = { watchIp = it },
+                    label = { Text("IP-адрес часов (например 192.168.0.74)") },
+                    singleLine = true,
+                    colors = customFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = watchPin,
+                    onValueChange = { watchPin = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("4-значный PIN с экрана часов") },
+                    singleLine = true,
+                    colors = customFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                LiquidGlassButton(
+                    text = "Передать аккаунт на часы",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (watchBusy) return@LiquidGlassButton
+                        val activeToken = org.bxkr.octodiary.DataService.token.ifBlank {
+                            org.bxkr.octodiary.security.SecureTokenStore.getSecret(
+                                activity,
+                                org.bxkr.octodiary.security.SecureTokenStore.KEY_ACCESS_TOKEN
+                            ).orEmpty()
+                        }
+                        val activeDiary = if (org.bxkr.octodiary.DataService.hasProfile) {
+                            org.bxkr.octodiary.DataService.subsystem
+                        } else {
+                            org.bxkr.octodiary.Diary.MySchool
+                        }
+                        watchBusy = true
+                        watchStatus = "Передача сессии на часы..."
+                        scope.launch {
+                            val res = org.bxkr.octodiary.watch.WatchCompanionClient.pushAccountToWatch(
+                                host = watchIp,
+                                pin = watchPin,
+                                diary = activeDiary,
+                                token = activeToken
+                            )
+                            watchBusy = false
+                            res.onSuccess { msg ->
+                                watchStatus = msg
+                                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+                            }.onFailure { err ->
+                                watchStatus = err.message ?: "Ошибка передачи входа"
+                                Toast.makeText(activity, watchStatus, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                )
             }
         }
     }

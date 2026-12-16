@@ -109,12 +109,14 @@ object AppUpdater {
     }
 
     fun checkOnceOnStartup() {
+        if (BuildConfig.IS_WATCH_BUILD) return
         if (startupChecked) return
         startupChecked = true
         checkForUpdates(manual = false)
     }
 
     fun checkForUpdates(manual: Boolean = true) {
+        if (BuildConfig.IS_WATCH_BUILD) return
         if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading) return
         _state.value = UpdateState.Checking
         if (manual) {
@@ -179,7 +181,9 @@ object AppUpdater {
         val apkAsset = assets.firstOrNull { el ->
             if (!el.isJsonObject) return@firstOrNull false
             val name = el.asJsonObject.optString("name").orEmpty()
-            name.endsWith(".apk", ignoreCase = true)
+            name.endsWith(".apk", ignoreCase = true) &&
+                !name.contains("watch", ignoreCase = true) &&
+                !name.contains("wear", ignoreCase = true)
         }?.asJsonObject ?: return null
 
         val downloadUrl = apkAsset.optString("browser_download_url")?.takeIf { it.isNotBlank() }

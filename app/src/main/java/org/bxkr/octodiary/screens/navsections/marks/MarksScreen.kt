@@ -42,8 +42,10 @@ import org.bxkr.octodiary.ui.cosmic.DraggableLiquidGlassBar
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 
 val scrollToSubjectIdLive = MutableLiveData<Long?>(null)
 
@@ -64,7 +66,13 @@ fun MarksScreen() {
             currentTab = MarksScreenTab.BySubject
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    val watchMetrics = LocalAdaptiveMetrics.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = if (watchMetrics.isWatch) watchMetrics.roundTopPadding + 2.dp else 0.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         if (DataService.marksSubject.isNotEmpty()) {
             val tabs = MarksScreenTab.values()
             DraggableLiquidGlassBar(
@@ -73,11 +81,18 @@ fun MarksScreen() {
                 onSelect = { idx ->
                     tabs.getOrNull(idx)?.let { currentTab = it }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                barHeight = 44.dp,
-                cornerRadius = 22.dp
+                modifier = if (watchMetrics.isWatch) {
+                    Modifier
+                        .widthIn(max = 152.dp)
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                },
+                barHeight = if (watchMetrics.isWatch) 30.dp else 44.dp,
+                cornerRadius = if (watchMetrics.isWatch) 15.dp else 22.dp
             ) { idx, isSelected, _ ->
                 val tab = tabs[idx]
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -85,14 +100,16 @@ fun MarksScreen() {
                         imageVector = tab.icon,
                         contentDescription = stringResource(tab.title),
                         tint = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(if (watchMetrics.isWatch) 12.dp else 16.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(if (watchMetrics.isWatch) 3.dp else 6.dp))
                     Text(
                         text = stringResource(id = tab.title),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = if (watchMetrics.isWatch) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                        else MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.58f)
+                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.58f),
+                        maxLines = 1
                     )
                 }
             }

@@ -1,5 +1,24 @@
 # Changelog
 
+## v8.1.0 (2026-12-16)
+
+### Wear OS Smart Watch Edition (`ru.myschool.clean.wear`)
+- Unified Android project into two Gradle product flavors (`phone` and `watch`, `versionCode = 181`) with clean flavor-specific manifests, themes, and resources.
+- Built full Wear OS round AMOLED shell (`WATCH_ROUND`, tested on Xiaomi Watch 2 466x466 / Wear OS 4): non-clipping top/bottom arc capsules, optional 60-tick bezel overlay, `windowSwipeToDismiss=false`, `WatchFullScreenModal` round-safe overlays for every lesson/homework/planet dialog, and full rotary crown scrolling (`onRotaryScrollEvent`).
+- Added **Wrist Lesson Chronograph (`WatchLessonChronograph`)**: pure `#000000` AMOLED radial bezel progress arc, center Nothing dot-matrix `MM:SS` countdown, cabinet pill, keep-awake toggle, and optional silent double wrist vibration 2 minutes before the bell.
+- Added **Wrist Grade Simulator (`WatchGradeSimulator`)**: weighted average projection with `+5 / +4 / +3 / +2` pills and exact count of `5`s needed to reach `4.50` / `3.50`.
+- Added rotary crown 3D zoom and right-chord `+`/`-` zoom pills on the 3D Solar System marks screen.
+- Added resilient Wear OS DNS resolver with wake-backoff retry and verified IPv4 fallback preserving TLS SNI hostnames, plus crash-safe `hasWatchWebView()` guards.
+- Disabled intrusive self-update checks/UI and removed `REQUEST_INSTALL_PACKAGES` / `FileProvider` from the `watch` flavor; hardened `AppUpdater.parseReleaseJson` on `phone` builds to ignore watch APKs.
+
+### 1-Click Phone & Desktop Watch Pairing
+- Added local LAN auto-discovery (`GET /ping` on port `8788`) and private-LAN IPv4 validation in `WatchPairingServer`, `WatchCompanionClient`, and Desktop IPC (`watch:discover` / `watch:pair`).
+- Added **«Смарт-часы Wear OS»** 1-click pairing panel in Android Phone (`Настройки → Сеть и фон`) and Desktop (`Настройки → Часы Wear OS`), plus [scripts/sync-watch-login.sh](scripts/sync-watch-login.sh) for ADB sync.
+
+### CI & Documentation
+- Upgraded `.github/workflows/android-ci.yml` to build and test both `phone` and `watch` flavors.
+- Updated `README.md`, `CHANGELOG.md`, `desktop/package.json`, and `desktop/arch/PKGBUILD` to `8.1.0`.
+
 ## v8.0.0 (2026-12-16)
 
 ### Android Core & Security

@@ -188,10 +188,11 @@ fun LiquidHoseSchedule(
     val rippleController = rememberWaterRippleController()
     val dragOffsets = remember(dayKey) { mutableStateMapOf<Long, Offset>() }
 
+    val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = 86.dp)
+            .padding(bottom = if (watchMetrics.isWatch) watchMetrics.roundBottomPadding else 86.dp)
             .pointerInput(effects.waveRepulsionEnabled) {
                 if (!effects.waveRepulsionEnabled) return@pointerInput
                 awaitEachGesture {

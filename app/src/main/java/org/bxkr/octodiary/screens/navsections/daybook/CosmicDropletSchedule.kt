@@ -715,11 +715,98 @@ internal fun DropletSpreadOverlay(
         ?: fallbackTeacher
     val cabinet = lessonInfo?.roomNumber ?: event.roomNumber ?: event.place ?: event.roomName
     val building = lessonInfo?.buildingName ?: event.buildingName
+    val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        if (watchMetrics.isWatch) {
+            org.bxkr.octodiary.watch.WatchFullScreenModal(
+                title = subjectTitle,
+                onDismiss = onDismiss
+            ) {
+                val watchScroll = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            with(org.bxkr.octodiary.watch.WatchScrollExt) {
+                                Modifier.rotaryVertical(watchScroll)
+                            }
+                        )
+                        .verticalScroll(watchScroll)
+                        .padding(
+                            top = watchMetrics.roundTopPadding + 4.dp,
+                            bottom = watchMetrics.roundBottomPadding,
+                            start = 12.dp,
+                            end = 12.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "$startTime – $finishTime",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                    Text(
+                        text = subjectTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    if (!cabinet.isNullOrBlank()) {
+                        Text(
+                            text = "Кабинет: $cabinet${building?.let { " · $it" }.orEmpty()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                    if (!teacherName.isNullOrBlank()) {
+                        Text(
+                            text = teacherName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
+                    val hwList = lessonInfo?.lessonHomeworks.orEmpty()
+                    if (hwList.isNotEmpty()) {
+                        LiquidGlassDivider()
+                        hwList.forEach { hw ->
+                            if (hw.homework.isNotBlank()) {
+                                Text(
+                                    text = "ДЗ: ${hw.homework}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.90f)
+                                )
+                            }
+                        }
+                    }
+                    if (event.marks?.isNotEmpty() == true) {
+                        Text(
+                            text = "Оценки: ${event.marks.joinToString(", ") { it.value }}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                    }
+                    org.bxkr.octodiary.ui.cosmic.LiquidGlassPill(
+                        selected = true,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        onClick = {
+                            onDismiss()
+                            org.bxkr.octodiary.modalBottomSheetContentLive.value = {
+                                org.bxkr.octodiary.components.FocusTimerSheet(linkedTitle = subjectTitle)
+                            }
+                            org.bxkr.octodiary.modalBottomSheetStateLive.postValue(true)
+                        }
+                    ) {
+                        Text("Фокус на урок", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            return@Dialog
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

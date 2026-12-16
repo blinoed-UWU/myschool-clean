@@ -87,11 +87,13 @@ import org.bxkr.octodiary.navControllerLive
 import org.bxkr.octodiary.network.NetworkService
 import org.bxkr.octodiary.screens.navsections.dashboard.RankingList
 import org.bxkr.octodiary.screens.navsections.profile.meal.MealDialog
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
+import org.bxkr.octodiary.watch.watchRotaryScroll
 import java.util.Locale
 
 val avatarTriggerLive = MutableLiveData(false)
@@ -103,11 +105,17 @@ fun ProfileScreen2() {
     val child = DataService.profile.children.getOrNull(DataService.currentProfile)
         ?: DataService.profile.children.firstOrNull()
         ?: return
+    val watchMetrics = LocalAdaptiveMetrics.current
+    val scrollState = rememberScrollState()
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 110.dp)
+            .then(if (watchMetrics.isWatch) Modifier.watchRotaryScroll(scrollState) else Modifier)
+            .verticalScroll(scrollState)
+            .padding(
+                top = if (watchMetrics.isWatch) watchMetrics.roundTopPadding + 4.dp else 0.dp,
+                bottom = if (watchMetrics.isWatch) watchMetrics.roundBottomPadding + 10.dp else 110.dp
+            )
     ) {
         ShortProfileInfo(child)
         QuickCosmicStatsRow(child)

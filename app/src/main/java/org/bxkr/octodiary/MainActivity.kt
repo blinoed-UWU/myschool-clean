@@ -172,6 +172,12 @@ import org.bxkr.octodiary.screens.navsections.profile.avatarTriggerLive
 import org.bxkr.octodiary.ui.theme.CustomColorScheme
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
 import org.bxkr.octodiary.updater.AppUpdater
+import org.bxkr.octodiary.watch.WatchBezelTicksOverlay
+import org.bxkr.octodiary.watch.WatchBottomArcDock
+import org.bxkr.octodiary.watch.WatchFullScreenModal
+import org.bxkr.octodiary.watch.WatchTopArcHeader
+import org.bxkr.octodiary.watch.resolveDiaryParam
+import org.bxkr.octodiary.watch.watchRotaryScroll
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -212,9 +218,40 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun handleWatchDeepLink(incoming: android.content.Intent?) {
+        val data = incoming?.data ?: return
+        if (!data.scheme.equals("myschoolwatch", ignoreCase = true) ||
+            !data.host.equals("auth", ignoreCase = true)
+        ) {
+            return
+        }
+        val rawToken = data.getQueryParameter("token")
+            ?: data.getQueryParameter("access_token")
+        val cleanToken = sanitizeHttpHeaderToken(rawToken)
+        if (cleanToken.isNotBlank() && isLikelyJwt(cleanToken)) {
+            val diary = resolveDiaryParam(data.getQueryParameter("diary"))
+            MySchoolLoginService.saveDirectTokenAndOpen(
+                context = this,
+                token = cleanToken,
+                diary = diary
+            )
+            Toast.makeText(this, "Вход на часах выполнен", Toast.LENGTH_SHORT).show()
+            incoming.data = null
+        } else {
+            Toast.makeText(this, "Некорректный токен в ссылке", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWatchDeepLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashGuard.install(applicationContext)
         super.onCreate(savedInstanceState)
+        handleWatchDeepLink(intent)
         org.bxkr.octodiary.network.NetworkService.applyNetworkConfig(
             CustomizationPrefs.state(this).value.network
         )
@@ -442,7 +479,9 @@ class MainActivity : FragmentActivity() {
             if (mainPrefs.get<Int>("version") != BuildConfig.VERSION_CODE) {
                 mainPrefs.save("version" to BuildConfig.VERSION_CODE)
             }
-            AppUpdater.checkOnceOnStartup()
+            if (!BuildConfig.IS_WATCH_BUILD) {
+                AppUpdater.checkOnceOnStartup()
+            }
         }
 
         val pinFinished = rememberSaveable { mutableStateOf(false) }
@@ -527,12 +566,23 @@ class MainActivity : FragmentActivity() {
             else -> R.string.app_name
         }
 
-        Box {
+        val rootMetrics = LocalAdaptiveMetrics.current
+        val rootCustom = LocalAppCustomization.current
+        val focusState by org.bxkr.octodiary.domain.FocusTimerController.state.collectAsState()
+        val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
+        val watchSections = remember(featureConfig) { featureConfig.visibleNavSections() }
+        val watchSelectedIdx = watchSections.indexOfFirst { section ->
+            navBackStackEntry?.destination?.hierarchy?.any { destination -> destination.route == section.route } == true
+        }.coerceAtLeast(0)
+        var watchFilterMenuExpanded by remember { mutableStateOf(false) }
+
+        Box(modifier = Modifier.fillMaxSize()) {
                 Scaffold(
                     modifier = modifier,
                     containerColor = Color.Transparent,
                     contentColor = Color.White,
                     topBar = {
+                        if (!rootMetrics.isWatch) {
                         TopAppBar(
                             title = {
                                 KineticLetterText(
@@ -707,13 +757,15 @@ class MainActivity : FragmentActivity() {
                                                     modalDialogStateLive.postValue(true)
                                                 }
                                             )
-                                            DropdownMenuItem(
-                                                text = { Text("Проверить обновления") },
-                                                onClick = {
-                                                    expanded = false
-                                                    AppUpdater.checkForUpdates(manual = true)
-                                                }
-                                            )
+                                            if (!BuildConfig.IS_WATCH_BUILD) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Проверить обновления") },
+                                                    onClick = {
+                                                        expanded = false
+                                                        AppUpdater.checkForUpdates(manual = true)
+                                                    }
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.about)) },
                                                 onClick = {
@@ -757,11 +809,12 @@ class MainActivity : FragmentActivity() {
                                 actionIconContentColor = Color.White
                             )
                         )
+                        }
                     },
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
                         val metrics = LocalAdaptiveMetrics.current
-                        if (currentScreen == Screen.MainNav && localLoadedState && !metrics.useNavRail) {
+                        if (currentScreen == Screen.MainNav && localLoadedState && !metrics.useNavRail && !metrics.isWatch) {
                             val currentDestination = navBackStackEntry?.destination
                             val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
                             val sections = remember(featureConfig) { featureConfig.visibleNavSections() }
@@ -923,7 +976,9 @@ class MainActivity : FragmentActivity() {
                             label = "root_screen_transition"
                         ) { targetScreen ->
                             when (targetScreen) {
-                                Screen.Login -> LoginScreen(Modifier.padding(padding))
+                                Screen.Login -> LoginScreen(
+                                    if (metrics.isWatch) Modifier.fillMaxSize() else Modifier.padding(padding)
+                                )
                                 Screen.Callback -> {
                                     val cb = pendingCallback
                                     if (cb != null) {
@@ -939,34 +994,89 @@ class MainActivity : FragmentActivity() {
                                         }
                                     }
                                 }
-                                Screen.MainNav -> NavScreen(Modifier.padding(top = padding.calculateTopPadding()), pinFinished)
-                                else -> LoginScreen(Modifier.padding(padding))
+                                Screen.MainNav -> NavScreen(
+                                    if (metrics.isWatch) Modifier.fillMaxSize() else Modifier.padding(top = padding.calculateTopPadding()),
+                                    pinFinished
+                                )
+                                else -> LoginScreen(
+                                    if (metrics.isWatch) Modifier.fillMaxSize() else Modifier.padding(padding)
+                                )
                             }
                         }
                         }
                     }
 
                     if (showBottomSheet && webViewDialog == null) {
-                        ModalBottomSheet(
-                            onDismissRequest = { modalBottomSheetStateLive.postValue(false) },
-                            sheetState = sheetState,
-                            containerColor = Color(0xF5080808),
-                            contentColor = Color.White
-                        ) {
-                            bottomSheetContent?.invoke()
+                        if (rootMetrics.isWatch) {
+                            WatchFullScreenModal(
+                                title = "Детали",
+                                onDismiss = { modalBottomSheetStateLive.postValue(false) }
+                            ) {
+                                val sheetScroll = rememberScrollState()
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .watchRotaryScroll(sheetScroll)
+                                        .verticalScroll(sheetScroll)
+                                        .padding(
+                                            top = rootMetrics.roundTopPadding + 6.dp,
+                                            bottom = rootMetrics.roundBottomPadding,
+                                            start = 10.dp,
+                                            end = 10.dp
+                                        )
+                                ) {
+                                    bottomSheetContent?.invoke()
+                                }
+                            }
+                        } else {
+                            ModalBottomSheet(
+                                onDismissRequest = { modalBottomSheetStateLive.postValue(false) },
+                                sheetState = sheetState,
+                                containerColor = Color(0xF5080808),
+                                contentColor = Color.White
+                            ) {
+                                bottomSheetContent?.invoke()
+                            }
                         }
                     }
                     if (showDialog) {
-                        Dialog(onDismissRequest = {
-                            modalDialogStateLive.postValue(false)
-                            modalDialogCloseListenerLive.value?.invoke()
-                            modalDialogCloseListenerLive.value = {}
-                        }) {
-                            LiquidGlassSurface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(28.dp)
+                        if (rootMetrics.isWatch) {
+                            WatchFullScreenModal(
+                                title = "Закрыть",
+                                onDismiss = {
+                                    modalDialogStateLive.postValue(false)
+                                    modalDialogCloseListenerLive.value?.invoke()
+                                    modalDialogCloseListenerLive.value = {}
+                                }
                             ) {
-                                dialogContent?.invoke()
+                                val dlgScroll = rememberScrollState()
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .watchRotaryScroll(dlgScroll)
+                                        .verticalScroll(dlgScroll)
+                                        .padding(
+                                            top = rootMetrics.roundTopPadding + 6.dp,
+                                            bottom = rootMetrics.roundBottomPadding,
+                                            start = 10.dp,
+                                            end = 10.dp
+                                        )
+                                ) {
+                                    dialogContent?.invoke()
+                                }
+                            }
+                        } else {
+                            Dialog(onDismissRequest = {
+                                modalDialogStateLive.postValue(false)
+                                modalDialogCloseListenerLive.value?.invoke()
+                                modalDialogCloseListenerLive.value = {}
+                            }) {
+                                LiquidGlassSurface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(28.dp)
+                                ) {
+                                    dialogContent?.invoke()
+                                }
                             }
                         }
                     }
@@ -976,6 +1086,81 @@ class MainActivity : FragmentActivity() {
                     if (quickSearchShown) {
                         org.bxkr.octodiary.components.QuickSearchDialog { quickSearchShown = false }
                     }
+                }
+                if (rootMetrics.isWatch && currentScreen == Screen.MainNav && localLoadedState &&
+                    !showBottomSheet && !showDialog && !settingsShown && !quickSearchShown &&
+                    webViewDialog == null && authWebViewRequest == null
+                ) {
+                    val filterIcon by contentDependentActionIconLive.observeAsState(Icons.Rounded.FilterAlt)
+                    val topActionIcon = when {
+                        currentRoute == NavSection.Daybook.route -> Icons.Rounded.CalendarMonth
+                        currentRoute == NavSection.Profile.route -> Icons.Rounded.Settings
+                        showFilter -> filterIcon
+                        else -> Icons.Rounded.Search
+                    }
+                    val topActionDesc = when {
+                        currentRoute == NavSection.Daybook.route -> stringResource(id = R.string.by_date)
+                        currentRoute == NavSection.Profile.route -> stringResource(id = R.string.settings)
+                        showFilter -> "Фильтр"
+                        else -> "Поиск"
+                    }
+                    Box(modifier = Modifier.align(Alignment.TopCenter)) {
+                        WatchTopArcHeader(
+                            title = stringResource(titleRes),
+                            focusTimeText = if (focusState.running) focusState.formattedTime else null,
+                            onFocusClick = {
+                                modalBottomSheetContentLive.value = { org.bxkr.octodiary.components.FocusTimerSheet() }
+                                modalBottomSheetStateLive.postValue(true)
+                            },
+                            actionIcon = topActionIcon,
+                            actionContentDescription = topActionDesc,
+                            onActionClick = {
+                                when {
+                                    currentRoute == NavSection.Daybook.route -> {
+                                        modalDialogContentLive.value = { DayChooser() }
+                                        modalDialogStateLive.postValue(true)
+                                    }
+                                    currentRoute == NavSection.Profile.route -> {
+                                        settingsShown = true
+                                    }
+                                    showFilter -> {
+                                        watchFilterMenuExpanded = true
+                                    }
+                                    else -> {
+                                        quickSearchShown = true
+                                    }
+                                }
+                            }
+                        )
+                        DropdownMenu(
+                            expanded = watchFilterMenuExpanded,
+                            onDismissRequest = { watchFilterMenuExpanded = false },
+                            modifier = Modifier.background(Color(0xF50A0A0A))
+                        ) {
+                            contentDependentAction?.invoke()
+                        }
+                    }
+
+                    WatchBottomArcDock(
+                        sections = watchSections,
+                        selectedIndex = watchSelectedIdx,
+                        onSelect = { idx ->
+                            val section = watchSections.getOrNull(idx) ?: return@WatchBottomArcDock
+                            val itemSound = when (section) {
+                                NavSection.Daybook -> CosmicSound.WaterDrop
+                                NavSection.Homeworks -> CosmicSound.StarChime
+                                NavSection.Marks -> CosmicSound.PlanetWhoosh
+                                else -> CosmicSound.SoftTap
+                            }
+                            soundPlayer.play(itemSound)
+                            showFilterLive.postValue(section == NavSection.Homeworks || section == NavSection.Marks)
+                            runCatching { navigateToNavSection(navController, section) }
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+                if (rootMetrics.isRound && rootCustom.showWatchBezelTicks) {
+                    WatchBezelTicksOverlay()
                 }
                 if (webViewDialog != null) {
                     webViewDialog?.invoke()
@@ -1018,7 +1203,9 @@ class MainActivity : FragmentActivity() {
                         }
                     )
                 }
-                UpdateDialog()
+                if (!BuildConfig.IS_WATCH_BUILD) {
+                    UpdateDialog()
+                }
             }
     }
 

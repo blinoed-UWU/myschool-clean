@@ -161,10 +161,11 @@ fun BubbleSchedule(
 
     val dragOffsets = remember(dayKey) { mutableStateMapOf<Long, Offset>() }
 
+    val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(bottom = 86.dp)
+            .padding(bottom = if (watchMetrics.isWatch) watchMetrics.roundBottomPadding else 86.dp)
     ) {
         val activeEvent = sortedEvents.getOrNull(activeIndex)
         val isCurrentlyInLesson = activeEvent?.let { ev ->
@@ -250,7 +251,11 @@ fun BubbleSchedule(
             val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
             val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
             val metrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
-            val compactFactor = if (metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL) 0.84f else 1.0f
+            val compactFactor = when {
+                metrics.isWatch -> 0.56f
+                metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL -> 0.84f
+                else -> 1.0f
+            }
 
             val nodes = remember(sortedEvents, dayKey, widthPx, heightPx, activeIndex, compactFactor) {
                 computeConnectedBubbleNodes(
@@ -563,8 +568,17 @@ fun BubbleSchedule(
                                     text = titleText,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontFamily = fontFamily,
-                                        fontSize = if (node.isFocus) 14.sp else 11.5.sp,
-                                        lineHeight = if (node.isFocus) 16.sp else 13.sp,
+                                        fontSize = when {
+                                            metrics.isWatch && node.isFocus -> 9.5.sp
+                                            metrics.isWatch -> 8.5.sp
+                                            node.isFocus -> 14.sp
+                                            else -> 11.5.sp
+                                        },
+                                        lineHeight = when {
+                                            metrics.isWatch -> 10.sp
+                                            node.isFocus -> 16.sp
+                                            else -> 13.sp
+                                        },
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = inkColor,
@@ -647,10 +661,14 @@ fun ListSchedule(
         dayEvents.sortedBy { it.startAt.parseLongDateOrNull()?.time ?: Long.MAX_VALUE }
     }
 
+    val listMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(
+            top = 6.dp,
+            bottom = if (listMetrics.isWatch) listMetrics.roundBottomPadding + 6.dp else 108.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (listMetrics.isWatch) 6.dp else 8.dp)
     ) {
         itemsIndexed(sortedEvents, key = { idx, ev -> "${dayKey}_${ev.id}_$idx" }) { idx, ev ->
             val startStr = ev.startAt.parseLongDateOrNull()?.formatToTime() ?: ""

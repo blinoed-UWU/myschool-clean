@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPrimaryButton
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
+import org.bxkr.octodiary.watch.hasWatchWebView
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class AuthWebViewRequest(
@@ -163,26 +165,67 @@ fun AuthWebViewDialog(
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    createAuthWebView(
-                        ctx = ctx,
-                        request = request,
-                        onProgress = { p, loading ->
-                            progress = p
-                            isLoading = loading
-                        },
-                        onError = { err -> pageError = err },
-                        onAuthCode = onAuthCode,
-                        onDirectToken = onDirectToken
-                    ).also { webViewRef = it }
-                },
-                onRelease = { wv ->
-                    wv.stopLoading()
-                    wv.destroy()
+            val ctx = LocalContext.current
+            val webViewAvailable = remember(ctx) { ctx.hasWatchWebView() }
+            if (!webViewAvailable) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "WebView недоступен на часах",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Используйте «Вход по Wi-Fi» с телефона или введите Bearer-токен.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        LiquidGlassPrimaryButton(
+                            text = stringResource(R.string.close),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onDismiss
+                        )
+                    }
                 }
-            )
+            } else {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { viewCtx ->
+                        runCatching {
+                            createAuthWebView(
+                                ctx = viewCtx,
+                                request = request,
+                                onProgress = { p, loading ->
+                                    progress = p
+                                    isLoading = loading
+                                },
+                                onError = { err -> pageError = err },
+                                onAuthCode = onAuthCode,
+                                onDirectToken = onDirectToken
+                            ).also { webViewRef = it }
+                        }.getOrElse { err ->
+                            pageError = "Не удалось открыть WebView: ${err.message ?: "нет компонента"}"
+                            android.view.View(viewCtx)
+                        }
+                    },
+                    onRelease = { view ->
+                        (view as? WebView)?.let { wv ->
+                            runCatching {
+                                wv.stopLoading()
+                                wv.destroy()
+                            }
+                        }
+                    }
+                )
+            }
 
             pageError?.let { err ->
                 Box(

@@ -45,8 +45,10 @@ import org.bxkr.octodiary.get
 import org.bxkr.octodiary.getMarkConfig
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.parseFromDayOrNull
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
 import java.util.Date
 
 @Composable
@@ -166,13 +168,18 @@ fun MarksBySubject(scrollToSubjectId: Long? = null) {
                 val showHints = remember {
                     context.mainPrefs.get<Boolean>("show_calc_hint") ?: true
                 }
+                val watchMetrics = LocalAdaptiveMetrics.current
                 Column(Modifier.fillMaxSize()) {
                     LazyColumn(
                         Modifier
                             .fillMaxHeight()
-                            .padding(horizontal = 12.dp)
+                            .then(if (watchMetrics.isWatch) Modifier.watchRotaryLazyScroll(lazyColumnState) else Modifier)
+                            .padding(horizontal = if (watchMetrics.isWatch) 10.dp else 12.dp)
                             .weight(1f),
-                        lazyColumnState
+                        lazyColumnState,
+                        contentPadding = PaddingValues(
+                            bottom = if (watchMetrics.isWatch) watchMetrics.roundBottomPadding + 8.dp else 100.dp
+                        )
                     ) {
                         itemsIndexed(subjects) { index, subject ->
                             val sentPeriod = subject.periods?.firstOrNull { it.title == currentPeriod }

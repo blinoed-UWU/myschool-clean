@@ -270,24 +270,36 @@ fun NothingLoadingScreen(
     val wordReveal = (cycle / 0.26f).coerceIn(0.28f, 1f)
     val dotsPhase = ((cycle - 0.24f) / 0.76f).coerceIn(0f, 1f)
 
+    val isWatch = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current.isWatch
     Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 22.dp)
+            .padding(
+                horizontal = if (isWatch) 24.dp else 24.dp,
+                vertical = if (isWatch) 18.dp else 22.dp
+            )
     ) {
         if (cfg.showClock) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 10.dp),
+                    .padding(top = if (isWatch) 6.dp else 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isWatch) 4.dp else 8.dp)
             ) {
                 NothingDotMatrixClock(
                     timeText = timeStr,
-                    dotSize = if (cfg.style == LoadingStyle.COMPACT) 3.2.dp else 4.2.dp,
-                    gap = if (cfg.style == LoadingStyle.COMPACT) 1.8.dp else 2.2.dp
+                    dotSize = when {
+                        isWatch -> 2.0.dp
+                        cfg.style == LoadingStyle.COMPACT -> 3.2.dp
+                        else -> 4.2.dp
+                    },
+                    gap = when {
+                        isWatch -> 1.0.dp
+                        cfg.style == LoadingStyle.COMPACT -> 1.8.dp
+                        else -> 2.2.dp
+                    }
                 )
             }
         }
@@ -295,19 +307,19 @@ fun NothingLoadingScreen(
         Column(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isWatch) 10.dp else 18.dp)
         ) {
             when (cfg.style) {
                 LoadingStyle.NOTHING_DOTS -> {
                     Row(
                         verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isWatch) 4.dp else 6.dp)
                     ) {
                         NothingDotMatrixWord(
                             text = cfg.customTitle.ifBlank { "Loading" },
                             revealFraction = wordReveal,
-                            dotSize = 3.4.dp,
-                            gap = 1.6.dp
+                            dotSize = if (isWatch) 2.1.dp else 3.4.dp,
+                            gap = if (isWatch) 1.0.dp else 1.6.dp
                         )
                         ThreeDotsPulse(phase = dotsPhase)
                     }
@@ -319,7 +331,7 @@ fun NothingLoadingScreen(
                     ) {
                         Text(
                             text = cfg.customTitle.ifBlank { "Loading" },
-                            style = MaterialTheme.typography.titleLarge.copy(
+                            style = (if (isWatch) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge).copy(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Medium,
                                 letterSpacing = 2.sp
@@ -337,7 +349,7 @@ fun NothingLoadingScreen(
                             .clip(CircleShape)
                             .background(Color.Black)
                             .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                            .padding(horizontal = if (isWatch) 12.dp else 18.dp, vertical = if (isWatch) 6.dp else 10.dp)
                     ) {
                         Text(
                             text = cfg.customTitle.ifBlank { "Loading" },
@@ -353,7 +365,7 @@ fun NothingLoadingScreen(
             val clampedProgress = progress.coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
-                    .width(176.dp)
+                    .width(if (isWatch) 112.dp else 176.dp)
                     .height(3.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.14f))
@@ -372,7 +384,7 @@ fun NothingLoadingScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 36.dp)
+                    .padding(bottom = if (isWatch) 18.dp else 36.dp)
             ) {
                 AnimatedContent(
                     targetState = factsPool[factIndex % factsPool.size],

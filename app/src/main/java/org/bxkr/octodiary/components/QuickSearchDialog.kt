@@ -45,6 +45,9 @@ import org.bxkr.octodiary.LocalNotesStore
 import org.bxkr.octodiary.NavSection
 import org.bxkr.octodiary.navControllerLive
 import org.bxkr.octodiary.navigateToNavSection
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.watch.WatchFullScreenModal
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
 
 private data class QuickSearchHit(
     val title: String,
@@ -89,6 +92,72 @@ fun QuickSearchDialog(
         else allItems.filter {
             it.title.lowercase().contains(q) || it.subtitle.lowercase().contains(q)
         }.take(20)
+    }
+
+    val metrics = LocalAdaptiveMetrics.current
+    if (metrics.isWatch) {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        WatchFullScreenModal(title = "Поиск", onDismiss = onDismiss) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .padding(
+                        top = metrics.roundTopPadding + 6.dp,
+                        bottom = metrics.roundBottomPadding,
+                        start = 12.dp,
+                        end = 12.dp
+                    )
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Поиск...", style = MaterialTheme.typography.labelSmall) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFF888888)) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.White,
+                        unfocusedBorderColor = Color(0xFF262626),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .watchRotaryLazyScroll(listState),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    items(filtered) { hit ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF121212))
+                                .border(0.75.dp, Color(0xFF222222), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    navControllerLive.value?.let { navigateToNavSection(it, hit.targetSection) }
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 9.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(hit.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(hit.subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFF9A9A9A), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     Dialog(

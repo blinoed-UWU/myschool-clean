@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import org.bxkr.octodiary.R
 import org.bxkr.octodiary.components.ChangelogDialog
 import org.bxkr.octodiary.components.UpdateStatusCard
 import org.bxkr.octodiary.openUri
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
@@ -51,8 +53,11 @@ fun About() {
     var isChangelogDialogShown by remember { mutableStateOf(false) }
     val glow = LocalAmoledGlow.current
     val context = LocalContext.current
+    val metrics = LocalAdaptiveMetrics.current
+    val isWatchMode = BuildConfig.IS_WATCH_BUILD || metrics.isWatch
+    val pad = if (isWatchMode) 10.dp else 16.dp
 
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(pad), verticalArrangement = Arrangement.spacedBy(if (isWatchMode) 10.dp else 12.dp)) {
         OrganicAppear(visible = true, index = 0) {
             LiquidGlassCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -64,7 +69,7 @@ fun About() {
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(if (isWatchMode) 42.dp else 64.dp)
                             .clip(CircleShape)
                             .border(
                                 width = 1.dp,
@@ -82,14 +87,14 @@ fun About() {
                             painter = painterResource(R.drawable.ic_app_crest_round),
                             contentDescription = stringResource(R.string.app_name),
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(if (isWatchMode) 34.dp else 54.dp)
                                 .clip(CircleShape)
                         )
                     }
-                    Column(Modifier.padding(start = 16.dp)) {
+                    Column(Modifier.padding(start = if (isWatchMode) 12.dp else 16.dp)) {
                         KineticLetterText(
                             text = stringResource(id = R.string.app_name),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = if (isWatchMode) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
@@ -100,28 +105,67 @@ fun About() {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.72f)
                             )
-                            Text(
-                                stringResource(R.string.changes_label),
-                                Modifier.clickable { isChangelogDialogShown = true },
-                                textDecoration = TextDecoration.Underline,
-                                color = glow.waterSurface,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                "GitHub",
-                                Modifier.clickable { context.openUri(AppUpdater.repoHtmlUrl) },
-                                textDecoration = TextDecoration.Underline,
-                                color = glow.primaryGlow,
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            if (!isWatchMode) {
+                                Text(
+                                    stringResource(R.string.changes_label),
+                                    Modifier.clickable { isChangelogDialogShown = true },
+                                    textDecoration = TextDecoration.Underline,
+                                    color = glow.waterSurface,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "GitHub",
+                                    Modifier.clickable { context.openUri(AppUpdater.repoHtmlUrl) },
+                                    textDecoration = TextDecoration.Underline,
+                                    color = glow.primaryGlow,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        OrganicAppear(visible = true, index = 1) {
-            UpdateStatusCard()
+        if (isWatchMode) {
+            OrganicAppear(visible = true, index = 1) {
+                LiquidGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentGlow = glow.waterSurface
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Watch,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Wear OS · Smart Watch Edition",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Сборка для круглых AMOLED-часов (Xiaomi Watch 2 и др.): циферблат урока, калькулятор балла, 3D-планеты с зумом коронкой и Wi-Fi сопряжение без навязчивых автообновлений.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.78f)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            OrganicAppear(visible = true, index = 1) {
+                UpdateStatusCard()
+            }
         }
 
         OrganicAppear(visible = true, index = 2) {
@@ -138,8 +182,8 @@ fun About() {
                         contentDescription = null,
                         tint = glow.secondaryGlow,
                         modifier = Modifier
-                            .padding(end = 12.dp)
-                            .size(24.dp)
+                            .padding(end = 10.dp)
+                            .size(if (isWatchMode) 20.dp else 24.dp)
                     )
                     Column {
                         Text(
@@ -160,7 +204,9 @@ fun About() {
         }
     }
 
-    AnimatedVisibility(isChangelogDialogShown) {
-        ChangelogDialog { isChangelogDialogShown = false }
+    if (!isWatchMode) {
+        AnimatedVisibility(isChangelogDialogShown) {
+            ChangelogDialog { isChangelogDialogShown = false }
+        }
     }
 }
