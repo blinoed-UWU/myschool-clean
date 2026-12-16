@@ -17,25 +17,26 @@ import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.formatToLongHumanDay
 import org.bxkr.octodiary.formatToWeekday
 import org.bxkr.octodiary.models.marklistdate.Mark
-import org.bxkr.octodiary.parseFromDay
-import org.bxkr.octodiary.parseSimpleLongDate
+import org.bxkr.octodiary.parseFromDayOrNull
+import org.bxkr.octodiary.parseSimpleLongDateOrNull
 
 @Composable
 fun MarkDay(marks: List<Mark>, filterType: MutableState<DateMarkFilterType>) {
+    if (marks.isEmpty()) return
     AnimatedContent(targetState = filterType.value, label = "filter_anim") {
         Column(Modifier.padding(bottom = 16.dp)) {
             val date = when (it) {
-                DateMarkFilterType.ByUpdated -> marks[0].updatedAt.parseSimpleLongDate()
-                DateMarkFilterType.ByLessonDate -> marks[0].lessonDate.parseFromDay()
+                DateMarkFilterType.ByUpdated -> marks[0].updatedAt.parseSimpleLongDateOrNull()
+                DateMarkFilterType.ByLessonDate -> marks[0].lessonDate.parseFromDayOrNull()
             }
             Row {
                 Text(
-                    date.formatToLongHumanDay(),
+                    date?.formatToLongHumanDay() ?: marks[0].lessonDate.take(10),
                     Modifier.padding(end = 3.dp),
                     style = MaterialTheme.typography.titleSmall
                 )
                 Text(
-                    date.formatToWeekday(),
+                    date?.formatToWeekday().orEmpty(),
                     Modifier.alpha(.8f),
                     style = MaterialTheme.typography.titleSmall
                 )

@@ -345,6 +345,7 @@ fun BubbleSchedule(
 
             nodes.forEach { node ->
                 val ev = node.event
+                androidx.compose.runtime.key(ev.id) {
                 var isDraggingNode by remember(ev.id) { mutableStateOf(false) }
                 var rawDrag by remember(ev.id) { mutableStateOf(Offset.Zero) }
                 val maxStretchPx = with(density) { RubberMass.CableNode.maxStretchDp.dp.toPx() }
@@ -613,6 +614,7 @@ fun BubbleSchedule(
                             )
                         }
                     }
+                }
                 }
             }
         }

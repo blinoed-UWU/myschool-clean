@@ -99,7 +99,10 @@ val avatarLoadingLive = MutableLiveData(false)
 
 @Composable
 fun ProfileScreen2() {
-    val child = DataService.profile.children[DataService.currentProfile]
+    if (!DataService.hasProfile) return
+    val child = DataService.profile.children.getOrNull(DataService.currentProfile)
+        ?: DataService.profile.children.firstOrNull()
+        ?: return
     Column(
         Modifier
             .fillMaxSize()
@@ -161,9 +164,16 @@ private fun ShortProfileInfo(child: Children) {
                                 onClick = {
                                     avatarLoadingLive.value = true
                                     DataService.run {
+                                        val guid = if (hasProfile) {
+                                            profile.children.getOrNull(currentProfile)?.contingentGuid
+                                        } else null
+                                        if (guid == null) {
+                                            avatarLoadingLive.postValue(false)
+                                            return@run
+                                        }
                                         secondaryApi.deleteAvatar(
                                             "Bearer $token",
-                                            profile.children[currentProfile].contingentGuid,
+                                            guid,
                                             avatars.first().id.toString()
                                         ).baseEnqueueOrNull(
                                             errorFunction = { _, _, _ ->
@@ -326,12 +336,12 @@ private fun QuickCosmicStatsRow(child: Children) {
         }
         LiquidGlassCard(
             modifier = Modifier.weight(1f),
-            accentGlow = Color(0xFFFFD86B),
+            accentGlow = Color.White,
             sound = CosmicSound.StarChime,
             contentPadding = PaddingValues(10.dp),
             onClick = { openBottomSheet { RankingList() } }
         ) {
-            Text("#${rank ?: "?"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFFD86B))
+            Text("#${rank ?: "?"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
             Text(stringResource(R.string.rating), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
         }
         LiquidGlassCard(

@@ -1,5 +1,7 @@
 package org.bxkr.octodiary.components.settings
 
+import androidx.compose.runtime.LaunchedEffect
+
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -322,7 +324,12 @@ fun ElementEditorSettings() {
 
             Spacer(Modifier.height(8.dp))
             val fieldNames = listOf("Название", "Кабинет", "Время", "Номер")
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 fieldNames.forEachIndexed { idx, name ->
                     LiquidGlassPill(selected = activeFieldTab == idx, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp), onClick = { activeFieldTab = idx }) {
                         Text(name, style = MaterialTheme.typography.labelSmall)
@@ -763,15 +770,18 @@ fun NetworkAndSyncSettings() {
             )
             if (net.routeMode == NetworkRouteMode.CUSTOM_PROXY) {
                 Spacer(Modifier.height(8.dp))
-                var hostDraft by remember(net.proxyHost) { mutableStateOf(net.proxyHost) }
-                var portDraft by remember(net.proxyPort) { mutableStateOf(net.proxyPort.toString()) }
+                var hostDraft by remember { mutableStateOf(net.proxyHost) }
+                var portDraft by remember { mutableStateOf(net.proxyPort.toString()) }
+                LaunchedEffect(net) {
+                    kotlinx.coroutines.delay(400L)
+                    NetworkService.applyNetworkConfig(net)
+                }
                 OutlinedTextField(
                     value = hostDraft,
                     onValueChange = { h ->
                         hostDraft = h
                         val next = net.copy(proxyHost = h)
                         CustomizationPrefs.update(activity) { it.copy(network = next) }
-                        NetworkService.applyNetworkConfig(next)
                     },
                     label = { Text("Хост прокси (например 127.0.0.1)") },
                     singleLine = true,
@@ -783,10 +793,11 @@ fun NetworkAndSyncSettings() {
                     value = portDraft,
                     onValueChange = { p ->
                         portDraft = p
-                        val parsedPort = p.toIntOrNull()?.coerceIn(1, 65535) ?: 8080
-                        val next = net.copy(proxyPort = parsedPort)
-                        CustomizationPrefs.update(activity) { it.copy(network = next) }
-                        NetworkService.applyNetworkConfig(next)
+                        val parsedPort = p.toIntOrNull()
+                        if (parsedPort != null && parsedPort in 1..65535) {
+                            val next = net.copy(proxyPort = parsedPort)
+                            CustomizationPrefs.update(activity) { it.copy(network = next) }
+                        }
                     },
                     label = { Text("Порт прокси") },
                     singleLine = true,
@@ -797,7 +808,6 @@ fun NetworkAndSyncSettings() {
                 ToggleRow("Использовать SOCKS5 вместо HTTP", net.proxyIsSocks) { s ->
                     val next = net.copy(proxyIsSocks = s)
                     CustomizationPrefs.update(activity) { it.copy(network = next) }
-                    NetworkService.applyNetworkConfig(next)
                 }
             }
         }

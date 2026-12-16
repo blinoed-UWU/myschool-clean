@@ -50,6 +50,7 @@ import org.bxkr.octodiary.fullName
 
 @Composable
 fun School() {
+    if (!DataService.hasSchoolInfo) return
     Column(
         Modifier
             .padding(16.dp)

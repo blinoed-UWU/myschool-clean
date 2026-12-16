@@ -1,5 +1,8 @@
 package org.bxkr.octodiary.ui.cosmic
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -89,11 +92,12 @@ fun Modifier.editableElement(
         }
     }
 
+    var liveDragOffset by remember(id, override.offsetX, override.offsetY) { mutableStateOf(Offset.Zero) }
     val isSelected = editState.isEditMode && editState.selectedElementId == id
     val baseMod = this
         .graphicsLayer {
-            translationX = override.offsetX
-            translationY = override.offsetY
+            translationX = (override.offsetX + liveDragOffset.x).coerceIn(-600f, 600f)
+            translationY = (override.offsetY + liveDragOffset.y).coerceIn(-900f, 900f)
             scaleX = override.scale.coerceIn(0.5f, 1.6f)
             scaleY = override.scale.coerceIn(0.5f, 1.6f)
         }
@@ -104,6 +108,20 @@ fun Modifier.editableElement(
     if (!editState.isEditMode) {
         baseMod
     } else {
+        val flushDrag = {
+            if (liveDragOffset != Offset.Zero) {
+                val delta = liveDragOffset
+                liveDragOffset = Offset.Zero
+                CustomizationPrefs.update(context) { cur ->
+                    val prev = cur.elementOverrides[id] ?: ElementOverride()
+                    val next = prev.copy(
+                        offsetX = (prev.offsetX + delta.x).coerceIn(-600f, 600f),
+                        offsetY = (prev.offsetY + delta.y).coerceIn(-900f, 900f)
+                    )
+                    cur.copy(elementOverrides = cur.elementOverrides + (id to next))
+                }
+            }
+        }
         baseMod
             .drawBehind {
                 drawRoundRect(
@@ -119,16 +137,11 @@ fun Modifier.editableElement(
             .pointerInput(id, editState.isEditMode) {
                 detectDragGestures(
                     onDragStart = { editState.select(id, label) },
+                    onDragEnd = flushDrag,
+                    onDragCancel = flushDrag,
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        CustomizationPrefs.update(context) { cur ->
-                            val prev = cur.elementOverrides[id] ?: ElementOverride()
-                            val next = prev.copy(
-                                offsetX = (prev.offsetX + dragAmount.x).coerceIn(-600f, 600f),
-                                offsetY = (prev.offsetY + dragAmount.y).coerceIn(-900f, 900f)
-                            )
-                            cur.copy(elementOverrides = cur.elementOverrides + (id to next))
-                        }
+                        liveDragOffset += dragAmount
                     }
                 )
             }

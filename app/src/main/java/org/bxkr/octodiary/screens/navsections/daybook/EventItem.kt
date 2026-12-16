@@ -1,5 +1,7 @@
 package org.bxkr.octodiary.screens.navsections.daybook
 
+import org.bxkr.octodiary.parseLongDateOrNull
+
 import android.webkit.URLUtil
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -119,8 +121,8 @@ fun EventItem(event: Event, index: Int = -1, showLessonNumbers: Boolean = true) 
                 Text(
                     if (event.isAllDay != true) stringResource(
                         id = R.string.time_from_to,
-                        event.startAt.parseLongDate().formatToTime(),
-                        event.finishAt.parseLongDate().formatToTime()
+                        event.startAt.parseLongDateOrNull()?.formatToTime() ?: "--:--",
+                        event.finishAt.parseLongDateOrNull()?.formatToTime() ?: "--:--"
                     ) else stringResource(id = R.string.all_day),
                     Modifier.alpha(0.8f),
                     maxLines = 1,

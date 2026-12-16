@@ -77,12 +77,14 @@ private val DOT_FONT_5X7: Map<Char, List<String>> = mapOf(
     'G' to listOf("01110", "10001", "10000", "10111", "10001", "10001", "01110"),
     'H' to listOf("10001", "10001", "10001", "11111", "10001", "10001", "10001"),
     'I' to listOf("01110", "00100", "00100", "00100", "00100", "00100", "01110"),
+    'J' to listOf("00111", "00010", "00010", "00010", "10010", "10010", "01100"),
     'K' to listOf("10001", "10010", "10100", "11000", "10100", "10010", "10001"),
     'L' to listOf("10000", "10000", "10000", "10000", "10000", "10000", "11111"),
     'M' to listOf("10001", "11011", "10101", "10101", "10001", "10001", "10001"),
     'N' to listOf("10001", "11001", "10101", "10011", "10001", "10001", "10001"),
     'O' to listOf("01110", "10001", "10001", "10001", "10001", "10001", "01110"),
     'P' to listOf("11110", "10001", "10001", "11110", "10000", "10000", "10000"),
+    'Q' to listOf("01110", "10001", "10001", "10001", "10101", "10010", "01101"),
     'R' to listOf("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
     'S' to listOf("01111", "10000", "10000", "01110", "00001", "00001", "11110"),
     'T' to listOf("11111", "00100", "00100", "00100", "00100", "00100", "00100"),
@@ -159,7 +161,24 @@ fun NothingDotMatrixWord(
     gap: Dp = 1.6.dp,
 ) {
     val normalized = remember(text) {
-        text.trim().ifBlank { "LOADING" }.uppercase(Locale.US).take(12)
+        text.trim().ifBlank { "LOADING" }.uppercase(Locale.getDefault()).take(16)
+    }
+    val hasUnmapped = remember(normalized) {
+        normalized.any { ch -> ch !in DOT_FONT_5X7 }
+    }
+    if (hasUnmapped) {
+        val visibleChars = (normalized.length * revealFraction.coerceIn(0f, 1f)).toInt().coerceAtLeast(1)
+        androidx.compose.material3.Text(
+            text = normalized.take(visibleChars),
+            style = androidx.compose.material3.MaterialTheme.typography.titleLarge.copy(
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                letterSpacing = 4.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+            ),
+            color = Color.White,
+            modifier = modifier
+        )
+        return
     }
     val glyphs = remember(normalized) {
         normalized.map { ch -> DOT_FONT_5X7[ch] ?: DOT_FONT_5X7[' ']!! }

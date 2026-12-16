@@ -67,13 +67,21 @@ fun computeBellCountdown(
     val first = sorted.firstOrNull()
     if (first != null && nowMinutes < first.second) {
         val left = first.second - nowMinutes
-        if (left <= 90) {
-            return BellCountdownStatus(
+        return if (left <= 90) {
+            BellCountdownStatus(
                 active = true,
                 isBreak = true,
                 slotNumber = first.first.number,
                 minutesLeft = left,
                 labelRu = "До 1 урока $left мин"
+            )
+        } else {
+            BellCountdownStatus(
+                active = false,
+                isBreak = true,
+                slotNumber = first.first.number,
+                minutesLeft = left,
+                labelRu = "Первый урок в ${first.first.start}"
             )
         }
     }
@@ -133,5 +141,9 @@ object LocalNotesStore {
 
     fun saveBells(context: Context, bells: List<BellSlot>) {
         prefs(context).edit().putString(KEY_BELLS, gson.toJson(bells)).apply()
+    }
+
+    fun clearNotes(context: Context) {
+        prefs(context).edit().remove(KEY_NOTES_MAP).apply()
     }
 }

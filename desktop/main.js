@@ -1,7 +1,18 @@
-const { app, BrowserWindow, ipcMain, session, Tray, Menu, Notification, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, session, Tray, Menu, Notification, nativeImage, screen, net, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
+
+const IS_SMOKE = process.argv.includes('--smoke-test');
+if (IS_SMOKE) {
+  app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'myschool-smoke-')));
+} else {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  }
+}
 
 const MES_AUTH_ISSUER = 'Bearer FqzGn1dTJ9BQCHgV0rmMjtYFIgaFf9TrGVEzgtju-zbtIbeJSkIyDcl0e2QMirTNpEqovTT8NvOLZI0XklVEIw';
 const MES_SOFTWARE_STATEMENT = 'eyJ0eXAiOiJKV1QiLCJibGl0ejpraW5kIjoiU09GVF9TVE0iLCJhbGciOiJSUzI1NiJ9.eyJncmFudF90eXBlcyI6WyJhdXRob3JpemF0aW9uX2NvZGUiLCJwYXNzd29yZCIsImNsaWVudF9jcmVkZW50aWFscyIsInJlZnJlc2hfdG9rZW4iXSwic2NvcGUiOiJiaXJ0aGRheSBibGl0el9jaGFuZ2VfcGFzc3dvcmQgYmxpdHpfYXBpX3VzZWNfY2hnIGJsaXR6X3VzZXJfcmlnaHRzIGNvbnRhY3RzIG9wZW5pZCBwcm9maWxlIGJsaXR6X3JtX3JpZ2h0cyBibGl0el9hcGlfc3lzX3VzZXJfY2hnIGJsaXR6X2FwaV9zeXNfdXNlcnMgYmxpdHpfYXBpX3N5c191c2Vyc19jaGcgc25pbHMgYmxpdHpfYXBpX3N5c191c2VjX2NoZyBibGl0el9xcl9hdXRoIiwianRpIjoiYTVlM2NiMGQtYTBmYi00ZjI1LTk3ODctZTllYzRjOTFjM2ZkIiwic29mdHdhcmVfaWQiOiJkbmV2bmlrLm1vcy5ydSIsInNvZnR3YXJlX3ZlcnNpb24iOiIxIiwicmVzcG9uc2VfdHlwZXMiOlsiY29kZSIsInRva2VuIl0sImlhdCI6MTYzNjcyMzQzOSwiaXNzIjoiaHR0cHM6Ly9sb2dpbi5tb3MucnUiLCJyZWRpcmVjdF91cmlzIjpbImh0dHA6Ly9sb2NhbGhvc3QiLCJzaGVsbDovL2F1dGhwb3J0YWwiLCJkbmV2bmlrLW1lczovL29hdXRoMnJlZGlyZWN0IiwiaHR0cHM6Ly9zY2hvb2wubW9zLnJ1L2F1dGgvbWFpbi9jYWxsYmFjayIsImh0dHBzOi8vc2Nob29sLm1vcy5ydS92MS9vYXV0aC9jYWxsYmFjayIsImh0dHBzOi8vZG5ldm5pay5tb3MucnUvc3VkaXIiLCJodHRwczovL3NjaG9vbC5tb3MucnUvYXV0aC9jYWxsYmFjayIsImh0dHA6Ly9kbmV2bmlrLm1vcy5ydS9zdWRpciJdLCJhdWQiOlsiZG5ldm5pay5tb3MucnUiXX0.EERWGw5RGhLQ1vBiGrdG_eJrCyJEyan-H4UWT1gr4B9ZfP58pyJoVw5wTt8YFqzwbvHNQBnvrYfMCzOkHpsU7TxlETJpbWcWbnV5JI-inzXGyKCic2fAVauVCjos3v6AFiP6Uw6ZXIC6b9kQ5WgRVM66B9UwAB2MKTThTohJP7_MNZJ0RiOd8RLlvF4C7yfuqoGU2-KWLwr78ATniTvYFWszl8jAi_SiD9Ai1GWW4mO9-JQ01f4N9umC5Cy2tYiZhxbaz2rOsAQBBjY6rbCCJbCpb1lyGfs2qhhAB-ODGTq7W7r1WBlAm5EXlPpuW_9pi8uxdxiqjkG3d6xy7h7gtQ';
@@ -15,11 +26,41 @@ function storePath(name) {
   return path.join(app.getPath('userData'), `${safe}.json`);
 }
 
+function decryptSecret(val) {
+  if (!val || typeof val !== 'string') return val;
+  if (val.startsWith('enc:') && safeStorage.isEncryptionAvailable()) {
+    try {
+      return safeStorage.decryptString(Buffer.from(val.slice(4), 'base64'));
+    } catch {
+      return '';
+    }
+  }
+  return val;
+}
+
+function encryptSecret(val) {
+  if (!val || typeof val !== 'string') return val;
+  if (safeStorage.isEncryptionAvailable()) {
+    try {
+      return 'enc:' + safeStorage.encryptString(val).toString('base64');
+    } catch {
+      return val;
+    }
+  }
+  return val;
+}
+
 function readJsonStore(name) {
   try {
     const file = storePath(name);
     if (!fs.existsSync(file)) return null;
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (name === 'auth' && parsed && typeof parsed === 'object') {
+      if (parsed.token) parsed.token = decryptSecret(parsed.token);
+      if (parsed.refreshToken) parsed.refreshToken = decryptSecret(parsed.refreshToken);
+      if (parsed.clientSecret) parsed.clientSecret = decryptSecret(parsed.clientSecret);
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -29,7 +70,14 @@ function writeJsonStore(name, data) {
   try {
     const file = storePath(name);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+    let toWrite = data;
+    if (name === 'auth' && data && typeof data === 'object') {
+      toWrite = Object.assign({}, data);
+      if (toWrite.token) toWrite.token = encryptSecret(toWrite.token);
+      if (toWrite.refreshToken) toWrite.refreshToken = encryptSecret(toWrite.refreshToken);
+      if (toWrite.clientSecret) toWrite.clientSecret = encryptSecret(toWrite.clientSecret);
+    }
+    fs.writeFileSync(file, JSON.stringify(toWrite, null, 2), 'utf8');
     return true;
   } catch {
     return false;
@@ -59,16 +107,28 @@ function setupTray() {
   } catch {}
 }
 
+function isVisibleBounds(b) {
+  if (!b || typeof b.x !== 'number' || typeof b.y !== 'number') return false;
+  const w = Math.max(780, Number(b.width) || 1240);
+  const h = Math.max(560, Number(b.height) || 820);
+  return screen.getAllDisplays().some((d) => {
+    const wa = d.workArea;
+    return b.x + w > wa.x + 80 && b.x < wa.x + wa.width - 80 &&
+      b.y + h > wa.y + 80 && b.y < wa.y + wa.height - 80;
+  });
+}
+
 function createWindow() {
-  const isSmoke = process.argv.includes('--smoke-test');
+  const isSmoke = IS_SMOKE;
   const shotDir = getArgValue('--screenshot-dir=');
   const savedBounds = readJsonStore('window-state') || {};
+  const validPos = isVisibleBounds(savedBounds);
 
   mainWindow = new BrowserWindow({
     width: Math.max(780, Number(savedBounds.width) || 1240),
     height: Math.max(560, Number(savedBounds.height) || 820),
-    x: typeof savedBounds.x === 'number' ? savedBounds.x : undefined,
-    y: typeof savedBounds.y === 'number' ? savedBounds.y : undefined,
+    x: validPos ? savedBounds.x : undefined,
+    y: validPos ? savedBounds.y : undefined,
     minWidth: 780,
     minHeight: 560,
     show: isSmoke ? Boolean(shotDir) : true,
@@ -82,20 +142,31 @@ function createWindow() {
     }
   });
 
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, navUrl) => {
+    if (!navUrl.startsWith('file://')) {
+      event.preventDefault();
+    }
+  });
+
   if (savedBounds.isMaximized && !isSmoke) {
     mainWindow.maximize();
   }
 
+  let saveBoundsTimer = null;
   const saveBounds = () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const bounds = mainWindow.getNormalBounds();
-    writeJsonStore('window-state', {
-      x: bounds.x,
-      y: bounds.y,
-      width: bounds.width,
-      height: bounds.height,
-      isMaximized: mainWindow.isMaximized()
-    });
+    if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+    saveBoundsTimer = setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const bounds = mainWindow.getNormalBounds();
+      writeJsonStore('window-state', {
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+        isMaximized: mainWindow.isMaximized()
+      });
+    }, 250);
   };
   mainWindow.on('resize', saveBounds);
   mainWindow.on('move', saveBounds);
@@ -107,8 +178,10 @@ function createWindow() {
       app.exit(1);
     }, 25000);
 
-    mainWindow.webContents.on('console-message', (_, level, msg) => {
-      if (level >= 3) errors.push(msg);
+    mainWindow.webContents.on('console-message', (ev, level, msg) => {
+      const lvl = typeof level === 'number' ? level : (ev && typeof ev.level === 'number' ? ev.level : 0);
+      const text = typeof msg === 'string' ? msg : (ev && ev.message ? ev.message : '');
+      if (lvl >= 3) errors.push(text);
     });
     mainWindow.webContents.on('render-process-gone', () => {
       clearTimeout(timer);
@@ -183,7 +256,8 @@ function createWindow() {
             document.querySelector('.marks-subtab[data-sub="subjects"]').click();
             await wait(180);
             const subjCards = document.querySelectorAll('#marks-subjects-list .subj-card').length;
-            return { subjCards };
+            const hasWeight3 = document.querySelectorAll('#marks-subjects-list [data-w="3"]').length > 0;
+            return { subjCards, hasWeight3 };
           })();
         `);
         await snap('06_marks_subjects');
@@ -196,7 +270,18 @@ function createWindow() {
             document.querySelector('.nav-item[data-tab="settings"]').click();
             await wait(150);
             const settingsPanes = document.querySelectorAll('#settings-nav .settings-nav-btn').length;
-            return { settingsPanes };
+            const blocked = await window.myschool.apiRequest({ url: 'http://127.0.0.1:1/secret' });
+            document.querySelector('.settings-nav-btn[data-cat="configs"]').click();
+            await wait(80);
+            const ta = document.getElementById('c-json');
+            ta.value = JSON.stringify({ network: { proxyHost: '"><img src=x onerror=window.__xss=1>' } });
+            document.getElementById('c-import').click();
+            await wait(80);
+            document.getElementById('modal-close').click();
+            document.querySelector('.settings-nav-btn[data-cat="network"]').click();
+            await wait(80);
+            const xssClean = !window.__xss && document.querySelectorAll('#settings-detail img').length === 0;
+            return { settingsPanes, blockedStatus: blocked && blocked.status, xssClean };
           })();
         `);
         await snap('07_settings');
@@ -211,7 +296,7 @@ function createWindow() {
 
         const summary = Object.assign({}, res1, res2, res3, res4, res5, res6);
         clearTimeout(timer);
-        if (!summary.mainActive || summary.bubbles < 4 || summary.hwCards < 1 || summary.solarW < 100 || summary.subjCards < 1 || summary.settingsPanes < 4 || errors.length > 0) {
+        if (!summary.mainActive || summary.bubbles < 4 || summary.hwCards < 1 || summary.solarW < 100 || summary.subjCards < 1 || !summary.hasWeight3 || summary.settingsPanes < 4 || summary.blockedStatus !== 403 || !summary.xssClean || errors.length > 0) {
           console.error('SMOKE_ASSERT_FAIL', JSON.stringify(summary), errors);
           app.exit(1);
           return;
@@ -229,7 +314,7 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
   mainWindow.on('close', (event) => {
     const cfg = readJsonStore('config');
-    if (!isSmoke && !isQuitting && cfg && cfg.minimizeToTray) {
+    if (!isSmoke && !isQuitting && tray && cfg && cfg.minimizeToTray) {
       event.preventDefault();
       mainWindow.hide();
     }
@@ -239,8 +324,16 @@ function createWindow() {
   });
 }
 
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+});
+
 app.whenReady().then(() => {
-  if (!process.argv.includes('--smoke-test')) setupTray();
+  if (!IS_SMOKE) setupTray();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -295,13 +388,35 @@ ipcMain.handle('net:set-proxy', async (_, cfg) => {
   }
 });
 
+const ALLOWED_API_HOSTS = new Set([
+  'school.mos.ru',
+  'dnevnik.mos.ru',
+  'login.mos.ru',
+  'authedu.mosreg.ru',
+  'myschool.mosreg.ru'
+]);
+
+function isAllowedApiUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    return u.protocol === 'https:' && ALLOWED_API_HOSTS.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 ipcMain.handle('api:request', async (_, { url, method = 'GET', headers = {}, body = null }) => {
+  if (!isAllowedApiUrl(url)) {
+    return { ok: false, status: 403, error: 'Blocked disallowed URL host' };
+  }
+  const upperMethod = String(method || 'GET').toUpperCase();
+  const isIdempotent = upperMethod === 'GET' || upperMethod === 'HEAD';
   const attempt = async () => {
     const controller = new AbortController();
     const tid = setTimeout(() => controller.abort(), 20000);
     try {
-      const res = await fetch(url, {
-        method,
+      const res = await net.fetch(url, {
+        method: upperMethod,
         headers,
         body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
         signal: controller.signal
@@ -317,6 +432,9 @@ ipcMain.handle('api:request', async (_, { url, method = 'GET', headers = {}, bod
   try {
     return await attempt();
   } catch (firstErr) {
+    if (!isIdempotent) {
+      return { ok: false, status: 0, error: String(firstErr) };
+    }
     try {
       return await attempt();
     } catch (err) {
@@ -352,7 +470,7 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
   } else {
     // Register PKCE client against login.mos.ru exactly like MESLoginService.kt
     try {
-      const regRes = await fetch('https://login.mos.ru/sps/oauth/register', {
+      const regRes = await net.fetch('https://login.mos.ru/sps/oauth/register', {
         method: 'POST',
         headers: {
           'Authorization': MES_AUTH_ISSUER,
@@ -364,11 +482,17 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
           software_statement: MES_SOFTWARE_STATEMENT
         })
       });
+      if (!regRes.ok) {
+        return { ok: false, error: `Ошибка регистрации mos.ru: HTTP ${regRes.status}` };
+      }
       const regJson = await regRes.json();
       mesClientId = regJson.client_id || '';
       mesClientSecret = regJson.client_secret || '';
+      if (!mesClientId || !mesClientSecret) {
+        return { ok: false, error: 'mos.ru не вернул client_id / client_secret' };
+      }
       mesCodeVerifier = randomPkceVerifier(80);
-      const challenge = crypto.createHash('sha256').update(mesCodeVerifier).digest('base64');
+      const challenge = crypto.createHash('sha256').update(mesCodeVerifier).digest('base64url');
       const params = new URLSearchParams({
         scope: 'birthday contacts openid profile snils blitz_change_password blitz_user_rights blitz_qr_auth',
         access_type: 'offline',
@@ -396,8 +520,16 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
       title: isMosreg ? 'Вход в Мою школу МО' : 'Вход в МЭШ',
       webPreferences: {
         nodeIntegration: false,
-        contextIsolation: true
+        contextIsolation: true,
+        partition: `oauth-${state}`
       }
+    });
+
+    authWin.webContents.setWindowOpenHandler(({ url }) => {
+      if (url && !authWin.isDestroyed()) {
+        authWin.loadURL(url);
+      }
+      return { action: 'deny' };
     });
 
     let settled = false;
@@ -423,7 +555,7 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
           }
           if (code) {
             if (isMosreg) {
-              const exRes = await fetch(`https://authedu.mosreg.ru/v3/auth/token?code=${encodeURIComponent(code)}&state=${encodeURIComponent(retState)}`);
+              const exRes = await net.fetch(`https://authedu.mosreg.ru/v3/auth/token?code=${encodeURIComponent(code)}&state=${encodeURIComponent(retState)}`);
               const exJson = await exRes.json();
               if (exJson && exJson.token) {
                 finish({ ok: true, token: exJson.token, diary });
@@ -439,7 +571,7 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
                 code,
                 code_verifier: mesCodeVerifier
               });
-              const teRes = await fetch('https://login.mos.ru/sps/oauth/te', {
+              const teRes = await net.fetch('https://login.mos.ru/sps/oauth/te', {
                 method: 'POST',
                 headers: {
                   'Authorization': `Basic ${basic}`,
@@ -449,11 +581,12 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
               });
               const teJson = await teRes.json();
               const mosToken = teJson && teJson.access_token;
+              const refreshToken = (teJson && teJson.refresh_token) || '';
               if (!mosToken) {
                 finish({ ok: false, error: 'Ошибка получения mos.ru токена' });
                 return true;
               }
-              const sudirRes = await fetch('https://school.mos.ru/v3/auth/sudir/auth', {
+              const sudirRes = await net.fetch('https://school.mos.ru/v3/auth/sudir/auth', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -463,7 +596,14 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
               const sudirJson = await sudirRes.json();
               const meshToken = sudirJson && sudirJson.user_authentication_for_mobile_response && sudirJson.user_authentication_for_mobile_response.mesh_access_token;
               if (meshToken) {
-                finish({ ok: true, token: meshToken, diary });
+                finish({
+                  ok: true,
+                  token: meshToken,
+                  diary,
+                  refreshToken,
+                  clientId: mesClientId,
+                  clientSecret: mesClientSecret
+                });
               } else {
                 finish({ ok: false, error: 'Ошибка обмена mos.ru -> МЭШ токена' });
               }
@@ -490,9 +630,66 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
         inspectUrl(url);
       }
     });
+    authWin.webContents.on('did-fail-load', (_, _errCode, _errDesc, validatedURL) => {
+      if (validatedURL && validatedURL.startsWith('dnevnik-mes://')) {
+        inspectUrl(validatedURL);
+      }
+    });
     authWin.on('closed', () => {
       if (!settled) resolve({ ok: false, cancelled: true });
     });
     authWin.loadURL(authUrl);
   });
+});
+
+ipcMain.handle('auth:refresh', async (_, sessionAuth) => {
+  try {
+    if (!sessionAuth || !sessionAuth.token) return { ok: false };
+    if (sessionAuth.diary === 'mosreg') {
+      const res = await net.fetch('https://authedu.mosreg.ru/v2/token/refresh', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${sessionAuth.token}` }
+      });
+      const raw = (await res.text()).trim().replace(/^"|"$/g, '');
+      if (!res.ok || !raw) return { ok: false };
+      let tok = raw;
+      if (raw.startsWith('{')) {
+        const j = JSON.parse(raw);
+        tok = j.token || j.access_token || j.jwt || '';
+      }
+      if (!tok || tok.split('.').length < 3) return { ok: false };
+      return { ok: true, token: tok };
+    }
+    if (sessionAuth.refreshToken && sessionAuth.clientId && sessionAuth.clientSecret) {
+      const basic = Buffer.from(`${sessionAuth.clientId}:${sessionAuth.clientSecret}`).toString('base64');
+      const form = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: sessionAuth.refreshToken
+      });
+      const teRes = await net.fetch('https://login.mos.ru/sps/oauth/te', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Basic ${basic}`,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: form.toString()
+      });
+      const teJson = await teRes.json();
+      if (!teJson || !teJson.access_token) return { ok: false };
+      const sudirRes = await net.fetch('https://school.mos.ru/v3/auth/sudir/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_authentication_for_mobile_request: { mos_access_token: teJson.access_token }
+        })
+      });
+      const sudirJson = await sudirRes.json();
+      const meshToken = sudirJson && sudirJson.user_authentication_for_mobile_response && sudirJson.user_authentication_for_mobile_response.mesh_access_token;
+      if (!meshToken) return { ok: false };
+      return { ok: true, token: meshToken, refreshToken: teJson.refresh_token || sessionAuth.refreshToken };
+    }
+    return { ok: false };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
 });

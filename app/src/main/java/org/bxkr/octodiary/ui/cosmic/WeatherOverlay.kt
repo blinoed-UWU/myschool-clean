@@ -49,7 +49,7 @@ fun WeatherOverlay(
     val metrics = LocalAdaptiveMetrics.current
     if (config.type == WeatherType.OFF || config.particleCount <= 0 || !custom.effects.animationsEnabled) return
 
-    val gyroTilt = LocalGyroTilt.current
+    val currentGyroTilt by androidx.compose.runtime.rememberUpdatedState(LocalGyroTilt.current)
     val maxCap = when (metrics.effectiveTier) {
         PerformanceProfile.ECO -> 18
         PerformanceProfile.BALANCED -> 48
@@ -86,8 +86,8 @@ fun WeatherOverlay(
                 lastNanos = now
                 val speedMul = config.speed.coerceIn(0.2f, 3.0f)
                 val windX = config.wind.coerceIn(-1.2f, 1.2f) * 0.12f
-                val gyroX = if (config.reactToGyro) gyroTilt.x * 0.14f else 0f
-                val gyroY = if (config.reactToGyro) gyroTilt.y * 0.05f else 0f
+                val gyroX = if (config.reactToGyro) currentGyroTilt.x * 0.14f else 0f
+                val gyroY = if (config.reactToGyro) currentGyroTilt.y * 0.05f else 0f
 
                 particles.forEach { p ->
                     p.phase += dt * 2.4f * speedMul

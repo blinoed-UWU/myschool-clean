@@ -120,7 +120,6 @@ fun buildSolarSystemClusters(
         SolarPlanet.Saturn,
         SolarPlanet.Uranus,
         SolarPlanet.Neptune,
-        SolarPlanet.Pluto,
     ).shuffled(rng)
 
     val xPattern = floatArrayOf(0.28f, 0.72f, 0.45f, 0.75f, 0.26f, 0.62f)

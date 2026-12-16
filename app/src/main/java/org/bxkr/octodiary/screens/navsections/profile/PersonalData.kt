@@ -42,20 +42,25 @@ import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.formatToHumanDate
 import org.bxkr.octodiary.fullName
-import org.bxkr.octodiary.parseFromDay
+import org.bxkr.octodiary.parseFromDayOrNull
 
 @Composable
 fun PersonalData() {
+    if (!DataService.hasProfile) return
+    val child = DataService.profile.children.getOrNull(DataService.currentProfile)
+        ?: DataService.profile.children.firstOrNull()
+        ?: return
     Column(
         Modifier
             .padding(16.dp)
             .fillMaxWidth()
     ) {
         val clipboardManager = LocalClipboardManager.current
-        with(DataService.profile.children[DataService.currentProfile]) {
+        with(child) {
             Text(fullName(lastName, firstName, middleName), style = MaterialTheme.typography.titleMedium)
+            val birthFormatted = birthDate.parseFromDayOrNull()?.formatToHumanDate() ?: birthDate
             Text(
-                stringResource(R.string.birth_date_t, birthDate.parseFromDay().formatToHumanDate())
+                stringResource(R.string.birth_date_t, birthFormatted)
             )
             val safeSnils = snils?.takeIf { it.isNotBlank() }
             if (safeSnils != null) {

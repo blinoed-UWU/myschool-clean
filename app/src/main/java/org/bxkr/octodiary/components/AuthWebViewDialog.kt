@@ -78,7 +78,6 @@ fun AuthWebViewDialog(
     var isLoading by remember { mutableStateOf(true) }
     var pageError by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    val glow = LocalAmoledGlow.current
 
     BackHandler {
         val wv = webViewRef
@@ -251,8 +250,16 @@ private fun createAuthWebView(
     onDirectToken: (String, Diary) -> Unit,
 ): WebView {
     val handled = AtomicBoolean(false)
+    var activePopup: WebView? = null
 
     return WebView(ctx).apply {
+        addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) {}
+            override fun onViewDetachedFromWindow(v: android.view.View) {
+                runCatching { activePopup?.destroy() }
+                activePopup = null
+            }
+        })
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -278,6 +285,11 @@ private fun createAuthWebView(
                 onProgress(newProgress, newProgress < 100)
             }
 
+            override fun onCloseWindow(window: WebView?) {
+                runCatching { window?.destroy() }
+                if (activePopup === window) activePopup = null
+            }
+
             override fun onCreateWindow(
                 view: WebView?,
                 isDialog: Boolean,
@@ -285,6 +297,7 @@ private fun createAuthWebView(
                 resultMsg: Message?,
             ): Boolean {
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                runCatching { activePopup?.destroy() }
                 val tempWebView = WebView(ctx).apply {
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
@@ -296,10 +309,12 @@ private fun createAuthWebView(
                                 view?.loadUrl(popupUrl)
                             }
                             runCatching { w?.destroy() }
+                            if (activePopup === w) activePopup = null
                             return true
                         }
                     }
                 }
+                activePopup = tempWebView
                 transport.webView = tempWebView
                 resultMsg.sendToTarget()
                 return true
@@ -359,7 +374,9 @@ private fun createAuthWebView(
 
                 // On HTTPS portal redirects, ONLY intercept if a complete JWT token is explicitly returned
                 if ((scheme == "http" || scheme == "https") &&
-                    (host.endsWith("mosreg.ru") || host.endsWith("mos.ru") || host == "localhost")
+                    (host == "mosreg.ru" || host.endsWith(".mosreg.ru") ||
+                        host == "mos.ru" || host.endsWith(".mos.ru") ||
+                        host == "localhost")
                 ) {
                     val directToken = extractParam(uri, fragmentMap, "token")
                         ?: extractParam(uri, fragmentMap, "access_token")
@@ -374,8 +391,11 @@ private fun createAuthWebView(
                 }
 
                 if (scheme != "http" && scheme != "https") {
-                    runCatching {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    val safeSchemes = setOf("gosuslugi", "esia", "dnevnik-mes")
+                    if (scheme in safeSchemes) {
+                        runCatching {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        }
                     }
                     return true
                 }

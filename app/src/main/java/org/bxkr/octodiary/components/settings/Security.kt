@@ -1,5 +1,9 @@
 package org.bxkr.octodiary.components.settings
 
+import androidx.compose.runtime.LaunchedEffect
+import org.bxkr.octodiary.PinSecurity
+import org.bxkr.octodiary.saveSync
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,6 +48,7 @@ fun Security() {
     SecurityPrefs.biometric.BasicSwitchPreference(pinEnabled.value)
 
     AnimatedVisibility(setPin) {
+        val ctx = LocalContext.current
         val pinFinished = remember { mutableStateOf(false) }
         val initialPin = remember { mutableStateOf(emptyList<Int>()) }
         val secondPin = remember { mutableStateOf(emptyList<Int>()) }
@@ -55,23 +60,25 @@ fun Security() {
             closeButtonTitle = stringResource(id = R.string.cancel)
         )
 
-        if (pinFinished.value) {
-            setPin = false
+        LaunchedEffect(pinFinished.value) {
+            if (pinFinished.value) {
+                setPin = false
+            }
         }
 
-        if (initialPin.value.size == 4 && secondPin.value.size == 4) {
-            if (initialPin.value == secondPin.value) {
-                LocalContext.current.mainPrefs.save(
-                    "has_pin" to true,
-                    "pin" to secondPin.value.joinToString("")
-                )
-                pinFinished.value = true
-                setPin = false
-                pinEnabled.value = true
-            } else {
-                initialPin.value = emptyList()
-                secondPin.value = emptyList()
-                pinFinished.value = false
+        LaunchedEffect(initialPin.value, secondPin.value) {
+            if (initialPin.value.size == 4 && secondPin.value.size == 4) {
+                if (initialPin.value == secondPin.value) {
+                    ctx.mainPrefs.saveSync("has_pin" to true)
+                    PinSecurity.savePin(ctx.mainPrefs, secondPin.value.joinToString(""))
+                    pinFinished.value = true
+                    setPin = false
+                    pinEnabled.value = true
+                } else {
+                    initialPin.value = emptyList()
+                    secondPin.value = emptyList()
+                    pinFinished.value = false
+                }
             }
         }
     }

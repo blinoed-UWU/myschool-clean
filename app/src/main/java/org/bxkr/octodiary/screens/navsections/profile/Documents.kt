@@ -40,6 +40,7 @@ import org.bxkr.octodiary.ui.theme.exitTransition
 
 @Composable
 fun Documents() {
+    if (!DataService.hasPersonData) return
     Column(
         modifier = Modifier
             .padding(16.dp)
@@ -52,7 +53,10 @@ fun Documents() {
                 modifier = Modifier
                     .fillMaxWidth()
             ) {
-                val snils = DataService.profile.children[DataService.currentProfile].snils
+                val snils = if (DataService.hasProfile) {
+                    (DataService.profile.children.getOrNull(DataService.currentProfile)
+                        ?: DataService.profile.children.firstOrNull())?.snils
+                } else null
                 if (!snils.isNullOrBlank()) {
                     item {
                         Row {

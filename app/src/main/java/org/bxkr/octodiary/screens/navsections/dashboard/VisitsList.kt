@@ -48,11 +48,12 @@ fun VisitsList() {
             color = Color.White
         )
         Spacer(Modifier.height(10.dp))
+        val visitDays = if (DataService.hasVisits) DataService.visits.payload else emptyList()
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            itemsIndexed(DataService.visits.payload) { idx, day ->
+            itemsIndexed(visitDays) { idx, day ->
                 if (day.visits.isNotEmpty() && day.visits.any { v -> v.inX != "-" }) {
                     OrganicAppear(visible = true, index = idx.coerceAtMost(8)) {
                         LiquidGlassCard(

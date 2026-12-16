@@ -6,4 +6,4 @@ Icon=myschool-clean
 Terminal=false
 Type=Application
 Categories=Education;
-StartupWMClass=MySchool Clean
+StartupWMClass=myschool-clean-desktop

@@ -227,9 +227,13 @@ fun ProvideGravityChaos(
     }
 
     // 60fps rigid-body integration only while chaos is active
+    val density = androidx.compose.ui.platform.LocalDensity.current
     LaunchedEffect(state.isChaosActive) {
         if (!state.isChaosActive) return@LaunchedEffect
         var prevNanos = 0L
+        val maxX = with(density) { 110.dp.toPx() }
+        val maxY = with(density) { 200.dp.toPx() }
+        val minY = -with(density) { 85.dp.toPx() }
         while (state.isChaosActive) {
             withFrameNanos { now ->
                 val dt = if (prevNanos == 0L) 0.016f else ((now - prevNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
@@ -237,9 +241,6 @@ fun ProvideGravityChaos(
 
                 val gx = state.gravityX * 1450f
                 val gy = state.gravityY * 1450f
-                val maxX = 280f
-                val maxY = 520f
-                val minY = -220f
 
                 state.bodies.keys.toList().forEach { key ->
                     val b = state.bodies[key] ?: return@forEach
@@ -333,7 +334,10 @@ fun ProvideGravityChaos(
 fun Modifier.chaosDetachable(key: String): Modifier = composed {
     val chaos = LocalGravityChaos.current
     val active = chaos.isChaosActive
-    val body = if (active) chaos.ensureBody(key) else null
+    androidx.compose.runtime.SideEffect {
+        if (active) chaos.ensureBody(key)
+    }
+    val body = if (active) chaos.bodies[key] else null
 
     val tx by animateFloatAsState(
         targetValue = body?.x ?: 0f,

@@ -45,7 +45,10 @@ import java.util.Locale
 @Composable
 fun RankingList() {
     val glow = LocalAmoledGlow.current
-    val child = DataService.profile.children[DataService.currentProfile]
+    if (!DataService.hasProfile) return
+    val child = DataService.profile.children.getOrNull(DataService.currentProfile)
+        ?: DataService.profile.children.firstOrNull()
+        ?: return
     val sorted = remember(DataService.ranking) {
         DataService.ranking.sortedBy { it.rank.rankPlace }
     }
@@ -83,7 +86,7 @@ fun RankingList() {
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
-            Icon(Icons.Rounded.EmojiEvents, null, tint = Color(0xFFFFD86B))
+            Icon(Icons.Rounded.EmojiEvents, null, tint = Color.White)
         }
 
         // Personal rank momentum / gap analyzer widget
@@ -142,9 +145,9 @@ fun RankingList() {
                 topThree.forEach { member ->
                     val place = member.rank.rankPlace
                     val medalColor = when (place) {
-                        1 -> Color(0xFFFFD86B)
-                        2 -> Color(0xFFE0E8F5)
-                        else -> Color(0xFFFFA876)
+                        1 -> Color.White
+                        2 -> Color(0xFFD4D4D4)
+                        else -> Color(0xFFA3A3A3)
                     }
                     val podiumHeight = if (place == 1) 118.dp else 100.dp
                     val display = resolveName(member)

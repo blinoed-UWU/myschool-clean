@@ -27,8 +27,19 @@ class UpdateReceiver : BroadcastReceiver() {
         val studentId = context.notificationPrefs.get<Long>("student_id") ?: return
         if (subsystem !in Diary.values().indices) return
 
-        val pendingResult = goAsync()
         val diary = Diary.values()[subsystem]
+        NetworkService.applyNetworkConfig(CustomizationPrefs.state(context).value.network)
+        val pendingResult = goAsync()
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val finishOnce: () -> Unit = {
+            if (finished.compareAndSet(false, true)) {
+                handler.removeCallbacksAndMessages(null)
+                runCatching { pendingResult.finish() }
+            }
+        }
+        handler.postDelayed({ finishOnce() }, 7_500L)
+
         val api = NetworkService.mainSchoolApi(MainSchoolAPI.getBaseUrl(diary))
 
         Log.d(TAG, "Checking for new marks and homeworks...")
@@ -38,60 +49,66 @@ class UpdateReceiver : BroadcastReceiver() {
         ).baseEnqueue(
             errorFunction = { errorBody, httpCode, _ ->
                 Log.e(TAG, "Error $httpCode: ${runCatching { errorBody.string() }.getOrDefault("")}")
-                syncHomeworksInBackground(context, api, token, studentId) {
-                    pendingResult.finish()
+                if (httpCode == 401) {
+                    finishOnce()
+                } else {
+                    syncHomeworksInBackground(context, api, token, studentId) {
+                        finishOnce()
+                    }
                 }
             },
             noConnectionFunction = { t, _ ->
                 Log.e(TAG, "Connection error: ${t.message}")
-                pendingResult.finish()
+                finishOnce()
             }
         ) { response ->
             val currentMarks = response.payload
             val rawPastIds = context.notificationPrefs.get<String>("mark_ids")
-            val pastMarkIds: MutableList<Long> = if (!rawPastIds.isNullOrBlank()) {
+            val pastMarkIds: MutableSet<Long> = if (!rawPastIds.isNullOrBlank()) {
                 runCatching {
                     Gson().fromJson<List<Long>>(
                         rawPastIds,
                         object : TypeToken<List<Long>>() {}.type
-                    )?.toMutableList()
-                }.getOrNull() ?: mutableListOf()
+                    )?.toMutableSet()
+                }.getOrNull() ?: mutableSetOf()
             } else {
-                mutableListOf()
+                mutableSetOf()
             }
 
             var hasNewMarks = false
-            val maxStoredIds = (currentMarks.size * 5).coerceAtLeast(50)
-
+            val activeIds = HashSet<Long>()
             currentMarks.forEach { subject ->
-                subject.marks?.filter { it.id !in pastMarkIds }?.forEach { mark ->
-                    hasNewMarks = true
-                    context.sendNotification(
-                        value = mark.value,
-                        weight = mark.weight,
-                        subjectName = subject.subjectName,
-                        controlFormName = mark.controlFormName
-                    )
-                    if (pastMarkIds.size >= maxStoredIds) {
-                        pastMarkIds.removeAt(0)
+                subject.marks?.forEach { mark ->
+                    activeIds.add(mark.id)
+                    if (mark.id !in pastMarkIds) {
+                        hasNewMarks = true
+                        context.sendNotification(
+                            value = mark.value,
+                            weight = mark.weight,
+                            subjectName = subject.subjectName,
+                            controlFormName = mark.controlFormName
+                        )
+                        pastMarkIds.add(mark.id)
                     }
-                    pastMarkIds.add(mark.id)
                 }
+            }
+            if (pastMarkIds.size > 2000) {
+                pastMarkIds.retainAll(activeIds)
             }
 
             context.notificationPrefs.save(
-                "mark_ids" to Gson().toJson(pastMarkIds)
+                "mark_ids" to Gson().toJson(pastMarkIds.toList())
             )
 
             if (hasNewMarks) {
                 refreshCachedMarks(context, api, token, studentId) {
                     syncHomeworksInBackground(context, api, token, studentId) {
-                        pendingResult.finish()
+                        finishOnce()
                     }
                 }
             } else {
                 syncHomeworksInBackground(context, api, token, studentId) {
-                    pendingResult.finish()
+                    finishOnce()
                 }
             }
         }
@@ -228,7 +245,9 @@ class UpdateReceiver : BroadcastReceiver() {
                 PendingIntent.getActivity(
                     this,
                     1,
-                    Intent(this, MainActivity::class.java),
+                    Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
                     PendingIntent.FLAG_IMMUTABLE
                 )
             )

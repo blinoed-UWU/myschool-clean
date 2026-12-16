@@ -119,7 +119,7 @@ fun UpdateDialog() {
                             Icon(
                                 Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                tint = Color(0xFF7BE8B4),
+                                tint = Color.White,
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(

@@ -183,7 +183,7 @@ fun LiquidHoseSchedule(
 
     var selectedEvent by remember { mutableStateOf<Event?>(null) }
     val planEvents = remember(dayEvents) { dayEvents.filter { it.source == "PLAN" } }
-    val featureConfig by FeaturePrefs.state(context).collectAsState()
+    val effects = org.bxkr.octodiary.LocalAppCustomization.current.effects
     val gyroTilt = LocalGyroTilt.current
     val rippleController = rememberWaterRippleController()
     val dragOffsets = remember(dayKey) { mutableStateMapOf<Long, Offset>() }
@@ -192,8 +192,8 @@ fun LiquidHoseSchedule(
         modifier = Modifier
             .fillMaxSize()
             .padding(bottom = 86.dp)
-            .pointerInput(featureConfig.interactiveEffectsEnabled) {
-                if (!featureConfig.interactiveEffectsEnabled) return@pointerInput
+            .pointerInput(effects.waveRepulsionEnabled) {
+                if (!effects.waveRepulsionEnabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     rippleController.spawn(down.position)
@@ -417,7 +417,7 @@ fun LiquidHoseSchedule(
                 val ev = bulge.event
                 val isLive = nowMillis in bulge.startMs..bulge.finishMs
                 val boxSizeDp = with(density) { (bulge.halfWidth * 2f).toDp() }
-                val wavePush = if (featureConfig.interactiveEffectsEnabled) {
+                val wavePush = if (effects.waveRepulsionEnabled) {
                     rippleController.computeDisplacementFor(
                         targetCenter = Offset(bulge.centerX, (bulge.topY + bulge.bottomY) * 0.5f),
                         maxRadiusPx = rippleMaxRadiusPx,
@@ -430,7 +430,7 @@ fun LiquidHoseSchedule(
                 var rawDrag by remember(ev.id) { mutableStateOf(Offset.Zero) }
                 var isDraggingNode by remember(ev.id) { mutableStateOf(false) }
                 val maxStretchPx = with(density) { RubberMass.CableNode.maxStretchDp.dp.toPx() }
-                val targetPull = if (featureConfig.rubberPhysicsEnabled && isDraggingNode) {
+                val targetPull = if (effects.rubberPhysicsEnabled && isDraggingNode) {
                     Offset(
                         computeRubberPull(rawDrag.x, maxStretchPx, RubberMass.CableNode.resistance),
                         computeRubberPull(rawDrag.y, maxStretchPx, RubberMass.CableNode.resistance)
@@ -484,7 +484,7 @@ fun LiquidHoseSchedule(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
-                            .pointerInput(ev.id, featureConfig.rubberPhysicsEnabled) {
+                            .pointerInput(ev.id, effects.rubberPhysicsEnabled) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     var totalDrag = Offset.Zero
@@ -497,11 +497,11 @@ fun LiquidHoseSchedule(
                                         totalDrag += delta
                                         if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
                                             moved = true
-                                            if (featureConfig.rubberPhysicsEnabled) {
+                                            if (effects.rubberPhysicsEnabled) {
                                                 isDraggingNode = true
                                             }
                                         }
-                                        if (moved && featureConfig.rubberPhysicsEnabled) {
+                                        if (moved && effects.rubberPhysicsEnabled) {
                                             rawDrag = totalDrag
                                             change.consume()
                                         }
@@ -558,10 +558,10 @@ fun LiquidHoseSchedule(
                     // Crisp circular grade badge on top-right rim of the lesson circle
                     if (!firstMark.isNullOrBlank()) {
                         val markColor = when (firstMark.trim()) {
-                            "5" -> Color(0xFF69F0AE)
-                            "4" -> Color(0xFF88CCFF)
-                            "3" -> Color(0xFFF5C842)
-                            else -> Color(0xFFFF6B81)
+                            "5" -> Color.White
+                            "4" -> Color(0xFFD4D4D4)
+                            "3" -> Color(0xFFA3A3A3)
+                            else -> Color(0xFF737373)
                         }
                         Box(
                             modifier = Modifier
@@ -633,7 +633,7 @@ fun LiquidHoseSchedule(
 
         WaterRippleOverlay(
             controller = rippleController,
-            enabled = featureConfig.interactiveEffectsEnabled
+            enabled = effects.waveRepulsionEnabled
         )
     }
 

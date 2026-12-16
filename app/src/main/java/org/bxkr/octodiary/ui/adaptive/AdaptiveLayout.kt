@@ -92,7 +92,7 @@ fun resolveAdaptiveMetrics(
             heightDp = heightDp,
             horizontalPadding = 20.dp,
             cardPadding = 18.dp,
-            pinKeySize = 72.dp,
+            pinKeySize = if (heightDp < 560) 48.dp else 72.dp,
             clockDotSize = 4.4.dp,
             useNavRail = true,
             twoPane = widthDp >= 720,

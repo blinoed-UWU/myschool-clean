@@ -1,5 +1,8 @@
 package org.bxkr.octodiary.screens.navsections.marks
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.rememberUpdatedState
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -174,8 +177,9 @@ fun CosmicSolarMarks(
     }
 
     // Strictly TODAY'S marks (in demo mode fallback to latest demo mark date if today has none)
-    val todayMarks = remember(DataService.marksDate, filterState.value, isDemo) {
-        val all = DataService.marksDate.payload
+    val rawMarksPayload = if (DataService.hasMarksDate) DataService.marksDate.payload else emptyList()
+    val todayMarks = remember(rawMarksPayload, filterState.value, isDemo) {
+        val all = rawMarksPayload
         val strictToday = filterTodayMarks(all, if (isDemo) demoScheduleDate else Date())
         val resolved = if (strictToday.isEmpty() && isDemo && all.isNotEmpty()) {
             val latestDay = all.maxOfOrNull { it.lessonDate.take(10) } ?: ""
@@ -193,7 +197,13 @@ fun CosmicSolarMarks(
         buildSolarSystemClusters(todayMarks, seed = 202607L)
     }
     val clusterByPlanet = remember(clusters) {
-        clusters.associateBy { it.planet }
+        clusters.groupBy { it.planet }.mapValues { (_, list) ->
+            if (list.size == 1) list.first()
+            else list.first().copy(
+                subjectName = list.joinToString(" / ") { it.subjectName },
+                marks = list.flatMap { it.marks }.sortedByDescending { it.updatedAt }
+            )
+        }
     }
     val realTimeAngles = remember(nowMillis) {
         computeRealTimePlanetAngles(nowMillis)
@@ -291,7 +301,8 @@ fun CosmicSolarMarks(
         )
         val sunCenterX = sunProj.x
         val sunCenterY = sunProj.y
-        val sunRadiusPx = (systemRadius * 0.088f * sunProj.scale).coerceIn(14f, 120f)
+        val baseSunScale = (systemRadius * 0.088f).coerceIn(14f, 120f)
+        val sunRadiusPx = (baseSunScale * sunProj.scale).coerceIn(14f, 120f)
 
         // Project all 8 planets with proportional world-scale radii (never larger than Sun!)
         val projectedPlanets = eightPlanets.mapIndexed { idx, planet ->
@@ -312,7 +323,7 @@ fun CosmicSolarMarks(
                 SolarPlanet.Earth, SolarPlanet.Venus -> 0.33f
                 else -> 0.24f
             }
-            val rPx = (sunRadiusPx * baseWeight * proj.scale).coerceIn(5.5f, sunRadiusPx * 0.68f)
+            val rPx = (baseSunScale * baseWeight * proj.scale).coerceIn(5.5f, baseSunScale * 0.68f)
             Triple(planet, proj.copy(x = px, y = py), rPx)
         }
 
@@ -333,6 +344,8 @@ fun CosmicSolarMarks(
             label = "bh_strength_3d"
         )
         val wellRadiusPx = with(density) { 210.dp.toPx() }
+
+        val currentSystemRadius by rememberUpdatedState(systemRadius)
 
         // Unified 3D Deep-Space Canvas: Stars + Black Hole + Orbits + Unified Z-sorted Sun & Planets
         Box(
@@ -357,7 +370,7 @@ fun CosmicSolarMarks(
                     detectTransformGestures { _, pan, zoom, _ ->
                         if (kotlin.math.abs(zoom - 1f) > 0.01f) {
                             zoomScale = (zoomScale * zoom).coerceIn(0.55f, 10.0f)
-                            val panLimit = (systemRadius * 1.35f).coerceIn(320f, 3600f)
+                            val panLimit = (currentSystemRadius * 1.35f).coerceIn(320f, 3600f)
                             panOffset = Offset(
                                 x = (panOffset.x + pan.x).coerceIn(-panLimit, panLimit),
                                 y = (panOffset.y + pan.y).coerceIn(-panLimit, panLimit)
@@ -448,13 +461,21 @@ fun CosmicSolarMarks(
                     val hasMarks = clusterByPlanet.containsKey(eightPlanets[idx])
                     val orbitPath = Path()
                     val steps = 56
+                    var pathStarted = false
                     for (s in 0..steps) {
                         val ang = (s.toFloat() / steps) * 2f * kotlin.math.PI.toFloat()
                         val wx = kotlin.math.cos(ang) * orbitR - focusWorldX
                         val wz = kotlin.math.sin(ang) * orbitR - focusWorldZ
                         val pt = projectPoint3D(wx, 0f, wz, yawDeg, pitchDeg, cx, cy, systemRadius)
                         if (pt.visible) {
-                            if (s == 0) orbitPath.moveTo(pt.x, pt.y) else orbitPath.lineTo(pt.x, pt.y)
+                            if (!pathStarted) {
+                                orbitPath.moveTo(pt.x, pt.y)
+                                pathStarted = true
+                            } else {
+                                orbitPath.lineTo(pt.x, pt.y)
+                            }
+                        } else {
+                            pathStarted = false
                         }
                     }
                     drawPath(
@@ -640,7 +661,7 @@ fun CosmicSolarMarks(
             orbitPhase = 0.8f,
             onInspect3D = {
                 focusedPlanet = activeCluster.planet
-                zoomScale = 5.5f
+                zoomScale = 10.0f
                 panOffset = Offset.Zero
                 selectedCluster = null
             },
@@ -696,7 +717,7 @@ fun CosmicSolarMarks(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
                             onClick = {
                                 focusedPlanet = planet
-                                zoomScale = 5.5f
+                                zoomScale = 10.0f
                                 panOffset = Offset.Zero
                                 inspectedEmptyPlanet = null
                             }
@@ -1147,6 +1168,7 @@ private fun PlanetMarksDetailDialog(
         ) {
             LiquidGlassCard(
                 modifier = Modifier
+                    .widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .heightIn(max = 640.dp)
                     .graphicsLayer {

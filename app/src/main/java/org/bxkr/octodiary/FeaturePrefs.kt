@@ -45,19 +45,20 @@ object FeaturePrefs {
     @Volatile
     private var flow: MutableStateFlow<FeatureConfig>? = null
 
-    fun state(context: Context): StateFlow<FeatureConfig> {
-        val existing = flow
-        if (existing != null) return existing.asStateFlow()
-        val loaded = load(context.applicationContext)
-        val created = MutableStateFlow(loaded)
-        flow = created
-        return created.asStateFlow()
+    private fun getOrCreateFlow(context: Context): MutableStateFlow<FeatureConfig> {
+        flow?.let { return it }
+        return synchronized(this) {
+            flow ?: MutableStateFlow(load(context.applicationContext)).also { flow = it }
+        }
     }
+
+    fun state(context: Context): StateFlow<FeatureConfig> =
+        getOrCreateFlow(context).asStateFlow()
 
     fun update(context: Context, transform: (FeatureConfig) -> FeatureConfig) {
         val appCtx = context.applicationContext
-        val current = flow?.value ?: load(appCtx)
-        val updated = transform(current)
+        val target = getOrCreateFlow(appCtx)
+        val updated = transform(target.value)
         appCtx.mainPrefs.save(
             KEY_GYRO to updated.gyroscopeEnabled,
             KEY_RUBBER to updated.rubberPhysicsEnabled,
@@ -72,11 +73,7 @@ object FeaturePrefs {
             KEY_MOD_HOLIDAYS to updated.showModuleHolidays,
             KEY_MOD_ORB to updated.showModuleOrbCard,
         )
-        if (flow == null) {
-            flow = MutableStateFlow(updated)
-        } else {
-            flow!!.value = updated
-        }
+        target.value = updated
     }
 
     private fun load(context: Context): FeatureConfig {

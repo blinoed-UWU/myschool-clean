@@ -1,5 +1,8 @@
 package org.bxkr.octodiary.screens
 
+import org.bxkr.octodiary.PinSecurity
+import org.bxkr.octodiary.saveSync
+
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -38,6 +41,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -141,11 +146,11 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
             if (initialPin.value.size == 4 && secondPin.value.size == 4) {
                 if (initialPin.value == secondPin.value) {
                     pinFinished.value = true
-                    mainPrefs.save(
+                    mainPrefs.saveSync(
                         "has_pin" to true,
-                        "pin" to secondPin.value.joinToString(""),
                         "first_launch" to false
                     )
+                    PinSecurity.savePin(mainPrefs, secondPin.value.joinToString(""))
                 } else {
                     initialPin.value = emptyList()
                     secondPin.value = emptyList()
@@ -178,12 +183,30 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                 val activity = LocalActivity.current
                 val isLoaded = DataService.loadedEverything.value
                 val loadError = DataService.loadError.value
+                val refreshGeneration = DataService.refreshGeneration.value
+                val isDataRefreshing = DataService.isRefreshing.value
                 var duringRefresh by rememberSaveable { mutableStateOf(false) }
 
                 LaunchedEffect(isLoaded) {
                     if (isLoaded) {
                         activity.registerNotifier()
                         duringRefresh = false
+                    }
+                }
+
+                LaunchedEffect(loadError, isLoaded) {
+                    if (isLoaded && !loadError.isNullOrBlank()) {
+                        val host = org.bxkr.octodiary.snackbarHostStateLive.value
+                        if (host != null) {
+                            val res = host.showSnackbar(
+                                message = loadError,
+                                actionLabel = if (loadError.contains("401")) "Войти" else null
+                            )
+                            if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                activity.logOut("Token expired (HTTP 401)")
+                            }
+                        }
+                        DataService.loadError.value = null
                     }
                 }
 
@@ -200,8 +223,8 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                             }
                         }
                     }
-                    LaunchedEffect(isLoaded, loadError) {
-                        if (isLoaded || loadError != null) {
+                    LaunchedEffect(refreshGeneration, isDataRefreshing, loadError) {
+                        if (!isDataRefreshing) {
                             refreshState.endRefresh()
                             duringRefresh = false
                         }
@@ -364,7 +387,8 @@ fun FragmentActivity.registerNotifier() {
         val child = if (DataService.hasProfile) {
             DataService.profile.children.getOrNull(DataService.currentProfile)
         } else null
-        if (notificationPrefs.get<Long>("student_id") == null && child != null && DataService.hasMarksSubject) {
+        val savedStudentId = notificationPrefs.get<Long>("student_id")
+        if (child != null && savedStudentId != child.studentId && DataService.hasMarksSubject) {
             notificationPrefs.save(
                 "student_id" to child.studentId,
                 "mark_ids" to Gson().toJson(sumLists(
@@ -389,17 +413,33 @@ fun EnterPinDialog(
 ) {
     val currentPin = remember { mutableStateOf(emptyList<Int>()) }
     var wrongAttempts by remember { mutableIntStateOf(0) }
+    var lockoutSeconds by remember { mutableIntStateOf(0) }
     var showErrorFlash by remember { mutableStateOf(false) }
     val fpShown = remember { mutableStateOf(false) }
     val context = LocalContext.current
 
+    LaunchedEffect(lockoutSeconds) {
+        if (lockoutSeconds > 0) {
+            delay(1000L)
+            lockoutSeconds--
+        }
+    }
+
     LaunchedEffect(currentPin.value) {
         if (currentPin.value.size == 4) {
-            if (currentPin.value.joinToString("") == context.mainPrefs.get<String>("pin")) {
+            if (lockoutSeconds > 0) {
+                currentPin.value = emptyList()
+                return@LaunchedEffect
+            }
+            if (PinSecurity.verifyPin(context.mainPrefs, currentPin.value.joinToString(""))) {
                 pinFinished.value = true
             } else {
                 showErrorFlash = true
                 wrongAttempts++
+                if (wrongAttempts >= 5) {
+                    lockoutSeconds = 30
+                    wrongAttempts = 0
+                }
                 delay(280L)
                 currentPin.value = emptyList()
                 showErrorFlash = false
@@ -444,11 +484,16 @@ fun EnterPinDialog(
                     .widthIn(max = 360.dp)
                     .fillMaxWidth(),
                 into = currentPin,
-                title = if (showErrorFlash) "Неверный код" else "Введите код-пароль",
-                isError = showErrorFlash,
+                title = when {
+                    lockoutSeconds > 0 -> "Повторите через $lockoutSeconds сек"
+                    showErrorFlash -> "Неверный код"
+                    else -> "Введите код-пароль"
+                },
+                isError = showErrorFlash || lockoutSeconds > 0,
                 errorTrigger = wrongAttempts,
                 fp = true,
-                fpShown = fpShown
+                fpShown = fpShown,
+                onBiometricSuccess = { pinFinished.value = true }
             )
         }
     }
@@ -522,6 +567,7 @@ fun PinScreen(
     errorTrigger: Int = 0,
     fp: Boolean = false,
     fpShown: MutableState<Boolean> = remember { mutableStateOf(false) },
+    onBiometricSuccess: () -> Unit = {},
 ) {
     val enteredNumbers = remember { mutableStateOf(emptyList<Int>()) }
     val hapticFeedback = LocalHapticFeedback.current
@@ -557,7 +603,7 @@ fun PinScreen(
         if (fp && !fpShown.value && context.mainPrefs.get<String>("pin") != null) {
             fpShown.value = true
             if (isBiometricAvailable) {
-                biometricAuth(context, enteredNumbers)
+                biometricAuth(context, onBiometricSuccess)
             }
         }
     }
@@ -566,7 +612,7 @@ fun PinScreen(
     val keyGap = if (metrics.tier == org.bxkr.octodiary.ui.adaptive.ScreenSizeTier.COMPACT_SMALL) 10.dp else 14.dp
 
     Column(
-        modifier = modifier,
+        modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -643,7 +689,7 @@ fun PinScreen(
                                 .clip(CircleShape)
                                 .clickable {
                                     soundPlayer.play(CosmicSound.CosmicChime)
-                                    biometricAuth(context, enteredNumbers)
+                                    biometricAuth(context, onBiometricSuccess)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -741,17 +787,14 @@ fun removeNumber(enteredNumbers: MutableState<List<Int>>) {
     }
 }
 
-fun biometricAuth(context: FragmentActivity, enteredNumbers: MutableState<List<Int>>) {
+fun biometricAuth(context: FragmentActivity, onSuccess: () -> Unit) {
     with(context) {
         val executor = ContextCompat.getMainExecutor(this)
         val biometricPrompt =
             BiometricPrompt(this, executor, object : AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: AuthenticationResult) {
                     super.onAuthenticationSucceeded(result)
-                    val pin = mainPrefs.get<String>("pin")
-                    if (pin != null) {
-                        enteredNumbers.value = pin.mapNotNull { it.digitToIntOrNull() }
-                    }
+                    onSuccess()
                 }
             })
         val promptInfo = BiometricPrompt.PromptInfo.Builder()

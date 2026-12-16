@@ -86,7 +86,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -210,6 +215,9 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashGuard.install(applicationContext)
         super.onCreate(savedInstanceState)
+        org.bxkr.octodiary.network.NetworkService.applyNetworkConfig(
+            CustomizationPrefs.state(this).value.network
+        )
         OrganicSoundEngine.init(this)
         createNotificationChannel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -231,72 +239,97 @@ class MainActivity : FragmentActivity() {
                 avatarLoadingLive.postValue(false)
                 return@registerForActivityResult
             }
-            val bitmap = runCatching {
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                }
-            }.getOrNull()
-
-            if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) {
-                avatarLoadingLive.postValue(false)
-                Toast.makeText(this, getString(R.string.error_occurred), Toast.LENGTH_SHORT).show()
-                return@registerForActivityResult
-            }
-
-            val maxDim = max(bitmap.width, bitmap.height)
-            val scaleFactor = 200f / maxDim.toFloat()
-            val targetW = max(1, (bitmap.width * scaleFactor).roundToInt())
-            val targetH = max(1, (bitmap.height * scaleFactor).roundToInt())
-
-            val byteOutputStream = ByteArrayOutputStream()
-            bitmap.scale(targetW, targetH).compress(Bitmap.CompressFormat.PNG, 100, byteOutputStream)
-            val fileName = resolveFileName(uri) ?: "avatar.png"
-            val requestFile = RequestBody.create(
-                MediaType.parse("image/png"),
-                byteOutputStream.toByteArray()
-            )
-            val part = MultipartBody.Part.createFormData("file", fileName, requestFile)
-
-            val upload = {
-                DataService.secondaryApi.uploadAvatar(
-                    "Bearer ${DataService.token}",
-                    DataService.profile.children[DataService.currentProfile].contingentGuid,
-                    part
-                ).baseEnqueueOrNull(
-                    errorFunction = { _, _, _ ->
+            lifecycleScope.launch(Dispatchers.IO) {
+                val childGuid = if (DataService.hasProfile) {
+                    DataService.profile.children.getOrNull(DataService.currentProfile)?.contingentGuid
+                } else null
+                if (childGuid == null) {
+                    withContext(Dispatchers.Main) {
                         avatarLoadingLive.postValue(false)
-                        Toast.makeText(this, getString(R.string.error_occurred), Toast.LENGTH_SHORT).show()
-                    },
-                    noConnectionFunction = { _, _ ->
-                        avatarLoadingLive.postValue(false)
-                        Toast.makeText(this, getString(R.string.check_connection), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, getString(R.string.error_occurred), Toast.LENGTH_SHORT).show()
                     }
-                ) {
-                    DataService.updateAvatars {
-                        avatarLoadingLive.postValue(false)
-                        modalDialogStateLive.postValue(false)
-                        avatarTriggerLive.postValue(avatarTriggerLive.value?.not() ?: true)
-                    }
+                    return@launch
                 }
-            }
 
-            DataService.run {
-                if (avatars.isNotEmpty()) {
-                    secondaryApi.deleteAvatar(
-                        "Bearer $token",
-                        profile.children[currentProfile].contingentGuid,
-                        avatars.first().id.toString()
+                val decoded = runCatching {
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+                    val rawMax = max(boundsOpts.outWidth, boundsOpts.outHeight).coerceAtLeast(1)
+                    var sample = 1
+                    while (rawMax / sample > 400) sample *= 2
+                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+                }.getOrNull()
+
+                if (decoded == null || decoded.width <= 0 || decoded.height <= 0) {
+                    withContext(Dispatchers.Main) {
+                        avatarLoadingLive.postValue(false)
+                        Toast.makeText(this@MainActivity, getString(R.string.error_occurred), Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+
+                val maxDim = max(decoded.width, decoded.height)
+                val scaleFactor = 200f / maxDim.toFloat()
+                val targetW = max(1, (decoded.width * scaleFactor).roundToInt())
+                val targetH = max(1, (decoded.height * scaleFactor).roundToInt())
+
+                val scaled = decoded.scale(targetW, targetH)
+                val byteOutputStream = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, byteOutputStream)
+                if (scaled !== decoded) scaled.recycle()
+                decoded.recycle()
+
+                val fileName = resolveFileName(uri) ?: "avatar.png"
+                val requestFile = RequestBody.create(
+                    MediaType.parse("image/png"),
+                    byteOutputStream.toByteArray()
+                )
+                val part = MultipartBody.Part.createFormData("file", fileName, requestFile)
+
+                val upload = {
+                    DataService.secondaryApi.uploadAvatar(
+                        "Bearer ${DataService.token}",
+                        childGuid,
+                        part
                     ).baseEnqueueOrNull(
-                        errorFunction = { _, _, _ -> upload() },
+                        errorFunction = { _, _, _ ->
+                            avatarLoadingLive.postValue(false)
+                            Toast.makeText(this@MainActivity, getString(R.string.error_occurred), Toast.LENGTH_SHORT).show()
+                        },
                         noConnectionFunction = { _, _ ->
                             avatarLoadingLive.postValue(false)
                             Toast.makeText(this@MainActivity, getString(R.string.check_connection), Toast.LENGTH_SHORT).show()
                         }
                     ) {
-                        upload()
+                        DataService.updateAvatars {
+                            avatarLoadingLive.postValue(false)
+                            modalDialogStateLive.postValue(false)
+                            avatarTriggerLive.postValue(avatarTriggerLive.value?.not() ?: true)
+                        }
                     }
-                } else {
-                    upload()
+                }
+
+                withContext(Dispatchers.Main) {
+                    DataService.run {
+                        if (avatars.isNotEmpty()) {
+                            secondaryApi.deleteAvatar(
+                                "Bearer $token",
+                                childGuid,
+                                avatars.first().id.toString()
+                            ).baseEnqueueOrNull(
+                                errorFunction = { _, _, _ -> upload() },
+                                noConnectionFunction = { _, _ ->
+                                    avatarLoadingLive.postValue(false)
+                                    Toast.makeText(this@MainActivity, getString(R.string.check_connection), Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                upload()
+                            }
+                        } else {
+                            upload()
+                        }
+                    }
                 }
             }
         }
@@ -315,24 +348,17 @@ class MainActivity : FragmentActivity() {
                 LocalAppCustomization provides customization,
                 LocalElementEditState provides editState
             ) {
-                val sysDark = isSystemInDarkTheme()
                 LaunchedEffect(Unit) {
                     colorSchemeLive.value = mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
-                    darkThemeLive.value = mainPrefs.get("is_dark_theme") ?: sysDark
                 }
                 val colorSchemeIndex by colorSchemeLive.observeAsState(
                     mainPrefs.get("theme") ?: CustomColorScheme.Monochrome.ordinal
                 )
-                val darkThemeState by darkThemeLive.observeAsState(
-                    mainPrefs.get("is_dark_theme") ?: sysDark
-                )
-                val isDark = darkThemeState ?: sysDark
                 val currentScheme = when {
                     colorSchemeIndex == -1 -> CustomColorScheme.Monochrome
                     colorSchemeIndex in CustomColorScheme.values().indices -> CustomColorScheme.values()[colorSchemeIndex]
                     else -> CustomColorScheme.Monochrome
                 }
-                val featureConfig by FeaturePrefs.state(this@MainActivity).collectAsState()
                 OctoDiaryTheme(
                     darkTheme = true,
                     dynamicColor = false,
@@ -381,6 +407,9 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        launchPickerLive.postValue({})
+        requestNotificationPermissionLive.postValue({})
+        navControllerLive.postValue(null)
         OrganicSoundEngine.release()
         super.onDestroy()
     }
@@ -415,7 +444,7 @@ class MainActivity : FragmentActivity() {
             AppUpdater.checkOnceOnStartup()
         }
 
-        val pinFinished = remember { mutableStateOf(false) }
+        val pinFinished = rememberSaveable { mutableStateOf(false) }
         val currentScreen by screenLive.observeAsState(
             if (authPrefs.get<Boolean>("auth") == true) Screen.MainNav else Screen.Login
         )
@@ -678,7 +707,12 @@ class MainActivity : FragmentActivity() {
                                             properties = DialogProperties(usePlatformDefaultWidth = false)
                                         ) {
                                             CosmicWaterBackdrop {
-                                                Column(Modifier.verticalScroll(rememberScrollState())) {
+                                                Column(
+                                                    Modifier
+                                                        .statusBarsPadding()
+                                                        .navigationBarsPadding()
+                                                        .verticalScroll(rememberScrollState())
+                                                ) {
                                                     LiquidGlassIconButton(
                                                         onClick = { showAboutDialog = false },
                                                         modifier = Modifier.padding(14.dp)
@@ -798,8 +832,9 @@ class MainActivity : FragmentActivity() {
                                     .fillMaxHeight()
                                     .background(Color(0xFF070707))
                                     .border(0.75.dp, Color.White.copy(alpha = 0.08f))
-                                    .statusBarsPadding()
+                                    .padding(top = padding.calculateTopPadding())
                                     .navigationBarsPadding()
+                                    .verticalScroll(rememberScrollState())
                                     .padding(vertical = 16.dp, horizontal = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.SpaceBetween
@@ -882,7 +917,7 @@ class MainActivity : FragmentActivity() {
                                         }
                                     }
                                 }
-                                Screen.MainNav -> NavScreen(Modifier.padding(padding), pinFinished)
+                                Screen.MainNav -> NavScreen(Modifier.padding(top = padding.calculateTopPadding()), pinFinished)
                                 else -> LoginScreen(Modifier.padding(padding))
                             }
                         }

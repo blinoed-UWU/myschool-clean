@@ -59,9 +59,9 @@ fun RankingMemberCard(
     var nameShown by remember { mutableStateOf(!isAnonymized) }
 
     val tierColor = when (rankPlace) {
-        1 -> Color(0xFFFFD86B)
-        2 -> Color(0xFFE0E8F5)
-        3 -> Color(0xFFFFA876)
+        1 -> Color.White
+        2 -> Color(0xFFD4D4D4)
+        3 -> Color(0xFFA3A3A3)
         else -> if (highlighted) glow.waterSurface else glow.primaryGlow
     }
 

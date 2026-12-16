@@ -77,13 +77,16 @@ object VersionComparator {
 object AppUpdater {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val client by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
+    private fun activeClient(): OkHttpClient =
+        org.bxkr.octodiary.network.NetworkService.activeClient()
+            .newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
-    }
+
+    private fun JsonObject.optString(key: String): String? =
+        get(key)?.takeIf { it.isJsonPrimitive }?.asString
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -127,7 +130,7 @@ object AppUpdater {
                     .header("User-Agent", "MySchoolClean/${BuildConfig.VERSION_NAME}")
                     .build()
 
-                client.newCall(req).execute().use { resp ->
+                activeClient().newCall(req).execute().use { resp ->
                     if (resp.code() == 404) {
                         _state.value = UpdateState.UpToDate
                         return@use
@@ -171,25 +174,26 @@ object AppUpdater {
     internal fun parseReleaseJson(json: String): ReleaseInfo? {
         if (json.isBlank()) return null
         val obj = runCatching { Gson().fromJson(json, JsonObject::class.java) }.getOrNull() ?: return null
-        val tagName = obj.get("tag_name")?.asString?.takeIf { it.isNotBlank() } ?: return null
+        val tagName = obj.optString("tag_name")?.takeIf { it.isNotBlank() } ?: return null
         val assets: JsonArray = obj.getAsJsonArray("assets") ?: JsonArray()
         val apkAsset = assets.firstOrNull { el ->
-            val name = el.asJsonObject.get("name")?.asString.orEmpty()
+            if (!el.isJsonObject) return@firstOrNull false
+            val name = el.asJsonObject.optString("name").orEmpty()
             name.endsWith(".apk", ignoreCase = true)
         }?.asJsonObject ?: return null
 
-        val downloadUrl = apkAsset.get("browser_download_url")?.asString?.takeIf { it.isNotBlank() }
+        val downloadUrl = apkAsset.optString("browser_download_url")?.takeIf { it.isNotBlank() }
             ?: return null
-        val sizeBytes = apkAsset.get("size")?.asLong ?: 0L
+        val sizeBytes = apkAsset.get("size")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
 
         return ReleaseInfo(
             tagName = tagName,
             versionName = VersionComparator.normalizeVersion(tagName),
-            title = obj.get("name")?.asString?.takeIf { it.isNotBlank() } ?: "Версия $tagName",
-            changelog = obj.get("body")?.asString?.trim().orEmpty(),
+            title = obj.optString("name")?.takeIf { it.isNotBlank() } ?: "Версия $tagName",
+            changelog = obj.optString("body")?.trim().orEmpty(),
             apkDownloadUrl = downloadUrl,
             apkSizeBytes = sizeBytes,
-            htmlUrl = obj.get("html_url")?.asString?.takeIf { it.isNotBlank() } ?: repoHtmlUrl
+            htmlUrl = obj.optString("html_url")?.takeIf { it.isNotBlank() } ?: repoHtmlUrl
         )
     }
 
@@ -211,7 +215,7 @@ object AppUpdater {
                     .header("User-Agent", "MySchoolClean/${BuildConfig.VERSION_NAME}")
                     .build()
 
-                client.newCall(req).execute().use { resp ->
+                activeClient().newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
                         throw IllegalStateException("Ошибка скачивания HTTP ${resp.code()}")
                     }
@@ -237,14 +241,14 @@ object AppUpdater {
 
                 // Verify PK zip magic bytes so HTML errors are never passed to package installer
                 val magic = ByteArray(2)
-                outFile.inputStream().use { it.read(magic) }
-                if (magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte()) {
+                val readBytes = outFile.inputStream().use { it.read(magic) }
+                if (readBytes != 2 || magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte()) {
                     outFile.delete()
                     throw IllegalStateException("Скачанный файл не является корректным APK")
                 }
 
                 _state.value = UpdateState.ReadyToInstall(outFile, release)
-                installApkFile(context, outFile)
+                installApkFile(appContext, outFile)
             }.onFailure { err ->
                 _state.value = UpdateState.Error(err.localizedMessage ?: "Ошибка загрузки обновления")
             }

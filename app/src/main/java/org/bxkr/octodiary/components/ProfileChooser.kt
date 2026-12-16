@@ -48,7 +48,8 @@ fun ProfileChooser() {
             color = Color.White
         )
         val context = LocalContext.current
-        DataService.profile.children.forEachIndexed { index, it ->
+        val children = if (DataService.hasProfile) DataService.profile.children else emptyList()
+        children.forEachIndexed { index, it ->
             val selected = DataService.currentProfile == index
             LiquidGlassCard(
                 modifier = Modifier

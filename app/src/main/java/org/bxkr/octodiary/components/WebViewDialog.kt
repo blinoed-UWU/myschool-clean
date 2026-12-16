@@ -1,5 +1,9 @@
 package org.bxkr.octodiary.components
 
+import androidx.compose.ui.platform.LocalContext
+import org.bxkr.octodiary.authPrefs
+import org.bxkr.octodiary.get
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.ViewGroup
@@ -53,13 +57,19 @@ fun WebViewDialog(url: String, onDismissRequest: () -> Unit) {
         }
     }
 
+    val context = LocalContext.current
+    val resolvedSubsystem = remember(context) {
+        if (DataService.hasProfile) DataService.subsystem
+        else Diary.values().getOrElse(context.authPrefs.get<Int>("subsystem") ?: 0) { Diary.MES }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         stringResource(
-                            if (DataService.subsystem == Diary.MES) R.string.mes_material
+                            if (resolvedSubsystem == Diary.MES) R.string.mes_material
                             else R.string.lesson_materials
                         )
                     )
@@ -133,10 +143,16 @@ private fun Context.webViewFactory(url: String, urlListener: (String) -> Unit): 
         }
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        val cookieHost = if (DataService.subsystem == Diary.MES) ".mos.ru" else ".mosreg.ru"
+        val sub = if (DataService.hasProfile) DataService.subsystem
+        else Diary.values().getOrElse(authPrefs.get<Int>("subsystem") ?: 0) { Diary.MES }
+        val tok = if (DataService.hasProfile) DataService.token
+        else authPrefs.get<String>("access_token").orEmpty()
+        val cookieHost = if (sub == Diary.MES) ".mos.ru" else ".mosreg.ru"
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setCookie(cookieHost, "aupd_token=${DataService.token}; Secure")
+            if (tok.isNotBlank()) {
+                setCookie(cookieHost, "aupd_token=$tok; Secure")
+            }
             setCookie(cookieHost, "aupd_current_role=2:1; Secure")
             flush()
         }

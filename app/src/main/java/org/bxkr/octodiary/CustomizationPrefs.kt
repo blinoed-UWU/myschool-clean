@@ -378,36 +378,160 @@ object CustomizationPrefs {
     fun importFromJson(raw: String): AppCustomization? {
         if (raw.isBlank()) return null
         return runCatching {
-            val parsed = gson.fromJson(raw.trim(), AppCustomization::class.java)
-            if (parsed == null) null else parsed.copy(
-                effects = parsed.effects,
-                network = parsed.network,
-                elementOverrides = parsed.elementOverrides
-            )
+            val parsed = gson.fromJson(raw.trim(), AppCustomization::class.java) ?: return null
+            sanitizeCustomization(parsed)
         }.getOrNull()
     }
 
-    fun state(context: Context): StateFlow<AppCustomization> {
-        val existing = flow
-        if (existing != null) return existing.asStateFlow()
-        val loaded = load(context.applicationContext)
-        val created = MutableStateFlow(loaded)
-        flow = created
-        return created.asStateFlow()
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> coalesce(raw: Any?, fallback: T): T = (raw as? T) ?: fallback
+
+    private fun sanitizeCustomization(p: AppCustomization): AppCustomization {
+        val def = AppCustomization()
+        val defLayout = LessonCustomLayout()
+        val defButtons = ButtonsCustomConfig()
+        val defLoading = LoadingScreenConfig()
+        val defWeather = WeatherConfig()
+        val defEffects = EffectsConfig()
+        val defNetwork = NetworkSyncConfig()
+
+        fun fixSlot(raw: Any?, d: FieldSlotConfig): FieldSlotConfig {
+            val s = raw as? FieldSlotConfig ?: return d
+            return FieldSlotConfig(
+                visible = s.visible,
+                offsetX = s.offsetX.takeIf { it.isFinite() }?.coerceIn(-0.48f, 0.48f) ?: d.offsetX,
+                offsetY = s.offsetY.takeIf { it.isFinite() }?.coerceIn(-0.48f, 0.48f) ?: d.offsetY,
+                scale = s.scale.takeIf { it.isFinite() }?.coerceIn(0.6f, 1.8f) ?: d.scale
+            )
+        }
+
+        val rawLayout = coalesce(p.lessonCustomLayout, defLayout)
+        val cleanLayout = LessonCustomLayout(
+            shapePreset = coalesce(rawLayout.shapePreset, defLayout.shapePreset),
+            cornerRadiusDp = rawLayout.cornerRadiusDp.takeIf { it.isFinite() }?.coerceIn(0f, 36f) ?: defLayout.cornerRadiusDp,
+            showBreakLine = rawLayout.showBreakLine,
+            showDayProgress = rawLayout.showDayProgress,
+            showConnectorLines = rawLayout.showConnectorLines,
+            showHomeworkBadge = rawLayout.showHomeworkBadge,
+            titleSlot = fixSlot(rawLayout.titleSlot, defLayout.titleSlot),
+            roomSlot = fixSlot(rawLayout.roomSlot, defLayout.roomSlot),
+            timeSlot = fixSlot(rawLayout.timeSlot, defLayout.timeSlot),
+            numberSlot = fixSlot(rawLayout.numberSlot, defLayout.numberSlot)
+        )
+
+        val rawButtons = coalesce(p.buttons, defButtons)
+        val cleanButtons = ButtonsCustomConfig(
+            style = coalesce(rawButtons.style, defButtons.style),
+            scale = rawButtons.scale.takeIf { it.isFinite() }?.coerceIn(0.75f, 1.35f) ?: defButtons.scale,
+            cornerRadiusDp = rawButtons.cornerRadiusDp.takeIf { it.isFinite() }?.coerceIn(4f, 32f) ?: defButtons.cornerRadiusDp,
+            liquidGlassOverflow = rawButtons.liquidGlassOverflow.takeIf { it.isFinite() }?.coerceIn(0.8f, 1.6f) ?: defButtons.liquidGlassOverflow,
+            showTopProfileBtn = rawButtons.showTopProfileBtn,
+            showTopCalendarBtn = rawButtons.showTopCalendarBtn,
+            showTopAddEventBtn = rawButtons.showTopAddEventBtn,
+            showTopFilterBtn = rawButtons.showTopFilterBtn,
+            showTodayBtn = rawButtons.showTodayBtn,
+            showWeekArrows = rawButtons.showWeekArrows,
+            showBottomNavLabels = rawButtons.showBottomNavLabels
+        )
+
+        val rawLoading = coalesce(p.loadingScreen, defLoading)
+        val cleanLoading = LoadingScreenConfig(
+            style = coalesce(rawLoading.style, defLoading.style),
+            showClock = rawLoading.showClock,
+            showFacts = rawLoading.showFacts,
+            customTitle = coalesce(rawLoading.customTitle, defLoading.customTitle).take(40),
+            customFactsRaw = coalesce(rawLoading.customFactsRaw, defLoading.customFactsRaw).take(2000)
+        )
+
+        val rawWeather = coalesce(p.weather, defWeather)
+        val cleanWeather = WeatherConfig(
+            type = coalesce(rawWeather.type, defWeather.type),
+            particleCount = rawWeather.particleCount.coerceIn(8, 120),
+            speed = rawWeather.speed.takeIf { it.isFinite() }?.coerceIn(0.2f, 3.0f) ?: defWeather.speed,
+            sizeScale = rawWeather.sizeScale.takeIf { it.isFinite() }?.coerceIn(0.4f, 2.2f) ?: defWeather.sizeScale,
+            brightness = rawWeather.brightness.takeIf { it.isFinite() }?.coerceIn(0.15f, 1.0f) ?: defWeather.brightness,
+            wind = rawWeather.wind.takeIf { it.isFinite() }?.coerceIn(-1.5f, 1.5f) ?: defWeather.wind,
+            reactToGyro = rawWeather.reactToGyro
+        )
+
+        val rawEffects = coalesce(p.effects, defEffects)
+        val cleanEffects = EffectsConfig(
+            liquidGlassEnabled = rawEffects.liquidGlassEnabled,
+            animationsEnabled = rawEffects.animationsEnabled,
+            windowAnimationsEnabled = rawEffects.windowAnimationsEnabled,
+            waveRepulsionEnabled = rawEffects.waveRepulsionEnabled,
+            blackHoleStarsEnabled = rawEffects.blackHoleStarsEnabled,
+            constellationThreadsEnabled = rawEffects.constellationThreadsEnabled,
+            gyroscopeEnabled = rawEffects.gyroscopeEnabled,
+            rubberPhysicsEnabled = rawEffects.rubberPhysicsEnabled
+        )
+
+        val rawNet = coalesce(p.network, defNetwork)
+        val cleanNet = NetworkSyncConfig(
+            routeMode = coalesce(rawNet.routeMode, defNetwork.routeMode),
+            proxyHost = coalesce(rawNet.proxyHost, defNetwork.proxyHost).trim().take(255),
+            proxyPort = rawNet.proxyPort.coerceIn(1, 65535),
+            proxyIsSocks = rawNet.proxyIsSocks,
+            bgSyncEnabled = rawNet.bgSyncEnabled,
+            bgSyncIntervalMinutes = rawNet.bgSyncIntervalMinutes.coerceIn(1, 180)
+        )
+
+        val rawOverrides: Map<String, ElementOverride> = coalesce(p.elementOverrides, emptyMap())
+        val cleanOverrides = rawOverrides.mapValues { (_, ov) ->
+            val safeOv = ov as? ElementOverride
+            if (safeOv == null) ElementOverride() else ElementOverride(
+                visible = safeOv.visible,
+                offsetX = safeOv.offsetX.takeIf { it.isFinite() }?.coerceIn(-400f, 400f) ?: 0f,
+                offsetY = safeOv.offsetY.takeIf { it.isFinite() }?.coerceIn(-400f, 400f) ?: 0f,
+                scale = safeOv.scale.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1f
+            )
+        }
+
+        val rawPolygon: List<NormalizedPoint> = coalesce(p.drawnPolygon, emptyList())
+        val cleanPolygon = rawPolygon.mapNotNull { pt ->
+            val safePt = pt as? NormalizedPoint
+            if (safePt == null || !safePt.x.isFinite() || !safePt.y.isFinite()) null
+            else NormalizedPoint(safePt.x.coerceIn(0f, 1f), safePt.y.coerceIn(0f, 1f))
+        }
+
+        return AppCustomization(
+            lessonsViewMode = coalesce(p.lessonsViewMode, def.lessonsViewMode),
+            marksViewMode = coalesce(p.marksViewMode, def.marksViewMode),
+            homeworksViewMode = coalesce(p.homeworksViewMode, def.homeworksViewMode),
+            dashboardViewMode = coalesce(p.dashboardViewMode, def.dashboardViewMode),
+            fontPreset = coalesce(p.fontPreset, def.fontPreset),
+            lessonCustomLayout = cleanLayout,
+            buttons = cleanButtons,
+            loadingScreen = cleanLoading,
+            weather = cleanWeather,
+            effects = cleanEffects,
+            network = cleanNet,
+            elementOverrides = cleanOverrides,
+            drawnPolygon = cleanPolygon,
+            shakeChaosEnabled = p.shakeChaosEnabled,
+            performanceProfile = coalesce(p.performanceProfile, def.performanceProfile),
+            showMascot = p.showMascot
+        )
     }
+
+    private fun getOrCreateFlow(context: Context): MutableStateFlow<AppCustomization> {
+        flow?.let { return it }
+        return synchronized(this) {
+            flow ?: MutableStateFlow(load(context.applicationContext)).also { flow = it }
+        }
+    }
+
+    fun state(context: Context): StateFlow<AppCustomization> =
+        getOrCreateFlow(context).asStateFlow()
 
     fun update(context: Context, transform: (AppCustomization) -> AppCustomization) {
         val appCtx = context.applicationContext
-        val current = flow?.value ?: load(appCtx)
-        val updated = transform(current)
+        val target = getOrCreateFlow(appCtx)
+        val updated = sanitizeCustomization(transform(target.value))
         runCatching {
             appCtx.mainPrefs.save(KEY_CUSTOMIZATION_JSON to gson.toJson(updated))
         }
-        if (flow == null) {
-            flow = MutableStateFlow(updated)
-        } else {
-            flow!!.value = updated
-        }
+        target.value = updated
     }
 
     fun applyConfig(context: Context, config: AppCustomization) {

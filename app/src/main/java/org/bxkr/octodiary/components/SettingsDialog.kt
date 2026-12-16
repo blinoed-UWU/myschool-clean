@@ -1,5 +1,8 @@
 package org.bxkr.octodiary.components
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
@@ -105,6 +108,7 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
             BridgeModule(Icons.Rounded.Brush, "Экраны и вид", "Режимы разделов, шрифт, загрузка, маскот", "уроки оценки задания главная шрифт загрузка маскот люм", { ScreenViewsSettings() }),
             BridgeModule(Icons.Rounded.Tune, "Редактор экрана", "Перемещение, размер и скрытие блоков", "редактор форма форма урока кнопки панель", { ElementEditorSettings() }),
             BridgeModule(Icons.Rounded.AutoAwesome, "Эффекты и физика", "Анимации, стекло, гироскоп и производительность", "жидкое стекло анимации гироскоп тряска производительность эко", { EffectsTogglesSettings() }),
+            BridgeModule(Icons.Rounded.GraphicEq, "Звук и отклик", "Органические звуки и тактильная отдача", "звук отклик вибрация хаптик", { AudioAndMotion() }),
             BridgeModule(Icons.Rounded.Cloud, "Погода", "Снег, дождь, листья, сакура, бабочки", "погода снег дождь сакура бабочки ветер", { WeatherSettings() }),
             BridgeModule(Icons.Rounded.Settings, "Конфиги", "Пресеты, сохранение и JSON-экспорт", "конфиг пресет json экспорт импорт", { ConfigsSettings() }),
             BridgeModule(Icons.Rounded.GraphicEq, "Сеть и фон", "Синхронизация, офлайн-кэш, VPN/прокси", "сеть прокси vpn фон синхронизация кэш", { NetworkAndSyncSettings() }),
@@ -128,6 +132,8 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
             ) {
                 Row(
                     modifier = Modifier

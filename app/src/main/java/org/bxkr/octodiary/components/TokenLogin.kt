@@ -1,5 +1,8 @@
 package org.bxkr.octodiary.components
 
+import org.bxkr.octodiary.sanitizeHttpHeaderToken
+import org.bxkr.octodiary.saveSync
+
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -125,12 +128,16 @@ fun TokenLogin() {
 }
 
 fun Context.logInByToken(token: String, subsystem: Diary) {
-    authPrefs.save(
-        "auth" to true, "subsystem" to subsystem.ordinal, "access_token" to token
+    val cleanToken = sanitizeHttpHeaderToken(token)
+    authPrefs.saveSync(
+        "auth" to true,
+        "subsystem" to subsystem.ordinal,
+        "access_token" to cleanToken
     )
-    mainPrefs.save(
-        "first_launch" to true
+    mainPrefs.saveSync(
+        "first_launch" to false,
+        "demo" to false
     )
     screenLive.postValue(Screen.MainNav)
-    setUpdateFor(Date())
+    runCatching { setUpdateFor(Date()) }
 }

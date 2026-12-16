@@ -196,6 +196,9 @@ object DataService {
 
     val loadedEverything = mutableStateOf(false)
     val loadError = mutableStateOf<String?>(null)
+    val isRefreshing = mutableStateOf(false)
+    val refreshGeneration = mutableStateOf(0)
+    private var loadSessionId = 0L
 
     var tokenExpirationHandler: (() -> Unit)? = null
 
@@ -205,8 +208,16 @@ object DataService {
 
     var currentProfile = 0
 
-    fun reset() {
+    fun markLoadFinished() {
         loadingStarted = false
+        isRefreshing.value = false
+        refreshGeneration.value++
+    }
+
+    fun reset() {
+        loadSessionId++
+        loadingStarted = false
+        isRefreshing.value = false
         loadedEverything.value = false
         loadError.value = null
         hasUserId = false
@@ -405,17 +416,14 @@ object DataService {
             classUnitId = child.classUnitId
         ).baseEnqueue({ _, _, _ ->
             classMembers = emptyList()
-            hasClassMembers = true
             classMembersFinished = true
             if (rankingFinished) onUpdated()
         }, { _, _ ->
             classMembers = emptyList()
-            hasClassMembers = true
             classMembersFinished = true
             if (rankingFinished) onUpdated()
         }) {
             classMembers = it
-            hasClassMembers = true
             classMembersFinished = true
             if (rankingFinished) onUpdated()
         }
@@ -609,6 +617,20 @@ object DataService {
         }
     }
 
+    private fun emptySchoolInfo() = SchoolInfo(
+        address = org.bxkr.octodiary.models.schoolinfo.Address(null, null, null),
+        branches = emptyList(),
+        classroomTeachers = emptyList(),
+        email = null,
+        id = 0L,
+        name = "",
+        phone = null,
+        principal = null,
+        teachers = emptyList(),
+        type = null,
+        websiteLink = null
+    )
+
     fun updateSchoolInfo(onUpdated: () -> Unit) {
         assert(this::token.isInitialized)
         assert(this::profile.isInitialized)
@@ -616,6 +638,7 @@ object DataService {
         val child = runCatching { profile.children.getOrNull(currentProfile) }.getOrNull()
         val schoolId = runCatching { child?.school?.id }.getOrNull()
         if (child == null || schoolId == null) {
+            if (!this::schoolInfo.isInitialized) schoolInfo = emptySchoolInfo()
             hasSchoolInfo = true
             onUpdated()
             return
@@ -627,9 +650,11 @@ object DataService {
             classUnitId = child.classUnitId,
             studentId = child.studentId
         ).baseEnqueue({ _, _, _ ->
+            if (!this::schoolInfo.isInitialized) schoolInfo = emptySchoolInfo()
             hasSchoolInfo = true
             onUpdated()
         }, { _, _ ->
+            if (!this::schoolInfo.isInitialized) schoolInfo = emptySchoolInfo()
             hasSchoolInfo = true
             onUpdated()
         }) {
@@ -1081,63 +1106,102 @@ object DataService {
     fun updateAll(context: Context? = null) {
         if (loadingStarted) return
         loadingStarted = true
+        isRefreshing.value = true
         loadError.value = null
-        states.forEach { it.set(false) }
+        val sessionId = ++loadSessionId
+        val wasAlreadyLoaded = loadedEverything.value
+        if (!wasAlreadyLoaded) {
+            states.forEach { it.set(false) }
+        }
+        val expectedKeys = buildSet {
+            add(::userId.name)
+            add(::sessionUser.name)
+            add(::profile.name)
+            add(::eventCalendar.name)
+            add(::eventsRange.name)
+            add(::marksDate.name)
+            add(::marksSubject.name)
+            add(::homeworks.name)
+            add(::ranking.name)
+            add(::classMembers.name)
+            add(::govExams.name)
+            add(::subjectRanking.name)
+            if (subsystem == Diary.MES) {
+                add(::mealBalance.name)
+                add(::visits.name)
+                add(::daysBalanceInfo.name)
+                add(::mealsMenuComplexes.name)
+            }
+            add(::schoolInfo.name)
+            add(::avatars.name)
+            add(::personData.name)
+            add(::notifications.name)
+            add(::subjectsList.name)
+            add(::parallelCurriculum.name)
+            add(::periodsSchedules.name)
+        }
+        val completedKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
         val onSingleItemLoad = { name: String ->
-            val statesInit = states.map { it.get() }
-            onSingleItemInUpdateAllLoadedHandler?.invoke(
-                name,
-                statesInit.count { it }.toFloat() / statesInit.size.toFloat()
-            )
-            if (!statesInit.contains(false)) {
-                loadedEverything.value = true
-                loadingStarted = false
+            if (sessionId == loadSessionId) {
+                completedKeys.add(name)
+                val progress = (completedKeys.size.toFloat() / expectedKeys.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                onSingleItemInUpdateAllLoadedHandler?.invoke(name, progress)
+                if (completedKeys.containsAll(expectedKeys)) {
+                    loadedEverything.value = true
+                    markLoadFinished()
+                }
             }
         }
 
         val startFetching = {
-            updateUserId {
-                onSingleItemLoad(::userId.name)
-                updateSessionUser {
-                    onSingleItemLoad(::sessionUser.name)
-                    updateProfile {
-                        onSingleItemLoad(::profile.name)
-                        updateEventCalendar(
-                            weekStartsAlwaysMonday = context?.mainPrefs?.get(CommonPrefs.weekStartsAlwaysMonday.prefKey)
-                                ?: false
-                        ) {
-                            onSingleItemLoad(::eventCalendar.name)
-                            onSingleItemLoad(::eventsRange.name)
-                        }
-                        updateMarksDate { onSingleItemLoad(::marksDate.name) }
-                        updateMarksSubject { onSingleItemLoad(::marksSubject.name) }
-                        updateHomeworks { onSingleItemLoad(::homeworks.name) }
-                        updateRanking {
-                            updateCustomClassMembers {
-                                onSingleItemLoad(::classMembers.name)
+            if (sessionId == loadSessionId) {
+                updateUserId {
+                    if (sessionId != loadSessionId) return@updateUserId
+                    onSingleItemLoad(::userId.name)
+                    updateSessionUser {
+                        if (sessionId != loadSessionId) return@updateSessionUser
+                        onSingleItemLoad(::sessionUser.name)
+                        updateProfile {
+                            if (sessionId != loadSessionId) return@updateProfile
+                            onSingleItemLoad(::profile.name)
+                            updateEventCalendar(
+                                weekStartsAlwaysMonday = context?.mainPrefs?.get(CommonPrefs.weekStartsAlwaysMonday.prefKey)
+                                    ?: false
+                            ) {
+                                onSingleItemLoad(::eventCalendar.name)
+                                onSingleItemLoad(::eventsRange.name)
                             }
-                            onSingleItemLoad(::ranking.name)
-                        }
-                        updateGovExams { onSingleItemLoad(::govExams.name) }
-                        updateSubjectRanking { onSingleItemLoad(::subjectRanking.name) }
-                        if (subsystem == Diary.MES) {
-                            updateMealBalance {
-                                updateVisits { onSingleItemLoad(::visits.name) }
-                                onSingleItemLoad(::mealBalance.name)
+                            updateMarksDate { onSingleItemLoad(::marksDate.name) }
+                            updateMarksSubject { onSingleItemLoad(::marksSubject.name) }
+                            updateHomeworks { onSingleItemLoad(::homeworks.name) }
+                            updateRanking {
+                                onSingleItemLoad(::ranking.name)
+                                updateCustomClassMembers {
+                                    hasClassMembers = true
+                                    onSingleItemLoad(::classMembers.name)
+                                }
                             }
-                            updateDaysBalanceInfo { onSingleItemLoad(::daysBalanceInfo.name) }
-                            updateMealsMenuComplexes { onSingleItemLoad(::mealsMenuComplexes.name) }
+                            updateGovExams { onSingleItemLoad(::govExams.name) }
+                            updateSubjectRanking { onSingleItemLoad(::subjectRanking.name) }
+                            if (subsystem == Diary.MES) {
+                                updateMealBalance {
+                                    updateVisits { onSingleItemLoad(::visits.name) }
+                                    onSingleItemLoad(::mealBalance.name)
+                                }
+                                updateDaysBalanceInfo { onSingleItemLoad(::daysBalanceInfo.name) }
+                                updateMealsMenuComplexes { onSingleItemLoad(::mealsMenuComplexes.name) }
+                            }
+                            updateSchoolInfo { onSingleItemLoad(::schoolInfo.name) }
+                            updateAvatars { onSingleItemLoad(::avatars.name) }
+                            updatePersonData { onSingleItemLoad(::personData.name) }
+                            updateNotifications { onSingleItemLoad(::notifications.name) }
+                            updateCurriculum {
+                                onSingleItemLoad(::subjectsList.name)
+                                onSingleItemLoad(::parallelCurriculum.name)
+                            }
+                            updatePeriodsSchedules { onSingleItemLoad(::periodsSchedules.name) }
                         }
-                        updateSchoolInfo { onSingleItemLoad(::schoolInfo.name) }
-                        updateAvatars { onSingleItemLoad(::avatars.name) }
-                        updatePersonData { onSingleItemLoad(::personData.name) }
-                        updateNotifications { onSingleItemLoad(::notifications.name) }
-                        updateCurriculum {
-                            onSingleItemLoad(::subjectsList.name)
-                            onSingleItemLoad(::parallelCurriculum.name)
-                        }
-                        updatePeriodsSchedules { onSingleItemLoad(::periodsSchedules.name) }
                     }
                 }
             }
@@ -1176,17 +1240,40 @@ object DataService {
     fun loadFromCache(get: (String) -> String): Boolean {
         return runCatching {
             val gson = Gson()
+            val optionalFields = setOf(
+                ::schoolInfo.name,
+                ::govExams.name,
+                ::avatars.name,
+                ::ranking.name,
+                ::classMembers.name,
+                ::visits.name,
+                ::mealBalance.name,
+                ::daysBalanceInfo.name,
+                ::mealsMenuComplexes.name,
+                ::subjectRanking.name,
+                ::personData.name
+            )
             val parsedValues = mutableListOf<Pair<String, Any>>()
             fields.forEach { field ->
                 val raw = get(field.name)
-                if (raw.isBlank()) return false
+                if (raw.isBlank()) {
+                    if (field.name in optionalFields) return@forEach
+                    return false
+                }
                 val javaField = javaClass.getDeclaredField(field.name).apply { isAccessible = true }
-                val parsed = gson.fromJson<Any?>(raw, javaField.genericType) ?: return false
+                val parsed = gson.fromJson<Any?>(raw, javaField.genericType)
+                if (parsed == null) {
+                    if (field.name in optionalFields) return@forEach
+                    return false
+                }
                 parsedValues.add(field.name to parsed)
             }
             parsedValues.forEach { (name, value) ->
                 javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
                 stateByFieldName[name]?.set(true)
+            }
+            if (!this::schoolInfo.isInitialized) {
+                schoolInfo = emptySchoolInfo()
             }
             // Optional extended fields from cache if available
             get(::notifications.name).takeIf { it.isNotBlank() }?.let {

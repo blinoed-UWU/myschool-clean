@@ -74,13 +74,19 @@ class StatusWidget : GlanceAppWidget() {
 	}
 
 	companion object {
+		const val ACTION_REFRESH_WIDGET = "org.bxkr.octodiary.widget.ACTION_REFRESH"
+
 		fun Context.setUpdateFor(date: Date) {
+			if (date.time <= System.currentTimeMillis() + 5_000L) return
 			val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+			val intent = Intent(this, StatusWidgetReceiver::class.java).apply {
+				action = ACTION_REFRESH_WIDGET
+			}
 			alarmManager.setAndAllowWhileIdle(
 				AlarmManager.RTC, date.time, PendingIntent.getBroadcast(
 					this,
 					0,
-					Intent(this, StatusWidgetReceiver::class.java),
+					intent,
 					PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 				)
 			)
@@ -169,15 +175,16 @@ private fun ColumnScope.CurrentEvent(
 		ThemedText(
 			text = stringRes(
 				R.string.time_from_to,
-				currentEvent.startAt.parseLongDate().formatToTime(),
-				currentEvent.finishAt.parseLongDate().formatToTime()
+				currentEvent.startAt.parseLongDateOrNull()?.formatToTime() ?: "--:--",
+				currentEvent.finishAt.parseLongDateOrNull()?.formatToTime() ?: "--:--"
 			)
 		)
+		val finishMs = currentEvent.finishAt.parseLongDateOrNull()?.time ?: date.time
 		val remoteViews =
 			RemoteViews(context.packageName, R.layout.widget_chronometer)
 		remoteViews.setChronometer(
 			R.id.chronometer,
-			SystemClock.elapsedRealtime() - (date.time - currentEvent.finishAt.parseLongDate().time),
+			SystemClock.elapsedRealtime() - (date.time - finishMs),
 			stringRes(R.string.s_till_the_end),
 			true
 		)
@@ -192,13 +199,12 @@ private fun ColumnScope.CurrentEvent(
 		GlanceModifier.fillMaxWidth(),
 		verticalAlignment = Alignment.Vertical.Bottom
 	) {
-		if (nearestStartingEvent != null && (nearestStartingEvent.startAt.parseLongDate()
-				.formatToDay() == date.formatToDay())
-		) {
+		val nextStart = nearestStartingEvent?.startAt?.parseLongDateOrNull()
+		if (nearestStartingEvent != null && nextStart != null && nextStart.formatToDay() == date.formatToDay()) {
 			ThemedText(
 				text = stringRes(
 					resId = R.string.next_event,
-					nearestStartingEvent.startAt.parseLongDate().formatToTime()
+					nextStart.formatToTime()
 				)
 			)
 			ThemedText(
@@ -224,17 +230,18 @@ private fun NextEvent(
 	if (timeTillNextEvent <= 40 * 60 * 1000) {
 		// No event is currently running, next event is soon (break)
 		Header(stringRes(R.string.break_label))
+		val nearestStartParsed = nearestStartingEvent.startAt.parseLongDateOrNull() ?: date
 		ThemedText(
 			text = stringRes(
 				resId = R.string.next_event,
-				nearestStartingEvent.startAt.parseLongDate().formatToTime()
+				nearestStartParsed.formatToTime()
 			)
 		)
 		val remoteViews =
 			RemoteViews(context.packageName, R.layout.widget_chronometer)
 		remoteViews.setChronometer(
 			R.id.chronometer,
-			SystemClock.elapsedRealtime() - (date.time - nearestStartingEvent.startAt.parseLongDate().time),
+			SystemClock.elapsedRealtime() - (date.time - nearestStartParsed.time),
 			stringRes(R.string.s_till_the_start),
 			true
 		)
@@ -266,16 +273,15 @@ private fun NextEvent(
 	} else {
 		// Next event starts more than 40 minutes later (rest)
 		Header(stringRes(R.string.rest))
+		val nearestStartParsed = nearestStartingEvent.startAt.parseLongDateOrNull() ?: date
 		val locale = context.resources.configuration.locales[0]
 		val onTime =
-			if (nearestStartingEvent.startAt.parseLongDate()
-					.formatToDay() != date.formatToDay()
-			) {
+			if (nearestStartParsed.formatToDay() != date.formatToDay()) {
 				if (locale.language == Locale.forLanguageTag("ru").language) Calendar.getInstance()
 					.apply {
-						time = nearestStartingEvent.startAt.parseLongDate()
+						time = nearestStartParsed
 					}
-					.getRussianWeekdayOnFormat() else nearestStartingEvent.startAt.parseLongDate()
+					.getRussianWeekdayOnFormat() else nearestStartParsed
 					.formatToWeekday(context)
 			} else {
 				stringRes(R.string.today_lowercase)
@@ -284,17 +290,17 @@ private fun NextEvent(
 			stringRes(
 				R.string.when_to_go,
 				onTime,
-				nearestStartingEvent.startAt.parseLongDate().formatToTime()
+				nearestStartParsed.formatToTime()
 			)
 		)
 		LazyColumn(GlanceModifier.padding(top = 16.dp)) {
 			items(
-				nearestStartingEvent.startAt.parseLongDate().formatToDay().let {
+				nearestStartParsed.formatToDay().let { targetDay ->
 					events.filter { ev ->
-						ev.startAt.parseLongDate().formatToDay() == it
+						ev.startAt.parseLongDateOrNull()?.formatToDay() == targetDay
 					}
 				}) { event ->
-				val time = event.startAt.parseLongDate().formatToTime()
+				val time = event.startAt.parseLongDateOrNull()?.formatToTime() ?: "--:--"
 				val name = event.subjectName
 					?: event.title ?: stringRes(
 						R.string.event

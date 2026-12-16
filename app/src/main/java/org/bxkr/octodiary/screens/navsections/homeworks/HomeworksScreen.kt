@@ -466,7 +466,8 @@ fun HomeworksScreen() {
                 val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
                 val maxHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
                 val count = dayHomeworks.size.coerceAtLeast(1)
-                val slotPx = (maxHeightPx / count).coerceIn(64f, with(density) { 148.dp.toPx() })
+                val minSlotPx = with(density) { 64.dp.toPx() }
+                val slotPx = (maxHeightPx / count).coerceIn(minSlotPx, with(density) { 148.dp.toPx() })
                 val slotDp = with(density) { slotPx.toDp() }
                 val gyroX = gyroTilt.x * with(density) { 8.dp.toPx() }
                 val gyroY = gyroTilt.y * with(density) { 6.dp.toPx() }
@@ -612,11 +613,7 @@ fun HomeworksScreen() {
                                             selectedHomework = hw
                                         }
                                     }
-                                },
-                            onClick = {
-                                soundPlayer.play(CosmicSound.StarChime)
-                                selectedHomework = hw
-                            }
+                                }
                         )
                     }
                 }
@@ -651,30 +648,12 @@ private fun HomeworkStarNode(
     starSize: androidx.compose.ui.unit.Dp,
     baseTiltDeg: Float,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
-        label = "star_press"
-    )
-
     val pureWhite = Color.White
     val starPath = remember { Path() }
 
     Column(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -960,7 +939,7 @@ private fun HomeworkStarDetailPortal(
                                             .padding(end = 8.dp)
                                             .size(17.dp)
                                     )
-                                    val preparedDate = homework.date.parseFromDay().formatToLongHumanDay()
+                                    val preparedDate = homework.date.parseFromDayOrNull()?.formatToLongHumanDay() ?: homework.date
                                     val assignedDate = homework.dateAssignedOn.parseFromDayOrNull()?.formatToLongHumanDay()
                                     Text(
                                         text = if (assignedDate != null) {
@@ -1049,7 +1028,7 @@ private fun HomeworkStarDetailPortal(
                     OrganicAppear(visible = true, index = 4) {
                         LiquidGlassPill(
                             selected = isDone,
-                            accentGlow = Color(0xFF69F0AE),
+                            accentGlow = Color.White,
                             sound = CosmicSound.CosmicChime,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
@@ -1083,7 +1062,7 @@ private fun HomeworkStarDetailPortal(
                             Icon(
                                 if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                                 contentDescription = null,
-                                tint = if (isDone) Color(0xFF69F0AE) else Color.White,
+                                tint = androidx.compose.material3.LocalContentColor.current,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))

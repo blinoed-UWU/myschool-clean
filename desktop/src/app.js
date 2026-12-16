@@ -52,6 +52,69 @@
   let activeSettingsCat = 'appearance';
   let solarHandle = null;
   let bgTimer = null;
+  let mascotDizzyUntil = 0;
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function mergeConfig(base, incoming) {
+    const out = JSON.parse(JSON.stringify(base));
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return out;
+    if (incoming.lessonsView === 'bubbles' || incoming.lessonsView === 'list') out.lessonsView = incoming.lessonsView;
+    if (typeof incoming.showMascot === 'boolean') out.showMascot = incoming.showMascot;
+    if (typeof incoming.minimizeToTray === 'boolean') out.minimizeToTray = incoming.minimizeToTray;
+    if (['AUTO', 'HIGH', 'ECO'].includes(incoming.performance)) out.performance = incoming.performance;
+    if (incoming.effects && typeof incoming.effects === 'object') {
+      if (typeof incoming.effects.liquidGlassEnabled === 'boolean') out.effects.liquidGlassEnabled = incoming.effects.liquidGlassEnabled;
+      if (typeof incoming.effects.animationsEnabled === 'boolean') out.effects.animationsEnabled = incoming.effects.animationsEnabled;
+      if (typeof incoming.effects.blackHoleStarsEnabled === 'boolean') out.effects.blackHoleStarsEnabled = incoming.effects.blackHoleStarsEnabled;
+    }
+    if (incoming.weather && typeof incoming.weather === 'object') {
+      if (['off', 'snow', 'rain', 'sakura'].includes(incoming.weather.type)) out.weather.type = incoming.weather.type;
+      if (Number.isFinite(Number(incoming.weather.count))) out.weather.count = Math.max(10, Math.min(120, Number(incoming.weather.count)));
+      if (Number.isFinite(Number(incoming.weather.speed))) out.weather.speed = Math.max(0.3, Math.min(2.5, Number(incoming.weather.speed)));
+      if (Number.isFinite(Number(incoming.weather.size))) out.weather.size = Math.max(0.4, Math.min(2.2, Number(incoming.weather.size)));
+      if (Number.isFinite(Number(incoming.weather.brightness))) out.weather.brightness = Math.max(0.15, Math.min(1.0, Number(incoming.weather.brightness)));
+    }
+    if (incoming.network && typeof incoming.network === 'object') {
+      if (['AUTO', 'VPN_COMPAT', 'CUSTOM_PROXY'].includes(incoming.network.routeMode)) out.network.routeMode = incoming.network.routeMode;
+      if (typeof incoming.network.proxyHost === 'string') out.network.proxyHost = incoming.network.proxyHost.trim().slice(0, 255);
+      if (Number.isFinite(Number(incoming.network.proxyPort))) out.network.proxyPort = Math.max(1, Math.min(65535, Number(incoming.network.proxyPort)));
+      if (typeof incoming.network.proxyIsSocks === 'boolean') out.network.proxyIsSocks = incoming.network.proxyIsSocks;
+      if (Number.isFinite(Number(incoming.network.bgSyncMinutes))) out.network.bgSyncMinutes = Math.max(2, Math.min(30, Number(incoming.network.bgSyncMinutes)));
+    }
+    return out;
+  }
+
+  function hasTzSuffix(iso) {
+    return typeof iso === 'string' && /(Z|[+-]\d{2}:?\d{2})$/.test(iso.trim());
+  }
+
+  function formatTimeHm(iso) {
+    if (!iso) return '--:--';
+    if (hasTzSuffix(iso)) {
+      const d = new Date(iso);
+      if (!Number.isNaN(d.getTime())) {
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      }
+    }
+    return String(iso).slice(11, 16) || '--:--';
+  }
+
+  function lessonDayKey(iso) {
+    if (!iso) return '';
+    if (hasTzSuffix(iso)) {
+      const d = new Date(iso);
+      if (!Number.isNaN(d.getTime())) return window.MySchoolAPI.isoDay(d);
+    }
+    return String(iso).slice(0, 10);
+  }
 
   // Focus timer state
   let focusPresetMin = 25;
@@ -107,6 +170,12 @@
 
   function computeBellLabel(now) {
     const mins = now.getHours() * 60 + now.getMinutes();
+    if (bells.length > 0) {
+      const firstStart = parseMin(bells[0].start);
+      if (firstStart != null && mins < firstStart) {
+        return `До урока ${bells[0].num} — ${Math.max(1, firstStart - mins)} мин`;
+      }
+    }
     for (let i = 0; i < bells.length; i++) {
       const s = parseMin(bells[i].start), e = parseMin(bells[i].end);
       if (s == null || e == null) continue;
@@ -137,11 +206,18 @@
     document.getElementById(id).classList.add('active');
   }
 
+  function syncSolarActive() {
+    if (!solarHandle) return;
+    const marksActive = document.getElementById('tab-marks').classList.contains('active');
+    const solarSub = document.getElementById('marks-sub-solar').classList.contains('active');
+    solarHandle.setActive(marksActive && solarSub);
+  }
+
   function switchTab(tab) {
     document.querySelectorAll('.nav-item[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab}`));
     if (tab === 'lessons') setTimeout(renderLessons, 30);
-    if (tab === 'marks') setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
+    syncSolarActive();
   }
 
   function openModal(title, html) {
@@ -165,7 +241,7 @@
     const todayKey = window.MySchoolAPI.isoDay(today);
     document.getElementById('home-date-label').textContent = todayKey;
 
-    const todayLessons = storeData.lessons.filter((l) => (l.start || '').startsWith(todayKey));
+    const todayLessons = storeData.lessons.filter((l) => lessonDayKey(l.start) === todayKey);
     const activeHw = storeData.homeworks.filter((h) => !h.isDone);
     const nums = storeData.marks.map((m) => Number(m.value)).filter((n) => !Number.isNaN(n) && n > 0);
     const avg = nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2) : '—';
@@ -176,11 +252,11 @@
 
     const tl = document.getElementById('home-timeline');
     tl.innerHTML = todayLessons.length
-      ? todayLessons.map((l, i) => `<div class="timeline-row"><span class="mono muted">${String(i + 1).padStart(2, '0')}</span><strong>${l.subjectName}</strong><span class="mono muted">${(l.start || '').slice(11, 16)}–${(l.finish || '').slice(11, 16)}</span><span class="muted">каб. ${l.room || '—'}</span></div>`).join('')
+      ? todayLessons.map((l, i) => `<div class="timeline-row"><span class="mono muted">${String(i + 1).padStart(2, '0')}</span><strong>${escapeHtml(l.subjectName)}</strong><span class="mono muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)}</span><span class="muted">каб. ${escapeHtml(l.room || '—')}</span></div>`).join('')
       : '<div class="muted">На сегодня уроков нет</div>';
 
-    document.getElementById('home-hw-list').innerHTML = activeHw.slice(0, 4).map((h) => `<div class="list-row"><span>${h.subjectName}</span><span class="muted">${(h.homework || '').slice(0, 32)}</span></div>`).join('') || '<div class="muted">Активных заданий нет</div>';
-    document.getElementById('home-marks-list').innerHTML = storeData.marks.slice(0, 5).map((m) => `<div class="list-row"><span>${m.subjectName}</span><strong class="mono">${m.value}</strong></div>`).join('') || '<div class="muted">Оценок нет</div>';
+    document.getElementById('home-hw-list').innerHTML = activeHw.slice(0, 4).map((h) => `<div class="list-row"><span>${escapeHtml(h.subjectName)}</span><span class="muted">${escapeHtml((h.homework || '').slice(0, 32))}</span></div>`).join('') || '<div class="muted">Активных заданий нет</div>';
+    document.getElementById('home-marks-list').innerHTML = storeData.marks.slice(0, 5).map((m) => `<div class="list-row"><span>${escapeHtml(m.subjectName)}</span><strong class="mono">${escapeHtml(m.value)}</strong></div>`).join('') || '<div class="muted">Оценок нет</div>';
 
     const hol = (storeData.holidays || [])[0];
     const holCard = document.getElementById('home-holiday-card');
@@ -215,13 +291,13 @@
   function selectLessonInspector(l) {
     selectedLessonId = l.id;
     document.getElementById('inspector-title').textContent = l.subjectName;
-    document.getElementById('inspector-time').textContent = `${(l.start || '').slice(11, 16)}–${(l.finish || '').slice(11, 16)}`;
+    document.getElementById('inspector-time').textContent = `${formatTimeHm(l.start)}–${formatTimeHm(l.finish)}`;
     document.getElementById('inspector-meta').textContent = `Кабинет ${l.room || '—'}${l.teacher ? ' · ' + l.teacher : ''}`;
     document.getElementById('inspector-details').innerHTML = `
-      <div><strong>Оценка:</strong> ${l.mark || '—'}</div>
-      <div><strong>Задание:</strong> ${l.hw || 'Не указано'}</div>
+      <div><strong>Оценка:</strong> ${escapeHtml(l.mark || '—')}</div>
+      <div><strong>Задание:</strong> ${escapeHtml(l.hw || 'Не указано')}</div>
     `;
-    const noteKey = `lesson:${l.subjectId || l.id}`;
+    const noteKey = `lesson:${l.id}`;
     const ta = document.getElementById('inspector-note-input');
     ta.value = notesMap[noteKey] || '';
     ta.oninput = () => {
@@ -234,11 +310,11 @@
     const stage = document.getElementById('lessons-stage');
     stage.innerHTML = '';
     const key = window.MySchoolAPI.isoDay(selectedDate);
-    const dayLessons = storeData.lessons.filter((l) => (l.start || '').startsWith(key));
+    const dayLessons = storeData.lessons.filter((l) => lessonDayKey(l.start) === key);
 
     if (dayLessons.length === 0) {
       const st = isWeekendOrHoliday(selectedDate);
-      stage.innerHTML = `<div style="height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;"><div style="font-size:18px;font-weight:600;color:${st.red ? '#e55353' : '#fff'}">${st.red ? st.label : 'Занятий нет'}</div><div class="muted mono">${key}</div></div>`;
+      stage.innerHTML = `<div style="height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;"><div style="font-size:18px;font-weight:600;color:${st.red ? '#e55353' : '#fff'}">${escapeHtml(st.red ? st.label : 'Занятий нет')}</div><div class="muted mono">${escapeHtml(key)}</div></div>`;
       return;
     }
 
@@ -249,7 +325,7 @@
         const card = document.createElement('div');
         card.className = 'surface-card';
         card.style.cssText = 'padding:12px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;';
-        card.innerHTML = `<div><strong>${String(idx + 1).padStart(2, '0')} · ${l.subjectName}</strong><div class="muted">${(l.start || '').slice(11, 16)}–${(l.finish || '').slice(11, 16)} · каб. ${l.room || '—'}</div></div><span class="mono">${l.mark || ''}</span>`;
+        card.innerHTML = `<div><strong>${String(idx + 1).padStart(2, '0')} · ${escapeHtml(l.subjectName)}</strong><div class="muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)} · каб. ${escapeHtml(l.room || '—')}</div></div><span class="mono">${escapeHtml(l.mark || '')}</span>`;
         card.onclick = () => selectLessonInspector(l);
         wrap.appendChild(card);
       });
@@ -258,16 +334,16 @@
     }
 
     const rect = stage.getBoundingClientRect();
-    const W = Math.max(480, rect.width || 620);
-    const H = Math.max(380, rect.height || 440);
+    const W = Math.max(280, rect.width || 620);
+    const H = Math.max(rect.height || 440, dayLessons.length * 105);
 
     const pts = dayLessons.map((_, idx) => {
       const t = dayLessons.length === 1 ? 0.5 : idx / (dayLessons.length - 1);
       const lane = idx % 2 === 0 ? 0.30 : 0.68;
       const jitter = ((idx * 37) % 10 - 5) * 0.015;
       return {
-        x: W * (lane + jitter),
-        y: H * (0.16 + t * 0.68),
+        x: Math.max(58, Math.min(W - 58, W * (lane + jitter))),
+        y: 66 + t * Math.max(120, H - 132),
         r: idx === 0 ? 54 : 46
       };
     });
@@ -293,7 +369,7 @@
       const div = document.createElement('div');
       div.className = `bubble-node ${l.id === selectedLessonId ? 'selected' : ''}`;
       div.style.cssText = `width:${p.r * 2}px;height:${p.r * 2}px;left:${p.x - p.r}px;top:${p.y - p.r}px;`;
-      div.innerHTML = `<span class="bubble-num">${String(idx + 1).padStart(2, '0')}</span><span class="bubble-title">${l.subjectName}</span><span class="bubble-meta">${(l.start || '').slice(11, 16)}</span>`;
+      div.innerHTML = `<span class="bubble-num">${String(idx + 1).padStart(2, '0')}</span><span class="bubble-title">${escapeHtml(l.subjectName)}</span><span class="bubble-meta">${formatTimeHm(l.start)}</span>`;
       div.onclick = () => { selectLessonInspector(l); renderLessons(); };
       stage.appendChild(div);
     });
@@ -318,12 +394,12 @@
       card.className = `surface-card hw-card ${h.isDone ? 'done' : ''}`;
       card.innerHTML = `
         <div class="hw-top">
-          <strong>${h.subjectName}</strong>
+          <strong>${escapeHtml(h.subjectName)}</strong>
           <span class="badge">${h.isDone ? 'Готово' : 'Активно'}</span>
         </div>
-        <div class="muted">${h.homework || 'Без описания'}</div>
+        <div class="muted">${escapeHtml(h.homework || 'Без описания')}</div>
         <div class="hw-actions">
-          <span class="mono muted">${h.date}</span>
+          <span class="mono muted">${escapeHtml(h.date)}</span>
           <div style="display:flex;gap:6px;">
             <button class="pill-btn btn-hw-focus">В фокус</button>
             <button class="pill-btn btn-hw-toggle">${h.isDone ? 'Вернуть' : 'Сделано'}</button>
@@ -336,10 +412,18 @@
         switchTab('focus');
       };
       card.querySelector('.btn-hw-toggle').onclick = async () => {
-        const next = !h.isDone;
+        const prev = h.isDone;
+        const next = !prev;
         h.isDone = next;
         renderHomeworks(); renderHome();
-        await window.MySchoolAPI.toggleHomeworkDone(sessionAuth, h.id, next);
+        const ok = await window.MySchoolAPI.toggleHomeworkDone(sessionAuth, h.id, next);
+        if (!ok) {
+          h.isDone = prev;
+          renderHomeworks(); renderHome();
+          openModal('Ошибка', '<p>Не удалось обновить статус домашнего задания.</p>');
+        } else {
+          await window.myschool.writeStore('cache', storeData);
+        }
       };
       list.appendChild(card);
     });
@@ -374,19 +458,20 @@
         const hint = needed === 0 ? `Цель ${goal} достигнута` : (needed != null ? `До ${goal}: ещё ${needed}×«${goal >= 4 ? 5 : 4}» (×${addWeight})` : '—');
         card.innerHTML = `
           <div class="panel-head" style="margin:0;">
-            <strong>${s.subjectName}</strong>
+            <strong>${escapeHtml(s.subjectName)}</strong>
             <span class="mono" style="font-size:15px;font-weight:600;">${curAvg}</span>
           </div>
           <div class="mark-chips">
-            ${simMarks.map((m, idx) => `<span class="mark-chip" data-rm="${idx}" title="Нажмите, чтобы убрать">${m.value}${m.weight > 1 ? '×' + m.weight : ''}</span>`).join('')}
+            ${simMarks.map((m, idx) => `<span class="mark-chip" data-rm="${idx}" title="Нажмите, чтобы убрать">${escapeHtml(m.value)}${m.weight > 1 ? '×' + m.weight : ''}</span>`).join('')}
             <button class="pill-btn" data-add="5">+5</button>
             <button class="pill-btn" data-add="4">+4</button>
           </div>
           <div class="calc-bar">
-            <span class="muted" style="flex:1;">${hint}</span>
+            <span class="muted" style="flex:1;">${escapeHtml(hint)}</span>
             <button class="pill-btn ${goal === 4.5 ? 'active' : ''}" data-goal="4.5">4.5</button>
             <button class="pill-btn ${goal === 4.0 ? 'active' : ''}" data-goal="4.0">4.0</button>
             <button class="pill-btn ${addWeight === 2 ? 'active' : ''}" data-w="2">×2</button>
+            <button class="pill-btn ${addWeight === 3 ? 'active' : ''}" data-w="3">×3</button>
           </div>
         `;
         card.querySelectorAll('[data-rm]').forEach((el) => {
@@ -398,7 +483,13 @@
         card.querySelectorAll('[data-goal]').forEach((el) => {
           el.onclick = () => { goal = Number(el.dataset.goal); redraw(); };
         });
-        card.querySelector('[data-w]').onclick = () => { addWeight = addWeight === 1 ? 2 : 1; redraw(); };
+        card.querySelectorAll('[data-w]').forEach((el) => {
+          el.onclick = () => {
+            const w = Number(el.dataset.w);
+            addWeight = addWeight === w ? 1 : w;
+            redraw();
+          };
+        });
       };
       redraw();
       box.appendChild(card);
@@ -407,8 +498,8 @@
     const datesBox = document.getElementById('marks-dates-list');
     datesBox.innerHTML = (storeData.marks || []).map((m) => `
       <div class="surface-card" style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;">
-        <div><strong>${m.subjectName}</strong><div class="muted">${m.comment || 'Оценка'} · ${m.date}</div></div>
-        <span class="mono" style="font-size:16px;font-weight:600;">${m.value}</span>
+        <div><strong>${escapeHtml(m.subjectName)}</strong><div class="muted">${escapeHtml(m.comment || 'Оценка')} · ${escapeHtml(m.date)}</div></div>
+        <span class="mono" style="font-size:16px;font-weight:600;">${escapeHtml(m.value)}</span>
       </div>
     `).join('') || '<div class="muted">Оценок пока нет</div>';
   }
@@ -416,17 +507,17 @@
   function renderProfileAndBells() {
     const prof = storeData.profile || {};
     document.getElementById('profile-summary').innerHTML = `
-      <div><strong>Ученик:</strong> ${prof.name || '—'}</div>
-      <div><strong>Класс:</strong> ${prof.className || '—'}</div>
-      <div><strong>Школа:</strong> ${prof.school || '—'}</div>
+      <div><strong>Ученик:</strong> ${escapeHtml(prof.name || '—')}</div>
+      <div><strong>Класс:</strong> ${escapeHtml(prof.className || '—')}</div>
+      <div><strong>Школа:</strong> ${escapeHtml(prof.school || '—')}</div>
       <div class="muted">Уроков в кэше: ${storeData.lessons.length} · Заданий: ${storeData.homeworks.length} · Оценок: ${storeData.marks.length}</div>
     `;
     const editor = document.getElementById('bells-editor');
     editor.innerHTML = bells.map((b, i) => `
       <div class="bell-row">
         <span class="mono muted">Урок ${b.num}</span>
-        <input class="bell-start" data-i="${i}" value="${b.start}" />
-        <input class="bell-end" data-i="${i}" value="${b.end}" />
+        <input class="bell-start" data-i="${i}" value="${escapeHtml(b.start)}" />
+        <input class="bell-end" data-i="${i}" value="${escapeHtml(b.end)}" />
       </div>
     `).join('');
   }
@@ -440,7 +531,7 @@
         <div class="setting-row"><span>Маскот Люм в боковой панели</span><label class="switch"><input type="checkbox" id="s-mascot" ${cfg.showMascot ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="setting-row"><span>Сворачивать в трей при закрытии</span><label class="switch"><input type="checkbox" id="s-tray" ${cfg.minimizeToTray ? 'checked' : ''}><span class="switch-track"></span></label></div>
       `;
-      box.querySelectorAll('[data-lv]').forEach((b) => { b.onclick = () => { cfg.lessonsView = b.dataset.lv; saveCfg(); renderSettingsDetail(); renderLessons(); }; });
+      box.querySelectorAll('[data-lv]').forEach((b) => { b.onclick = () => { cfg.lessonsView = b.dataset.lv; saveCfg(); applyClasses(); renderSettingsDetail(); renderLessons(); }; });
       document.getElementById('s-mascot').onchange = (e) => { cfg.showMascot = e.target.checked; document.getElementById('sidebar-mascot-card').classList.toggle('hidden', !cfg.showMascot); saveCfg(); };
       document.getElementById('s-tray').onchange = (e) => { cfg.minimizeToTray = e.target.checked; saveCfg(); };
     } else if (activeSettingsCat === 'effects') {
@@ -452,31 +543,45 @@
         <div class="setting-row"><span>Профиль производительности</span><div class="segmented segmented-sm"><button class="seg-btn ${cfg.performance === 'AUTO' ? 'active' : ''}" data-pf="AUTO">Авто</button><button class="seg-btn ${cfg.performance === 'HIGH' ? 'active' : ''}" data-pf="HIGH">Макс</button><button class="seg-btn ${cfg.performance === 'ECO' ? 'active' : ''}" data-pf="ECO">Эко</button></div></div>
       `;
       document.getElementById('s-glass').onchange = (e) => { cfg.effects.liquidGlassEnabled = e.target.checked; document.body.classList.toggle('glass-on', e.target.checked); saveCfg(); };
-      document.getElementById('s-anim').onchange = (e) => { cfg.effects.animationsEnabled = e.target.checked; saveCfg(); };
+      document.getElementById('s-anim').onchange = (e) => { cfg.effects.animationsEnabled = e.target.checked; syncWeatherLoop(); saveCfg(); };
       document.getElementById('s-bh').onchange = (e) => { cfg.effects.blackHoleStarsEnabled = e.target.checked; saveCfg(); };
-      box.querySelectorAll('[data-pf]').forEach((b) => { b.onclick = () => { cfg.performance = b.dataset.pf; saveCfg(); renderSettingsDetail(); }; });
+      box.querySelectorAll('[data-pf]').forEach((b) => { b.onclick = () => { cfg.performance = b.dataset.pf; syncWeatherLoop(); saveCfg(); renderSettingsDetail(); }; });
     } else if (activeSettingsCat === 'weather') {
       box.innerHTML = `
         <h3>Погода поверх интерфейса</h3>
         <div class="setting-row"><span>Тип частиц</span><div class="segmented segmented-sm">${[['off', 'Выкл'], ['snow', 'Снег'], ['rain', 'Дождь'], ['sakura', 'Сакура']].map(([k, l]) => `<button class="seg-btn ${cfg.weather.type === k ? 'active' : ''}" data-wt="${k}">${l}</button>`).join('')}</div></div>
-        <div class="setting-row"><span>Количество (${cfg.weather.count})</span><input type="range" id="w-cnt" min="10" max="120" value="${cfg.weather.count}"></div>
-        <div class="setting-row"><span>Скорость (${cfg.weather.speed.toFixed(1)}×)</span><input type="range" id="w-spd" min="0.3" max="2.5" step="0.1" value="${cfg.weather.speed}"></div>
+        <div class="setting-row"><span>Количество (<span id="w-cnt-val">${cfg.weather.count}</span>)</span><input type="range" id="w-cnt" min="10" max="120" value="${cfg.weather.count}"></div>
+        <div class="setting-row"><span>Скорость (<span id="w-spd-val">${cfg.weather.speed.toFixed(1)}</span>×)</span><input type="range" id="w-spd" min="0.3" max="2.5" step="0.1" value="${cfg.weather.speed}"></div>
       `;
-      box.querySelectorAll('[data-wt]').forEach((b) => { b.onclick = () => { cfg.weather.type = b.dataset.wt; saveCfg(); renderSettingsDetail(); }; });
-      document.getElementById('w-cnt').oninput = (e) => { cfg.weather.count = Number(e.target.value); saveCfg(); renderSettingsDetail(); };
-      document.getElementById('w-spd').oninput = (e) => { cfg.weather.speed = Number(e.target.value); saveCfg(); renderSettingsDetail(); };
+      box.querySelectorAll('[data-wt]').forEach((b) => { b.onclick = () => { cfg.weather.type = b.dataset.wt; saveCfg(); syncWeatherLoop(); renderSettingsDetail(); }; });
+      document.getElementById('w-cnt').oninput = (e) => {
+        cfg.weather.count = Number(e.target.value);
+        document.getElementById('w-cnt-val').textContent = String(cfg.weather.count);
+      };
+      document.getElementById('w-cnt').onchange = () => saveCfg();
+      document.getElementById('w-spd').oninput = (e) => {
+        cfg.weather.speed = Number(e.target.value);
+        document.getElementById('w-spd-val').textContent = cfg.weather.speed.toFixed(1);
+      };
+      document.getElementById('w-spd').onchange = () => saveCfg();
     } else if (activeSettingsCat === 'network') {
       box.innerHTML = `
         <h3>Сеть, VPN и фоновая синхронизация</h3>
         <div class="setting-row"><span>Маршрут</span><div class="segmented segmented-sm">${[['AUTO', 'Авто'], ['VPN_COMPAT', 'VPN'], ['CUSTOM_PROXY', 'Прокси']].map(([k, l]) => `<button class="seg-btn ${cfg.network.routeMode === k ? 'active' : ''}" data-rt="${k}">${l}</button>`).join('')}</div></div>
-        <div class="setting-row"><span>Хост прокси</span><input id="n-host" value="${cfg.network.proxyHost || ''}" placeholder="127.0.0.1"></div>
-        <div class="setting-row"><span>Порт прокси</span><input id="n-port" type="number" value="${cfg.network.proxyPort || 8080}" style="width:110px;"></div>
-        <div class="setting-row"><span>Интервал фоновой проверки (${cfg.network.bgSyncMinutes} мин)</span><input type="range" id="n-bg" min="2" max="30" value="${cfg.network.bgSyncMinutes}"></div>
+        <div class="setting-row"><span>Хост прокси</span><input id="n-host" value="${escapeHtml(cfg.network.proxyHost || '')}" placeholder="127.0.0.1"></div>
+        <div class="setting-row"><span>Порт прокси</span><input id="n-port" type="number" min="1" max="65535" value="${Number(cfg.network.proxyPort) || 8080}" style="width:110px;"></div>
+        <div class="setting-row"><span>Использовать SOCKS5 вместо HTTP</span><label class="switch"><input type="checkbox" id="n-socks" ${cfg.network.proxyIsSocks ? 'checked' : ''}><span class="switch-track"></span></label></div>
+        <div class="setting-row"><span>Интервал фоновой проверки (<span id="n-bg-val">${cfg.network.bgSyncMinutes}</span> мин)</span><input type="range" id="n-bg" min="2" max="30" value="${cfg.network.bgSyncMinutes}"></div>
       `;
       box.querySelectorAll('[data-rt]').forEach((b) => { b.onclick = () => { cfg.network.routeMode = b.dataset.rt; window.myschool.setProxy(cfg.network); saveCfg(); renderSettingsDetail(); }; });
-      document.getElementById('n-host').onchange = (e) => { cfg.network.proxyHost = e.target.value; window.myschool.setProxy(cfg.network); saveCfg(); };
-      document.getElementById('n-port').onchange = (e) => { cfg.network.proxyPort = Number(e.target.value) || 8080; window.myschool.setProxy(cfg.network); saveCfg(); };
-      document.getElementById('n-bg').oninput = (e) => { cfg.network.bgSyncMinutes = Number(e.target.value); saveCfg(); restartBgSync(); renderSettingsDetail(); };
+      document.getElementById('n-host').onchange = (e) => { cfg.network.proxyHost = e.target.value.trim(); window.myschool.setProxy(cfg.network); saveCfg(); };
+      document.getElementById('n-port').onchange = (e) => { cfg.network.proxyPort = Math.max(1, Math.min(65535, Number(e.target.value) || 8080)); window.myschool.setProxy(cfg.network); saveCfg(); };
+      document.getElementById('n-socks').onchange = (e) => { cfg.network.proxyIsSocks = e.target.checked; window.myschool.setProxy(cfg.network); saveCfg(); };
+      document.getElementById('n-bg').oninput = (e) => {
+        cfg.network.bgSyncMinutes = Number(e.target.value);
+        document.getElementById('n-bg-val').textContent = String(cfg.network.bgSyncMinutes);
+      };
+      document.getElementById('n-bg').onchange = () => { saveCfg(); restartBgSync(); };
     } else {
       box.innerHTML = `
         <h3>Конфиги JSON и горячие клавиши</h3>
@@ -485,19 +590,25 @@
           <button id="c-import" class="btn-secondary">Применить JSON из поля</button>
           <button id="c-reset" class="btn-secondary">Сбросить настройки</button>
         </div>
-        <textarea id="c-json" rows="6" class="mono" placeholder="Вставьте JSON конфига...">${JSON.stringify(cfg, null, 2)}</textarea>
+        <textarea id="c-json" rows="6" class="mono" placeholder="Вставьте JSON конфига..."></textarea>
         <div class="muted">Горячие клавиши: Ctrl+K — быстрый поиск · 1–6 — переключение вкладок</div>
       `;
+      document.getElementById('c-json').value = JSON.stringify(cfg, null, 2);
       document.getElementById('c-export').onclick = () => { navigator.clipboard.writeText(JSON.stringify(cfg, null, 2)); openModal('Конфиг JSON', '<p>Скопировано в буфер обмена.</p>'); };
       document.getElementById('c-import').onclick = () => {
         try {
           const parsed = JSON.parse(document.getElementById('c-json').value);
-          cfg = Object.assign({}, DEFAULT_CFG, parsed);
-          saveCfg(); applyClasses(); renderSettingsDetail();
+          cfg = mergeConfig(DEFAULT_CFG, parsed);
+          window.myschool.setProxy(cfg.network);
+          saveCfg(); applyClasses(); syncWeatherLoop(); renderSettingsDetail(); renderLessons();
           openModal('Конфиг применён', '<p>Настройки обновлены.</p>');
         } catch { openModal('Ошибка JSON', '<p>Проверьте корректность формата JSON.</p>'); }
       };
-      document.getElementById('c-reset').onclick = () => { cfg = JSON.parse(JSON.stringify(DEFAULT_CFG)); saveCfg(); applyClasses(); renderSettingsDetail(); };
+      document.getElementById('c-reset').onclick = () => {
+        cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
+        window.myschool.setProxy(cfg.network);
+        saveCfg(); applyClasses(); syncWeatherLoop(); renderSettingsDetail(); renderLessons();
+      };
     }
   }
 
@@ -505,31 +616,60 @@
   function applyClasses() {
     document.body.classList.toggle('glass-on', Boolean(cfg.effects.liquidGlassEnabled));
     document.getElementById('sidebar-mascot-card').classList.toggle('hidden', !cfg.showMascot);
+    document.querySelectorAll('#lessons-view-seg .seg-btn').forEach((x) => {
+      x.classList.toggle('active', x.dataset.view === cfg.lessonsView);
+    });
+  }
+
+  let weatherRaf = null;
+  let weatherCtx = null;
+  let weatherCanvas = null;
+  let weatherDrops = null;
+
+  function shouldRunWeather() {
+    return cfg.weather.type !== 'off' && cfg.effects.animationsEnabled && cfg.performance !== 'ECO';
+  }
+
+  function syncWeatherLoop() {
+    if (!weatherCanvas || !weatherCtx) return;
+    if (shouldRunWeather()) {
+      if (!weatherRaf) weatherRaf = requestAnimationFrame(tickWeather);
+    } else {
+      if (weatherRaf) {
+        cancelAnimationFrame(weatherRaf);
+        weatherRaf = null;
+      }
+      weatherCtx.clearRect(0, 0, weatherCanvas.width, weatherCanvas.height);
+    }
+  }
+
+  function tickWeather() {
+    weatherRaf = null;
+    if (!shouldRunWeather()) {
+      weatherCtx.clearRect(0, 0, weatherCanvas.width, weatherCanvas.height);
+      return;
+    }
+    weatherCtx.clearRect(0, 0, weatherCanvas.width, weatherCanvas.height);
+    const cap = Math.min(weatherDrops.length, cfg.weather.count || 48);
+    weatherCtx.fillStyle = cfg.weather.type === 'sakura' ? 'rgba(255,220,235,0.72)' : 'rgba(255,255,255,0.68)';
+    for (let i = 0; i < cap; i++) {
+      const d = weatherDrops[i];
+      d.y = (d.y + d.vy * (cfg.weather.speed || 1) * (cfg.weather.type === 'rain' ? 3 : 1)) % 1.02;
+      const x = d.x * weatherCanvas.width, y = d.y * weatherCanvas.height;
+      if (cfg.weather.type === 'rain') weatherCtx.fillRect(x, y, 1.2, 13);
+      else { weatherCtx.beginPath(); weatherCtx.arc(x, y, 2.2, 0, Math.PI * 2); weatherCtx.fill(); }
+    }
+    weatherRaf = requestAnimationFrame(tickWeather);
   }
 
   function startWeatherLoop() {
-    const canvas = document.getElementById('weather-canvas');
-    const ctx = canvas.getContext('2d');
-    const drops = Array.from({ length: 120 }, () => ({ x: Math.random(), y: Math.random(), vy: 0.002 + Math.random() * 0.004 }));
-    const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+    weatherCanvas = document.getElementById('weather-canvas');
+    weatherCtx = weatherCanvas.getContext('2d');
+    weatherDrops = Array.from({ length: 120 }, () => ({ x: Math.random(), y: Math.random(), vy: 0.002 + Math.random() * 0.004 }));
+    const resize = () => { weatherCanvas.width = window.innerWidth; weatherCanvas.height = window.innerHeight; };
     resize();
     window.addEventListener('resize', resize);
-    const tick = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (cfg.weather.type !== 'off' && cfg.effects.animationsEnabled && cfg.performance !== 'ECO') {
-        const cap = Math.min(drops.length, cfg.weather.count || 48);
-        ctx.fillStyle = cfg.weather.type === 'sakura' ? 'rgba(255,220,235,0.72)' : 'rgba(255,255,255,0.68)';
-        for (let i = 0; i < cap; i++) {
-          const d = drops[i];
-          d.y = (d.y + d.vy * (cfg.weather.speed || 1) * (cfg.weather.type === 'rain' ? 3 : 1)) % 1.02;
-          const x = d.x * canvas.width, y = d.y * canvas.height;
-          if (cfg.weather.type === 'rain') ctx.fillRect(x, y, 1.2, 13);
-          else { ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill(); }
-        }
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    syncWeatherLoop();
   }
 
   function restartBgSync() {
@@ -538,12 +678,13 @@
     const ms = Math.max(2, cfg.network.bgSyncMinutes || 5) * 60000;
     bgTimer = setInterval(async () => {
       try {
-        const fresh = await window.MySchoolAPI.fetchLiveData(sessionAuth);
+        const fresh = await window.MySchoolAPI.fetchLiveData(sessionAuth, { data: storeData });
         if (fresh.marks.length > storeData.marks.length) {
           window.myschool.notify('Новые оценки', `Получено оценок: ${fresh.marks.length - storeData.marks.length}`);
         }
         storeData = fresh;
         await window.myschool.writeStore('cache', storeData);
+        document.getElementById('offline-badge').classList.add('hidden');
         renderHome(); renderLessons(); renderHomeworks(); renderSubjectsAndDates();
         const now = new Date();
         document.getElementById('sync-status').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -581,7 +722,7 @@
     hits.slice(0, 12).forEach((h) => {
       const div = document.createElement('div');
       div.className = 'cmd-item';
-      div.innerHTML = `<span>${h.title}</span><span class="muted">${h.meta}</span>`;
+      div.innerHTML = `<span>${escapeHtml(h.title)}</span><span class="muted">${escapeHtml(h.meta)}</span>`;
       div.onclick = () => { closeCmdPalette(); h.run(); };
       box.appendChild(div);
     });
@@ -596,17 +737,24 @@
     document.getElementById('loading-fact').textContent = FACTS[Math.floor(Math.random() * FACTS.length)];
     document.getElementById('loading-bar').style.width = '50%';
 
+    const cached = auth.demo ? null : await window.myschool.readStore('cache');
     try {
-      storeData = auth.demo ? window.MySchoolAPI.buildDemoData() : await window.MySchoolAPI.fetchLiveData(auth);
+      storeData = auth.demo ? window.MySchoolAPI.buildDemoData() : await window.MySchoolAPI.fetchLiveData(auth, { data: cached });
       await window.myschool.writeStore('cache', storeData);
       document.getElementById('offline-badge').classList.add('hidden');
-    } catch {
-      const cached = await window.myschool.readStore('cache');
-      if (cached) {
+    } catch (err) {
+      if (cached && Array.isArray(cached.lessons)) {
         storeData = cached;
         document.getElementById('offline-badge').classList.remove('hidden');
       } else {
-        storeData = window.MySchoolAPI.buildDemoData();
+        clearInterval(dotTimer);
+        sessionAuth = null;
+        await window.myschool.writeStore('auth', null);
+        showView('view-login');
+        const errEl = document.getElementById('login-error');
+        errEl.textContent = `Не удалось войти: ${err && err.message ? err.message : 'ошибка сети'}`;
+        errEl.classList.remove('hidden');
+        return;
       }
     }
 
@@ -637,7 +785,7 @@
           dr.classList.remove('hidden');
           document.getElementById('solar-drawer-title').textContent = planet.name;
           document.getElementById('solar-drawer-body').innerHTML = mark
-            ? `<p><strong>${mark.subjectName}</strong></p><p>Оценка: <strong>${mark.value}</strong> (×${mark.weight})</p><p class="muted">${mark.comment || ''}</p>`
+            ? `<p><strong>${escapeHtml(mark.subjectName)}</strong></p><p>Оценка: <strong>${escapeHtml(mark.value)}</strong> (×${Number(mark.weight) || 1})</p><p class="muted">${escapeHtml(mark.comment || '')}</p>`
             : '<p class="muted">Оценок за этот период на планете нет</p>';
         }
       );
@@ -646,25 +794,42 @@
       document.getElementById('solar-reset').onclick = () => solarHandle.reset();
       document.getElementById('solar-drawer-close').onclick = () => document.getElementById('solar-drawer').classList.add('hidden');
     }
+    syncSolarActive();
   }
 
   // Controls
   document.getElementById('btn-min').onclick = () => window.myschool.minimize();
   document.getElementById('btn-max').onclick = () => window.myschool.maximize();
   document.getElementById('btn-close').onclick = () => window.myschool.close();
-  document.getElementById('btn-sync').onclick = () => sessionAuth && enterApp(sessionAuth);
+  document.getElementById('btn-sync').onclick = () => {
+    if (sessionAuth && document.getElementById('view-main').classList.contains('active')) enterApp(sessionAuth);
+  };
   document.getElementById('btn-logout').onclick = async () => {
     sessionAuth = null;
     if (bgTimer) clearInterval(bgTimer);
+    storeData = { profile: {}, lessons: [], homeworks: [], marks: [], subjectMarks: [], holidays: [] };
+    selectedLessonId = null;
+    document.getElementById('offline-badge').classList.add('hidden');
+    document.getElementById('solar-drawer').classList.add('hidden');
+    switchTab('home');
+    if (solarHandle) solarHandle.setActive(false);
     await window.myschool.writeStore('auth', null);
+    await window.myschool.writeStore('cache', null);
     showView('view-login');
   };
+
+  const syncLoginPlatformUi = () => {
+    const passBtn = document.getElementById('login-password');
+    if (passBtn) passBtn.classList.toggle('hidden', loginDiary === 'mes');
+  };
+  syncLoginPlatformUi();
 
   document.querySelectorAll('#login-platform-seg .seg-btn').forEach((b) => {
     b.onclick = () => {
       document.querySelectorAll('#login-platform-seg .seg-btn').forEach((x) => x.classList.remove('active'));
       b.classList.add('active');
       loginDiary = b.dataset.diary;
+      syncLoginPlatformUi();
     };
   });
 
@@ -673,7 +838,14 @@
     errEl.classList.add('hidden');
     const res = await window.myschool.openOAuth(loginDiary, mode);
     if (res && res.ok && res.token) {
-      enterApp({ demo: false, diary: loginDiary, token: res.token });
+      enterApp({
+        demo: false,
+        diary: loginDiary,
+        token: res.token,
+        refreshToken: res.refreshToken || '',
+        clientId: res.clientId || '',
+        clientSecret: res.clientSecret || ''
+      });
     } else if (res && res.error) {
       errEl.textContent = res.error;
       errEl.classList.remove('hidden');
@@ -717,7 +889,7 @@
       document.querySelectorAll('.marks-subpane').forEach((p) => p.classList.remove('active'));
       b.classList.add('active');
       document.getElementById(`marks-sub-${b.dataset.sub}`).classList.add('active');
-      if (b.dataset.sub === 'solar') window.dispatchEvent(new Event('resize'));
+      syncSolarActive();
     };
   });
 
@@ -759,27 +931,59 @@
   document.getElementById('bells-save').onclick = () => {
     const starts = document.querySelectorAll('.bell-start');
     const ends = document.querySelectorAll('.bell-end');
-    bells = bells.map((b, i) => ({ num: b.num, start: starts[i].value, end: ends[i].value }));
+    const hhmmRe = /^([01]?\d|2[0-3]):[0-5]\d$/;
+    const nextBells = [];
+    for (let i = 0; i < bells.length; i++) {
+      const s = starts[i].value.trim();
+      const e = ends[i].value.trim();
+      if (!hhmmRe.test(s) || !hhmmRe.test(e) || parseMin(s) >= parseMin(e)) {
+        openModal('Ошибка формата', `<p>Проверьте время для урока ${bells[i].num} (формат ЧЧ:ММ, начало раньше конца).</p>`);
+        return;
+      }
+      nextBells.push({ num: bells[i].num, start: s, end: e });
+    }
+    bells = nextBells;
     window.myschool.writeStore('bells', bells);
     openModal('Звонки сохранены', '<p>Расписание звонков обновлено.</p>');
   };
 
-  // Command palette + keyboard shortcuts
-  document.getElementById('btn-cmd-palette').onclick = openCmdPalette;
+  // Command palette + keyboard shortcuts + resize relayout
+  let lessonsResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (document.getElementById('tab-lessons').classList.contains('active')) {
+      clearTimeout(lessonsResizeTimer);
+      lessonsResizeTimer = setTimeout(renderLessons, 100);
+    }
+  });
+  document.getElementById('btn-cmd-palette').onclick = () => {
+    if (document.getElementById('view-main').classList.contains('active')) openCmdPalette();
+  };
   document.getElementById('cmd-input').oninput = (e) => renderCmdResults(e.target.value);
   document.getElementById('cmd-palette').onclick = (e) => { if (e.target.id === 'cmd-palette') closeCmdPalette(); };
   window.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdPalette(); }
-    if (e.key === 'Escape') closeCmdPalette();
-    if (!document.activeElement || !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+    const isMain = document.getElementById('view-main').classList.contains('active');
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (!isMain) return;
+      e.preventDefault();
+      openCmdPalette();
+      return;
+    }
+    if (e.key === 'Escape') {
+      closeCmdPalette();
+      document.getElementById('detail-modal').classList.add('hidden');
+      document.getElementById('solar-drawer').classList.add('hidden');
+      return;
+    }
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && (!document.activeElement || !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName))) {
       const map = { '1': 'home', '2': 'lessons', '3': 'homeworks', '4': 'marks', '5': 'focus', '6': 'settings' };
-      if (map[e.key] && document.getElementById('view-main').classList.contains('active')) switchTab(map[e.key]);
+      if (map[e.key] && isMain) switchTab(map[e.key]);
     }
   });
 
   (async function init() {
     const savedCfg = await window.myschool.readStore('config');
-    if (savedCfg) cfg = Object.assign({}, DEFAULT_CFG, savedCfg);
+    if (savedCfg) cfg = mergeConfig(DEFAULT_CFG, savedCfg);
+    await window.myschool.setProxy(cfg.network);
     const savedNotes = await window.myschool.readStore('notes');
     if (savedNotes) notesMap = savedNotes;
     const savedBells = await window.myschool.readStore('bells');
@@ -789,11 +993,20 @@
     startWeatherLoop();
     updateClocks();
 
+    const getMainLumMood = () => {
+      if (Date.now() < mascotDizzyUntil) return 'DIZZY';
+      return focusRunning ? 'FOCUSED' : 'IDLE';
+    };
     window.MascotLum.mountLum(document.getElementById('login-mascot'), () => 'IDLE');
     window.MascotLum.mountLum(document.getElementById('loading-mascot'), () => 'FOCUSED');
-    window.MascotLum.mountLum(document.getElementById('focus-mascot'), () => (focusRunning ? 'FOCUSED' : 'IDLE'));
-    window.MascotLum.mountLum(document.getElementById('sidebar-lum'), () => (focusRunning ? 'FOCUSED' : 'IDLE'), (q) => {
+    window.MascotLum.mountLum(document.getElementById('focus-mascot'), getMainLumMood);
+    const sidebarLum = window.MascotLum.mountLum(document.getElementById('sidebar-lum'), getMainLumMood, (q, taps) => {
       document.getElementById('sidebar-lum-quip').textContent = q;
+      if (taps % 5 === 0) {
+        mascotDizzyUntil = Date.now() + 3000;
+        if (sidebarLum) sidebarLum.refresh();
+        setTimeout(() => { if (sidebarLum) sidebarLum.refresh(); }, 3100);
+      }
     });
 
     const savedAuth = await window.myschool.readStore('auth');

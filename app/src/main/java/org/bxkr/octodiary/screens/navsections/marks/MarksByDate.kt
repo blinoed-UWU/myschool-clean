@@ -22,7 +22,8 @@ import org.bxkr.octodiary.contentDependentActionLive
 import org.bxkr.octodiary.formatToDay
 import org.bxkr.octodiary.models.marklistdate.Mark
 import org.bxkr.octodiary.parseFromDay
-import org.bxkr.octodiary.parseSimpleLongDate
+import org.bxkr.octodiary.parseFromDayOrNull
+import org.bxkr.octodiary.parseSimpleLongDateOrNull
 
 @Composable
 fun MarksByDate() {
@@ -30,17 +31,18 @@ fun MarksByDate() {
     LaunchedEffect(Unit) {
         contentDependentActionLive.postValue { DateMarkFilter(state = filterState) }
     }
-    val daySplitMarks = remember(DataService.marksDate, filterState.value) {
-        DataService.marksDate.payload.sortedByDescending {
+    val payload = if (DataService.hasMarksDate) DataService.marksDate.payload else emptyList()
+    val daySplitMarks = remember(payload, filterState.value) {
+        payload.sortedByDescending {
             when (filterState.value) {
-                DateMarkFilterType.ByUpdated -> it.updatedAt.parseSimpleLongDate()
-                DateMarkFilterType.ByLessonDate -> it.lessonDate.parseFromDay()
+                DateMarkFilterType.ByUpdated -> it.updatedAt.parseSimpleLongDateOrNull()?.time ?: 0L
+                DateMarkFilterType.ByLessonDate -> it.lessonDate.parseFromDayOrNull()?.time ?: 0L
             }
         }.fold(mutableListOf<MutableList<Mark>>()) { sum, it ->
             val shouldSplit = if (sum.isEmpty()) true else when (filterState.value) {
                 DateMarkFilterType.ByUpdated -> {
-                    sum.last().first().updatedAt.parseSimpleLongDate().formatToDay() !=
-                        it.updatedAt.parseSimpleLongDate().formatToDay()
+                    (sum.last().first().updatedAt.parseSimpleLongDateOrNull()?.formatToDay() ?: "") !=
+                        (it.updatedAt.parseSimpleLongDateOrNull()?.formatToDay() ?: "")
                 }
                 DateMarkFilterType.ByLessonDate -> {
                     sum.last().first().lessonDate != it.lessonDate
@@ -54,7 +56,10 @@ fun MarksByDate() {
             sum
         }
     }
-    LazyColumn(Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp)) {
+    LazyColumn(
+        modifier = Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 100.dp)
+    ) {
         items(daySplitMarks) {
             MarkDay(marks = it, filterState)
         }

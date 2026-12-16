@@ -29,12 +29,14 @@ jobs:
         working-directory: desktop
         run: |
           npm install --no-audit --no-fund
+          xvfb-run -a npx electron . --smoke-test
           npm run build:linux
       - name: Upload AppImage to Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
           gh release upload "$TAG" desktop/dist/*.AppImage --clobber
 
   windows-exe:
@@ -58,6 +60,10 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         shell: pwsh
         run: |
+          gh release view "$env:TAG" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:TAG" --title "$env:TAG" --generate-notes
+          }
           $files = Get-ChildItem -Path "desktop/dist/*.exe"
           foreach ($f in $files) {
             gh release upload "$env:TAG" $f.FullName --clobber

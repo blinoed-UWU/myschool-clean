@@ -545,6 +545,70 @@ class CoreLogicTest {
         assertEquals(false, parsed.showMascot)
     }
 
+    @Test
+    fun customizationPrefs_partialAndNullJsonCoalescesWithoutNpe() {
+        val partial = CustomizationPrefs.importFromJson("""{"lessonsViewMode":"LIST"}""")
+        assertNotNull(partial)
+        assertEquals(LessonsViewMode.LIST, partial!!.lessonsViewMode)
+        assertEquals(NetworkRouteMode.AUTO, partial.network.routeMode)
+        assertEquals(true, partial.effects.gyroscopeEnabled)
+        assertEquals(WeatherType.OFF, partial.weather.type)
+        assertEquals(PerformanceProfile.AUTO, partial.performanceProfile)
+        assertTrue(partial.elementOverrides.isEmpty())
+        assertTrue(partial.drawnPolygon.isEmpty())
+
+        val nullHeavy = CustomizationPrefs.importFromJson(
+            """{"weather":null,"effects":null,"network":{"proxyPort":999999,"bgSyncIntervalMinutes":0},"elementOverrides":null,"drawnPolygon":null}"""
+        )
+        assertNotNull(nullHeavy)
+        assertEquals(WeatherType.OFF, nullHeavy!!.weather.type)
+        assertEquals(true, nullHeavy.effects.liquidGlassEnabled)
+        assertEquals(65535, nullHeavy.network.proxyPort)
+        assertEquals(1, nullHeavy.network.bgSyncIntervalMinutes)
+        assertTrue(nullHeavy.elementOverrides.isEmpty())
+        assertTrue(nullHeavy.drawnPolygon.isEmpty())
+    }
+
+    @Test
+    fun solarSystemClusters_mapsTenSubjectsStrictlyToEightRenderedPlanets() {
+        val marks = (1..10).map { idx ->
+            sampleMark(
+                id = idx.toLong(),
+                subjectId = idx.toLong(),
+                subjectName = "Предмет $idx",
+                value = "5",
+                updated = "2026-09-14T10:0$idx:00Z"
+            )
+        }
+        val clusters = org.bxkr.octodiary.screens.navsections.marks.buildSolarSystemClusters(marks, seed = 202607L)
+        assertEquals(10, clusters.size)
+        assertTrue(clusters.none { it.planet == org.bxkr.octodiary.screens.navsections.marks.SolarPlanet.Pluto })
+        assertEquals(10, clusters.sumOf { it.marks.size })
+    }
+
+    @Test
+    fun bellCountdown_handlesEarlyMorningPreLessonBreakAndAfterSchool() {
+        val bells = LocalNotesStore.defaultBells()
+        val early = computeBellCountdown(6 * 60, bells)
+        assertEquals("Первый урок в 08:30", early.labelRu)
+
+        val soon = computeBellCountdown(8 * 60 + 10, bells)
+        assertEquals("До 1 урока 20 мин", soon.labelRu)
+        assertTrue(soon.active)
+
+        val inLesson = computeBellCountdown(8 * 60 + 45, bells)
+        assertTrue(inLesson.active && !inLesson.isBreak)
+        assertEquals(1, inLesson.slotNumber)
+
+        val onBreak = computeBellCountdown(9 * 60 + 20, bells)
+        assertTrue(onBreak.active && onBreak.isBreak)
+        assertEquals(2, onBreak.slotNumber)
+
+        val done = computeBellCountdown(17 * 60, bells)
+        assertFalse(done.active)
+        assertEquals("Звонки на сегодня завершены", done.labelRu)
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

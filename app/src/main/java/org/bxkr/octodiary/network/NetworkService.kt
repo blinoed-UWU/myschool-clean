@@ -73,9 +73,13 @@ object NetworkService {
     @Volatile
     private var sharedClient: OkHttpClient = buildHttpClient(NetworkSyncConfig())
 
+    fun activeClient(): OkHttpClient = sharedClient
+
     fun applyNetworkConfig(config: NetworkSyncConfig) {
+        val oldClient = sharedClient
         activeNetworkConfig = config
         sharedClient = buildHttpClient(config)
+        runCatching { oldClient.connectionPool().evictAll() }
     }
 
     private fun buildHttpClient(config: NetworkSyncConfig): OkHttpClient {
@@ -95,6 +99,11 @@ object NetworkService {
             .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 val req = chain.request()
+                val isIdempotent = req.method().equals("GET", ignoreCase = true) ||
+                    req.method().equals("HEAD", ignoreCase = true)
+                if (!isIdempotent) {
+                    return@addInterceptor chain.proceed(req)
+                }
                 var lastEx: IOException? = null
                 for (attempt in 0..1) {
                     try {
@@ -117,7 +126,7 @@ object NetworkService {
                 val port = config.proxyPort.coerceIn(1, 65535)
                 if (host.isNotEmpty()) {
                     val type = if (config.proxyIsSocks) Proxy.Type.SOCKS else Proxy.Type.HTTP
-                    builder.proxy(Proxy(type, InetSocketAddress(host, port)))
+                    builder.proxy(Proxy(type, InetSocketAddress.createUnresolved(host, port)))
                 }
             }
         }
@@ -128,7 +137,7 @@ object NetworkService {
     private inline fun <reified T> baseApiConstructor(baseUrl: String): T {
         val retrofit = Retrofit.Builder()
             .baseUrl(baseUrl)
-            .client(sharedClient)
+            .callFactory { request -> sharedClient.newCall(request) }
             .addConverterFactory(ScalarsConverterFactory.create())
             .addConverterFactory(GsonConverterFactory.create())
             .build()

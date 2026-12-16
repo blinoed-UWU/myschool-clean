@@ -75,13 +75,17 @@
 
     if (!frontHalf) {
       // Anti-solar shadow on rear ring
-      const sAng = Math.atan2(-sunUy, -sunUx);
-      ctx.strokeStyle = '#000';
-      ctx.globalAlpha = 0.72;
-      ctx.lineWidth = Math.max(2, pr * 0.30);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, outerRx, outerRy, 0, Math.max(Math.PI, sAng - 0.35), Math.min(Math.PI * 2, sAng + 0.35));
-      ctx.stroke();
+      const sAng = ((Math.atan2(-sunUy, -sunUx) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      const sStart = Math.max(Math.PI, sAng - 0.35);
+      const sEnd = Math.min(Math.PI * 2, sAng + 0.35);
+      if (sEnd > sStart) {
+        ctx.strokeStyle = '#000';
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = Math.max(2, pr * 0.30);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, outerRx, outerRy, 0, sStart, sEnd);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -212,7 +216,12 @@
       zoom = Math.max(0.55, Math.min(10.0, zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
     }, { passive: false });
 
+    let isActive = false;
+    let rafId = null;
+
     function frame() {
+      rafId = null;
+      if (!isActive) return;
       const cfg = getConfig();
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = canvas.width / dpr, h = canvas.height / dpr;
@@ -318,11 +327,30 @@
       }
 
       hud.textContent = `Азимут ${Math.round(((yaw % 360) + 360) % 360)} deg | Наклон ${Math.round(pitch)} deg | ${zoom.toFixed(1)}x`;
-      requestAnimationFrame(frame);
+      if (isActive) {
+        rafId = requestAnimationFrame(frame);
+      }
     }
-    requestAnimationFrame(frame);
+
+    function setActive(active) {
+      const next = Boolean(active);
+      if (next === isActive) {
+        if (next) resize();
+        return;
+      }
+      isActive = next;
+      if (isActive) {
+        resize();
+        if (!rafId) rafId = requestAnimationFrame(frame);
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
 
     return {
+      setActive,
+      resize,
       zoomIn: () => { zoom = Math.min(10.0, zoom * 1.35); },
       zoomOut: () => { zoom = Math.max(0.55, zoom * 0.74); },
       reset: () => { yaw = 24; pitch = 38; zoom = 1.0; panX = 0; panY = 0; }

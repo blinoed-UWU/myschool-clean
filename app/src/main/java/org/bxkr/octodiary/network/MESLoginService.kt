@@ -98,8 +98,7 @@ object MESLoginService {
                 return@LaunchedEffect
             }
 
-            val authorization = encodeToBase64("$clientId:$clientSecret".toByteArray())
-            val authHeader = "Basic $authorization"
+            val authHeader = okhttp3.Credentials.basic(clientId, clientSecret, Charsets.UTF_8)
 
             val exchangeCall = NetworkService.mosAuthApi().tokenExchange(
                 grantType = MESAPIConfig.GRANT_TYPE_CODE,
@@ -180,8 +179,7 @@ object MESLoginService {
             return
         }
 
-        val authorization = encodeToBase64("$clientId:$clientSecret".toByteArray())
-        val authHeader = "Basic $authorization"
+        val authHeader = okhttp3.Credentials.basic(clientId, clientSecret, Charsets.UTF_8)
         val exchangeCall = NetworkService.mosAuthApi().tokenExchange(
             grantType = MESAPIConfig.GRANT_TYPE_REFRESH,
             refreshToken = refreshToken,

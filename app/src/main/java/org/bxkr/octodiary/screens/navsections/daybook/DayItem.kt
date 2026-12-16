@@ -1,5 +1,7 @@
 package org.bxkr.octodiary.screens.navsections.daybook
 
+import org.bxkr.octodiary.parseLongDateOrNull
+
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,13 +65,15 @@ fun LazyListScope.DayItem(
             )
         }
         if ((index != displayed.lastIndex) && showBreaks) {
-            val currentEndDate = it.finishAt.parseLongDate()
-            val nextStartDate = displayed[index + 1].startAt.parseLongDate()
-            val breakDuration = if (reversed) {
-                (currentEndDate.time - nextStartDate.time).div(60000).toInt()
-            } else {
-                (nextStartDate.time - currentEndDate.time).div(60000).toInt()
-            }
+            val currentEndDate = it.finishAt.parseLongDateOrNull()
+            val nextStartDate = displayed[index + 1].startAt.parseLongDateOrNull()
+            val breakDuration = if (currentEndDate != null && nextStartDate != null) {
+                if (reversed) {
+                    (currentEndDate.time - nextStartDate.time).div(60000).toInt()
+                } else {
+                    (nextStartDate.time - currentEndDate.time).div(60000).toInt()
+                }
+            } else 0
             if (breakDuration in 1..240) {
                 Row(
                     Modifier

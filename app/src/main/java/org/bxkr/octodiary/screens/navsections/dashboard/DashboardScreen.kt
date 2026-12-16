@@ -109,7 +109,16 @@ fun DashboardScreen() {
     val metrics = LocalAdaptiveMetrics.current
     val isChaos = LocalGravityChaos.current.isChaosActive
     val soundPlayer = rememberSoundPlayer()
-    val date = if (context.isDemo) demoScheduleDate else Date()
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val date = remember(nowMillis, context.isDemo) {
+        if (context.isDemo) demoScheduleDate else Date(nowMillis)
+    }
 
     val events = if (DataService.hasEventCalendar) DataService.eventCalendar else emptyList()
     val currentOrNextEvent = remember(events, date.time) {
@@ -132,8 +141,8 @@ fun DashboardScreen() {
     val custom = LocalAppCustomization.current
     val dashViewMode = custom.dashboardViewMode
     val fontFamily = custom.fontPreset.toFontFamily()
-    val nowTimeText = remember(date.time) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    val nowTimeText = remember(nowMillis) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
     }
     val todayKey = remember(date) { date.formatToDay() }
     val todayLessonsCount = remember(events, todayKey) {
@@ -369,7 +378,7 @@ fun DashboardScreen() {
                                 )
                             }
                             Text(
-                                text = "${currentOrNextEvent.startAt.parseLongDate().formatToTime()}–${currentOrNextEvent.finishAt.parseLongDate().formatToTime()}",
+                                text = "${currentOrNextEvent.startAt.parseLongDateOrNull()?.formatToTime() ?: "--:--"}–${currentOrNextEvent.finishAt.parseLongDateOrNull()?.formatToTime() ?: "--:--"}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White.copy(alpha = 0.72f)
                             )
@@ -484,7 +493,7 @@ fun DashboardScreen() {
                                     )
                                 }
                                 Text(
-                                    text = (lastVisit.date.parseFromDayOrNull() ?: lastVisit.date.parseFromDay()).formatToHumanDay(),
+                                    text = lastVisit.date.parseFromDayOrNull()?.formatToHumanDay() ?: lastVisit.date,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White.copy(alpha = 0.7f)
                                 )

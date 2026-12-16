@@ -336,17 +336,18 @@ fun DataService.baseErrorFunction(errorBody: ResponseBody, httpCode: Int, classN
     val errText = runCatching { errorBody.string() }.getOrDefault("")
     if (httpCode == 401) {
         tokenExpirationHandler?.invoke()
+        markLoadFinished()
     } else {
         Log.w("DataService", "Error in $className (HTTP $httpCode): $errText")
-        loadingStarted = false
         loadError.value = "HTTP $httpCode ($className): ${errText.ifBlank { "Ошибка сервера" }}"
+        markLoadFinished()
     }
 }
 
 fun DataService.baseInternalExceptionFunction(t: Throwable, className: String?) {
     Log.e("DataService", "Exception in $className: ${t.message}", t)
-    loadingStarted = false
     loadError.value = "${className ?: "Request"}: ${t.localizedMessage ?: "Ошибка соединения"}"
+    markLoadFinished()
 }
 
 /** Formats [Date] to yyyy-MM-dd format [String] **/
@@ -490,12 +491,47 @@ fun Activity.logOut(reason: String? = null) {
     }
     cachePrefs.clear()
     notificationPrefs.clear()
+    LocalNotesStore.clearNotes(this)
     DataService.reset()
     modalBottomSheetStateLive.postValue(false)
     modalDialogStateLive.postValue(false)
     webViewDialogLive.postValue(null)
     authWebViewRequestLive.postValue(null)
     screenLive.postValue(Screen.Login)
+}
+
+object PinSecurity {
+    private const val KEY_PIN = "pin"
+    private const val KEY_PIN_SALT = "pin_salt"
+
+    private fun sha256Hex(salt: String, pin: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$salt:$pin".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun savePin(prefs: Prefs, pin: String) {
+        val salt = getRandomString(16)
+        val hashed = "sha256:${sha256Hex(salt, pin)}"
+        prefs.saveSync(
+            KEY_PIN_SALT to salt,
+            KEY_PIN to hashed
+        )
+    }
+
+    fun verifyPin(prefs: Prefs, input: String): Boolean {
+        val stored = prefs.get<String>(KEY_PIN) ?: return false
+        return if (stored.startsWith("sha256:")) {
+            val salt = prefs.get<String>(KEY_PIN_SALT) ?: return false
+            stored == "sha256:${sha256Hex(salt, input)}"
+        } else {
+            val matches = stored == input
+            if (matches) {
+                savePin(prefs, input)
+            }
+            matches
+        }
+    }
 }
 
 fun PackageManager.isPackageInstalled(packageName: String): Boolean {

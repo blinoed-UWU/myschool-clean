@@ -251,7 +251,7 @@ private fun CardContent(
                 if (period.fixedValue != null) {
                     LiquidGlassPill(
                         selected = true,
-                        accentGlow = Color(0xFFFFD070),
+                        accentGlow = Color.White,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
                         onClick = null
                     ) {

@@ -14,6 +14,7 @@ class StatusWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
+        if (intent.action != StatusWidget.ACTION_REFRESH_WIDGET) return
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {

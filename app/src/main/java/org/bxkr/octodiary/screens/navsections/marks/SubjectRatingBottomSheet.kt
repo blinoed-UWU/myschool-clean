@@ -61,8 +61,10 @@ fun SubjectRatingBottomSheet(subjectId: Long, subjectName: String) {
             .fillMaxWidth()
             .padding(14.dp)
     ) {
-        if (ranking != null) {
-            val currentChild = DataService.profile.children[DataService.currentProfile]
+        if (ranking != null && DataService.hasProfile) {
+            val currentChild = DataService.profile.children.getOrNull(DataService.currentProfile)
+                ?: DataService.profile.children.firstOrNull()
+                ?: return@Box
             Column(Modifier.fillMaxWidth()) {
                 KineticLetterText(
                     text = subjectName,

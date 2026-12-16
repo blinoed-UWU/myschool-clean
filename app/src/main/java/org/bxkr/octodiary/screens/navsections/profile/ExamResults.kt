@@ -1,5 +1,7 @@
 package org.bxkr.octodiary.screens.navsections.profile
 
+import org.bxkr.octodiary.parseFromDayOrNull
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -92,7 +94,9 @@ fun ExamResults() {
 
 @Composable
 fun ExamList(onClickExam: (Exam) -> Unit) {
-    val govExams = remember { DataService.govExams.data }
+    val govExams = remember(DataService.hasGovExams) {
+        if (DataService.hasGovExams) DataService.govExams.data else emptyList()
+    }
     val shownCategories = remember {
         mutableStateMapOf(*govExams.map {
             when (it.formaGia) {
@@ -229,7 +233,7 @@ fun ExamDetails(exam: Exam, onDismiss: () -> Unit) {
             ) {
                 Text(exam.name, style = MaterialTheme.typography.titleMedium)
                 Text("${exam.formaGia} ${if (exam.approbation) stringResource(R.string.approbation_suffix) else ""}")
-                Text(exam.date.parseFromDay().formatToLongHumanDateNoTime())
+                Text(exam.date.parseFromDayOrNull()?.formatToLongHumanDateNoTime() ?: exam.date)
             }
             MarkSimple(
                 if (exam.normalizedMarkBasis != null) exam.normalizedMarkValue else {

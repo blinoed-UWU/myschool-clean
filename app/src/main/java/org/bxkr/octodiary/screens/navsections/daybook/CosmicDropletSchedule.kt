@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -324,8 +326,8 @@ private fun WaterDropletLessonNode(
     val dropletPath = remember { Path() }
     val fillWavePath = remember { Path() }
 
-    val startTime = remember(event.startAt) { event.startAt.parseLongDate().formatToTime() }
-    val finishTime = remember(event.finishAt) { event.finishAt.parseLongDate().formatToTime() }
+    val startTime = remember(event.startAt) { event.startAt.parseLongDateOrNull()?.formatToTime() ?: "--:--" }
+    val finishTime = remember(event.finishAt) { event.finishAt.parseLongDateOrNull()?.formatToTime() ?: "--:--" }
     val title = event.subjectName ?: event.title ?: stringResource(R.string.event)
     val cabinet = event.roomNumber ?: event.place ?: event.roomName
     val markValue = event.marks?.firstOrNull()?.value
@@ -732,8 +734,10 @@ internal fun DropletSpreadOverlay(
         ) {
             Box(
                 modifier = Modifier
+                    .widthIn(max = 520.dp)
                     .fillMaxWidth()
                     .heightIn(max = 640.dp)
+                    .imePadding()
                     .graphicsLayer {
                         val p = expandAnim.value
                         val ox = ((originNormalized?.x ?: 0.5f) - 0.5f) * size.width * 0.75f
@@ -1120,7 +1124,7 @@ internal fun DropletSpreadOverlay(
 
                     // Private local note for this lesson
                     run {
-                        val noteKey = "lesson:${event.subjectId ?: event.id}"
+                        val noteKey = "lesson:${event.id}"
                         var noteDraft by remember(noteKey) {
                             mutableStateOf(org.bxkr.octodiary.LocalNotesStore.getNote(context, noteKey))
                         }

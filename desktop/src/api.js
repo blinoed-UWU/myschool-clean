@@ -28,6 +28,18 @@
       ]
     ];
 
+    const subjectIds = {
+      'Алгебра': 1,
+      'Русский язык': 2,
+      'Физика': 3,
+      'История': 4,
+      'Информатика': 5,
+      'Английский язык': 6,
+      'Геометрия': 7,
+      'Литература': 8,
+      'Химия': 9
+    };
+
     for (let d = 0; d < 5; d++) {
       const dateObj = new Date(monday.getTime() + d * 86400000);
       const dayKey = isoDay(dateObj);
@@ -35,7 +47,7 @@
       list.forEach((item, idx) => {
         lessons.push({
           id: (d + 1) * 100 + idx,
-          subjectId: idx + 1,
+          subjectId: subjectIds[item.subj] || (10 + idx),
           subjectName: item.subj,
           start: `${dayKey}T${item.s}:00`,
           finish: `${dayKey}T${item.f}:00`,
@@ -85,29 +97,59 @@
     };
   }
 
-  async function fetchLiveData(sessionAuth) {
+  async function fetchLiveData(sessionAuth, prevCache) {
     const isMosreg = sessionAuth.diary === 'mosreg';
     const apiBase = isMosreg ? 'https://authedu.mosreg.ru/api/' : 'https://school.mos.ru/api/';
     const secBase = isMosreg ? 'https://authedu.mosreg.ru/' : 'https://school.mos.ru/';
-    const headers = {
-      'Authorization': `Bearer ${sessionAuth.token}`,
-      'auth-token': sessionAuth.token,
+    const dnevnikBase = isMosreg ? 'https://myschool.mosreg.ru/' : 'https://dnevnik.mos.ru/';
+
+    const makeHeaders = (tok) => ({
+      'Authorization': `Bearer ${tok}`,
+      'auth-token': tok,
       'X-Mes-Subsystem': 'familymp',
       'Client-Type': 'diary-mobile',
       'Accept': 'application/json'
-    };
+    });
 
-    const profRes = await window.myschool.apiRequest({
+    // Activate token on ACL endpoint before family/mobile/v1 calls
+    await window.myschool.apiRequest({
+      url: `${dnevnikBase}acl/api/users/profile_info`,
+      headers: {
+        'auth-token': sessionAuth.token,
+        'partner-source-id': 'MOBILE',
+        'Accept': 'application/json'
+      }
+    }).catch(() => {});
+
+    let headers = makeHeaders(sessionAuth.token);
+    let profRes = await window.myschool.apiRequest({
       url: `${apiBase}family/mobile/v1/profile`,
       headers
     });
+
+    if (profRes.status === 401 && window.myschool.refreshAuth) {
+      const ref = await window.myschool.refreshAuth(sessionAuth);
+      if (ref && ref.ok && ref.token) {
+        sessionAuth.token = ref.token;
+        if (ref.refreshToken) sessionAuth.refreshToken = ref.refreshToken;
+        await window.myschool.writeStore('auth', sessionAuth);
+        headers = makeHeaders(sessionAuth.token);
+        profRes = await window.myschool.apiRequest({
+          url: `${apiBase}family/mobile/v1/profile`,
+          headers
+        });
+      }
+    }
+
     if (!profRes.ok || !profRes.json) {
       throw new Error(`HTTP ${profRes.status || 'ERR'}`);
     }
     const child = (profRes.json.children && profRes.json.children[0]) || {};
     const studentId = child.studentId || child.id;
-    const personId = child.contingentGuid || child.personId || String(studentId);
+    const personId = child.contingent_guid || child.contingentGuid || child.person_id || child.personId || String(studentId);
     const profileId = (profRes.json.profile && profRes.json.profile.id) || studentId;
+    const profType = String((profRes.json.profile && profRes.json.profile.type) || '').toLowerCase();
+    const mesRole = (profType.includes('parent') || profType.includes('representative')) ? 'parent' : 'student';
 
     const now = new Date();
     const from = new Date(now.getTime() - 14 * 86400000);
@@ -116,7 +158,7 @@
     const [evRes, hwRes, mkRes, subjRes, perRes] = await Promise.all([
       window.myschool.apiRequest({
         url: `${secBase}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(personId)}&begin_date=${isoDay(from)}&end_date=${isoDay(to)}&expand=homework,marks`,
-        headers: Object.assign({}, headers, { 'X-Mes-Role': 'student' })
+        headers: Object.assign({}, headers, { 'X-Mes-Role': mesRole })
       }),
       window.myschool.apiRequest({
         url: `${apiBase}family/mobile/v1/homeworks?student_id=${studentId}&from=${isoDay(from)}&to=${isoDay(to)}`,
@@ -136,52 +178,76 @@
       })
     ]);
 
-    const rawEvents = (evRes.json && (evRes.json.response || evRes.json.events || evRes.json)) || [];
-    const lessons = (Array.isArray(rawEvents) ? rawEvents : []).map((a, i) => ({
-      id: a.id || i + 1,
-      subjectId: a.subject_id || 0,
-      subjectName: a.subject_name || a.title || 'Урок',
-      start: a.start_at || a.begin_utc || '',
-      finish: a.finish_at || a.end_utc || '',
-      room: a.room_number || a.place || '',
-      teacher: '',
-      mark: (a.marks && a.marks[0] && a.marks[0].value) || null,
-      hw: (a.homework && a.homework.entries && a.homework.entries[0] && a.homework.entries[0].homework) || ''
-    }));
+    const prev = prevCache && prevCache.data ? prevCache.data : {};
 
-    const homeworks = ((hwRes.json && hwRes.json.payload) || []).map((h) => ({
-      id: h.homework_entry_student_id || h.homework_entry_id || Math.random(),
-      subjectName: h.subject_name || 'Предмет',
-      homework: h.homework || '',
-      date: h.date || isoDay(now),
-      isDone: Boolean(h.is_done)
-    }));
+    const rawEvents = evRes.ok ? ((evRes.json && (evRes.json.response || evRes.json.events || evRes.json)) || []) : null;
+    const lessons = Array.isArray(rawEvents)
+      ? rawEvents.map((a, i) => {
+          const hwDescs = (a.homework && Array.isArray(a.homework.descriptions) && a.homework.descriptions.length)
+            ? a.homework.descriptions
+            : (a.homework && Array.isArray(a.homework.entries)
+              ? a.homework.entries.map((e) => e.description || e.homework).filter(Boolean)
+              : []);
+          return {
+            id: a.id || i + 1,
+            subjectId: a.subject_id || 0,
+            subjectName: a.subject_name || a.title || 'Урок',
+            start: a.start_at || a.begin_utc || '',
+            finish: a.finish_at || a.end_utc || '',
+            room: a.room_number || a.place || '',
+            teacher: '',
+            mark: (a.marks && a.marks[0] && a.marks[0].value) || null,
+            hw: hwDescs.join('; ')
+          };
+        })
+      : (prev.lessons || []);
 
-    const marks = ((mkRes.json && mkRes.json.payload) || []).map((m) => ({
-      id: m.id || Math.random(),
-      subjectId: m.subject_id || 0,
-      subjectName: m.subject_name || 'Предмет',
-      value: String(m.value || ''),
-      weight: Number(m.weight || 1),
-      date: m.lesson_date || isoDay(now),
-      comment: m.control_form_name || ''
-    }));
+    const homeworks = (hwRes.ok && hwRes.json && Array.isArray(hwRes.json.payload))
+      ? hwRes.json.payload.map((h) => ({
+          id: h.homework_entry_student_id || h.homework_entry_id || Math.random(),
+          subjectName: h.subject_name || 'Предмет',
+          homework: h.homework || '',
+          date: h.date || isoDay(now),
+          isDone: Boolean(h.is_done)
+        }))
+      : (prev.homeworks || []);
 
-    const subjectMarks = (Array.isArray(subjRes.json) ? subjRes.json : (subjRes.json && subjRes.json.payload) || []).map((s) => {
-      const cp = s.current_period || {};
-      const mList = (cp.marks || []).map((m) => ({ value: Number(m.value), weight: Number(m.weight || 1) })).filter((x) => !Number.isNaN(x.value));
-      return {
-        subjectId: s.subject_id || 0,
-        subjectName: s.subject_name || 'Предмет',
-        avg: Number(cp.value) || 0,
-        marks: mList
-      };
-    });
+    const marks = (mkRes.ok && mkRes.json && Array.isArray(mkRes.json.payload))
+      ? mkRes.json.payload.map((m) => ({
+          id: m.id || Math.random(),
+          subjectId: m.subject_id || 0,
+          subjectName: m.subject_name || 'Предмет',
+          value: String(m.value || ''),
+          weight: Number(m.weight || 1),
+          date: m.date || m.lesson_date || isoDay(now),
+          comment: m.control_form_name || ''
+        }))
+      : (prev.marks || []);
 
-    const holidays = (Array.isArray(perRes.json) ? perRes.json : []).filter((p) => p.type === 'HOLIDAY' || (p.title && p.title.toLowerCase().includes('каникул'))).map((p) => ({
-      title: p.title || 'Каникулы',
-      date: (p.begin_date || p.date || '').slice(0, 10)
-    }));
+    const subjRaw = subjRes.ok
+      ? (Array.isArray(subjRes.json) ? subjRes.json : (subjRes.json && subjRes.json.payload) || [])
+      : null;
+    const subjectMarks = Array.isArray(subjRaw)
+      ? subjRaw.map((s) => {
+          const cp = s.current_period || {};
+          const rawMarks = s.marks || cp.marks || [];
+          const mList = rawMarks.map((m) => ({ value: Number(m.value), weight: Number(m.weight || 1) })).filter((x) => !Number.isNaN(x.value));
+          const rawAvg = s.average !== undefined && s.average !== null ? s.average : cp.value;
+          return {
+            subjectId: s.subject_id || 0,
+            subjectName: s.subject_name || 'Предмет',
+            avg: Number(String(rawAvg || 0).replace(',', '.')) || 0,
+            marks: mList
+          };
+        })
+      : (prev.subjectMarks || []);
+
+    const holidays = (perRes.ok && Array.isArray(perRes.json))
+      ? perRes.json.filter((p) => p.type === 'HOLIDAY' || (p.title && p.title.toLowerCase().includes('каникул'))).map((p) => ({
+          title: p.title || 'Каникулы',
+          date: (p.begin_date || p.date || '').slice(0, 10)
+        }))
+      : (prev.holidays || []);
 
     return {
       profile: {

@@ -1,5 +1,7 @@
 package org.bxkr.octodiary.screens.navsections.homeworks
 
+import org.bxkr.octodiary.parseFromDayOrNull
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,15 +31,15 @@ fun HomeworkDay(homeworks: List<Homework>) {
     val enabled = enabledSubjects.value.orEmpty()
     AnimatedVisibility(visible = homeworks.any { it.subjectId in enabled }) {
         Column(Modifier.padding(bottom = 16.dp)) {
-            val date = homeworks[0].date.parseFromDay()
+            val date = homeworks[0].date.parseFromDayOrNull()
             Row {
                 Text(
-                    date.formatToLongHumanDay(),
+                    date?.formatToLongHumanDay() ?: homeworks[0].date,
                     Modifier.padding(end = 3.dp),
                     style = MaterialTheme.typography.titleSmall
                 )
                 Text(
-                    date.formatToWeekday(),
+                    date?.formatToWeekday().orEmpty(),
                     Modifier.alpha(.8f),
                     style = MaterialTheme.typography.titleSmall
                 )

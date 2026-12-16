@@ -75,7 +75,17 @@ enum class Diary(
         Icons.Rounded.LocationCity,
         listOf(R.color.mosru_primary, R.color.mosru_primary),
         R.string.log_in_on_mosru,
-        { MESLoginService.logInWithMosRu(it) },
+        { ctx ->
+            MESLoginService.logInWithMosRu(ctx) { err ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "Ошибка входа mos.ru: $err",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        },
         @Composable { modifier ->
             val context = LocalContext.current
             Column(

@@ -1,5 +1,4 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.pm20.util.archivesName
-import java.io.ByteArrayOutputStream
 import java.util.Properties
 
 plugins {
@@ -13,15 +12,6 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
-val gitLatestCommit: String = ByteArrayOutputStream().use { outputStream ->
-    project.exec {
-        executable("git")
-        args("log", "--oneline", "-1", "--format=format:%h", ".")
-        standardOutput = outputStream
-    }
-    outputStream.toString()
-}
-
 android {
     namespace = "org.bxkr.octodiary"
     compileSdk = 36
@@ -30,8 +20,8 @@ android {
         applicationId = "ru.myschool.clean"
         minSdk = 26
         targetSdk = 36
-        versionCode = 170
-        versionName = "7.0.0"
+        versionCode = 171
+        versionName = "7.0.1"
         archivesName = "myschool-clean-$versionName"
         buildConfigField("String", "GITHUB_REPO", "\"blinoed-UWU/myschool-clean\"")
 

@@ -64,9 +64,7 @@ class WaterRippleController {
         if (ripples.size >= 8) {
             ripples.removeAt(0)
         }
-        val now = System.nanoTime()
-        frameNanos = now
-        ripples.add(WaterRipple(origin = origin, startNanos = now))
+        ripples.add(WaterRipple(origin = origin, startNanos = -1L))
     }
 
     fun computeDisplacementFor(
@@ -79,6 +77,7 @@ class WaterRippleController {
         var totalX = 0f
         var totalY = 0f
         ripples.forEach { ripple ->
+            if (ripple.startNanos < 0L) return@forEach
             val rawT = ((now - ripple.startNanos).toFloat() / ripple.durationNanos.toFloat()).coerceIn(0f, 1f)
             val eased = 1f - (1f - rawT) * (1f - rawT) * (1f - rawT)
             val waveR = maxRadiusPx * eased
@@ -122,7 +121,13 @@ fun WaterRippleOverlay(
         while (controller.ripples.isNotEmpty()) {
             withFrameNanos { now ->
                 controller.frameNanos = now
-                controller.ripples.removeAll { now - it.startNanos > it.durationNanos }
+                for (i in controller.ripples.indices) {
+                    val r = controller.ripples[i]
+                    if (r.startNanos < 0L) {
+                        controller.ripples[i] = r.copy(startNanos = now)
+                    }
+                }
+                controller.ripples.removeAll { it.startNanos >= 0L && now - it.startNanos > it.durationNanos }
             }
         }
     }

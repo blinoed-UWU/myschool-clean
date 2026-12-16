@@ -1,5 +1,7 @@
 package org.bxkr.octodiary.screens.navsections.profile.meal
 
+import org.bxkr.octodiary.parseFromDayOrNull
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +40,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun DiningHistory() {
+    if (!DataService.hasDaysBalanceInfo) return
     with(DataService.daysBalanceInfo) {
         LazyColumn(Modifier.padding(horizontal = 16.dp)) {
             item {
@@ -94,13 +97,13 @@ private fun DayContent(day: Day) {
         expanded = !expanded
         dayRotation += 180f
     }, title = {
+        val parsedDate = day.date.parseFromDayOrNull()
         Text(
-            day.date.parseFromDay()
-                .formatToLongHumanDay(includeYear = true),
+            parsedDate?.formatToLongHumanDay(includeYear = true) ?: day.date,
             style = MaterialTheme.typography.titleMedium
         )
         Text(
-            day.date.parseFromDay().formatToWeekday(),
+            parsedDate?.formatToWeekday().orEmpty(),
             Modifier
                 .padding(start = 8.dp)
                 .alpha(.8f),

@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -161,25 +162,9 @@ fun OnboardingGuideOverlay(
     }
 
     val rawRect = TourRegistry.targets[step.targetId]
-    val fallbackRect = Rect(80f, 360f, 640f, 540f)
-    val animatedRect by animateRectAsState(
-        targetValue = (rawRect ?: fallbackRect).inflate(14f),
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
-        label = "spotlight_rect"
-    )
+    val density = androidx.compose.ui.platform.LocalDensity.current
 
-    val pulseTransition = rememberInfiniteTransition(label = "spotlight_pulse")
-    val pulse by pulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "spotlight_pulse_val"
-    )
-
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .clickable(
@@ -187,6 +172,29 @@ fun OnboardingGuideOverlay(
                 indication = null
             ) {}
     ) {
+        val maxWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+        val maxHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val fallbackRect = Rect(
+            left = maxWidthPx * 0.12f,
+            top = maxHeightPx * 0.28f,
+            right = maxWidthPx * 0.88f,
+            bottom = maxHeightPx * 0.42f
+        )
+        val animatedRect by animateRectAsState(
+            targetValue = (rawRect ?: fallbackRect).inflate(14f),
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+            label = "spotlight_rect"
+        )
+        val pulseTransition = rememberInfiniteTransition(label = "spotlight_pulse")
+        val pulse by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "spotlight_pulse_val"
+        )
         // Darkened backdrop with live cut-out spotlight hole
         Canvas(modifier = Modifier.fillMaxSize()) {
             val fullPath = Path().apply {
@@ -236,7 +244,7 @@ fun OnboardingGuideOverlay(
         }
 
         // Position tooltip card opposite the highlighted rect so it never covers the target
-        val placeAtTop = animatedRect.center.y > 700f
+        val placeAtTop = animatedRect.center.y > maxHeightPx * 0.5f
         Box(
             modifier = Modifier
                 .fillMaxSize()

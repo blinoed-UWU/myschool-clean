@@ -2,6 +2,7 @@ package org.bxkr.octodiary.screens.navsections.marks
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,7 +99,10 @@ fun MarkCalculator(
                         FinalChip(safeAvg.roundToInt().toString())
                     }
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf(4.5, 4.0, 3.5).forEach { goal ->
                             LiquidGlassPill(
                                 selected = targetAvg == goal,
