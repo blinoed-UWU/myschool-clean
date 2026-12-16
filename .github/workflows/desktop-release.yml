@@ -24,7 +24,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "MySchool Clean $TAG" --notes "MySchool Clean $TAG"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "MySchool Clean $TAG" --notes "MySchool Clean $TAG" || gh release view "$TAG" >/dev/null 2>&1
 
   linux-build:
     needs: prepare-release

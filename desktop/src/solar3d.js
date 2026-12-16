@@ -279,6 +279,11 @@
       zoom = Math.max(0.55, Math.min(10.0, zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
     }, { passive: false });
 
+    function updateHud() {
+      const epochLabel = dayOffset > 0 ? ` | +${dayOffset}д` : (dayOffset < 0 ? ` | ${dayOffset}д` : '');
+      hud.textContent = `Азимут ${Math.round(((yaw % 360) + 360) % 360)} deg | Наклон ${Math.round(pitch)} deg | ${zoom.toFixed(1)}x${epochLabel}`;
+    }
+
     let isActive = false;
     let rafId = null;
 
@@ -390,8 +395,7 @@
         }
       }
 
-      const epochLabel = dayOffset > 0 ? ` | +${dayOffset}д` : (dayOffset < 0 ? ` | ${dayOffset}д` : '');
-      hud.textContent = `Азимут ${Math.round(((yaw % 360) + 360) % 360)} deg | Наклон ${Math.round(pitch)} deg | ${zoom.toFixed(1)}x${epochLabel}`;
+      updateHud();
       if (isActive) {
         rafId = requestAnimationFrame(frame);
       }
@@ -406,6 +410,7 @@
       isActive = next;
       if (isActive) {
         resize();
+        updateHud();
         if (!rafId) rafId = requestAnimationFrame(frame);
       } else if (rafId) {
         cancelAnimationFrame(rafId);
@@ -416,11 +421,11 @@
     return {
       setActive,
       resize,
-      setDayOffset: (days) => { dayOffset = Number(days) || 0; },
+      setDayOffset: (days) => { dayOffset = Number(days) || 0; updateHud(); },
       getDayOffset: () => dayOffset,
-      zoomIn: () => { zoom = Math.min(10.0, zoom * 1.35); },
-      zoomOut: () => { zoom = Math.max(0.55, zoom * 0.74); },
-      reset: () => { yaw = 24; pitch = 38; zoom = 1.0; panX = 0; panY = 0; dayOffset = 0; }
+      zoomIn: () => { zoom = Math.min(10.0, zoom * 1.35); updateHud(); },
+      zoomOut: () => { zoom = Math.max(0.55, zoom * 0.74); updateHud(); },
+      reset: () => { yaw = 24; pitch = 38; zoom = 1.0; panX = 0; panY = 0; dayOffset = 0; updateHud(); }
     };
   }
 
