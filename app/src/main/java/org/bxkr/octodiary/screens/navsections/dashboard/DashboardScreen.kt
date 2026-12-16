@@ -141,24 +141,30 @@ fun DashboardScreen() {
     val custom = LocalAppCustomization.current
     val dashViewMode = custom.dashboardViewMode
     val fontFamily = custom.fontPreset.toFontFamily()
+    val dataVersion = DataService.dataVersion.intValue
     val nowTimeText = remember(nowMillis) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
     }
     val todayKey = remember(date) { date.formatToDay() }
-    val todayLessonsCount = remember(events, todayKey) {
+    val todayLessonsCount = remember(events, todayKey, dataVersion) {
         events.count { it.startAt.parseLongDateOrNull()?.formatToDay() == todayKey }
     }
-    val activeHomeworks = remember(DataService.homeworks) {
+    val activeHomeworks = remember(DataService.homeworks, dataVersion) {
         DataService.homeworks.filter { !it.isDone }
     }
-    val recentMarks = remember(DataService.marksDate) {
+    val recentMarks = remember(DataService.marksDate, dataVersion) {
         if (DataService.hasMarksDate) DataService.marksDate.payload.take(6) else emptyList()
     }
-    val avgMarkText = remember(DataService.marksSubject) {
+    val avgMarkText = remember(DataService.marksSubject, dataVersion) {
         if (!DataService.hasMarksSubject) "—" else {
             val avgs = DataService.marksSubject.mapNotNull { it.currentPeriod?.value?.toDoubleOrNull() }
             if (avgs.isEmpty()) "—" else String.format(Locale.US, "%.2f", avgs.average())
         }
+    }
+    val gradeRadarItems = remember(DataService.marksSubject, dataVersion) {
+        if (DataService.hasMarksSubject) {
+            org.bxkr.octodiary.domain.GradeRadarEngine.compute(DataService.marksSubject, limit = 4)
+        } else emptyList()
     }
 
     var lumQuip by remember { mutableStateOf<String?>(null) }
@@ -295,6 +301,73 @@ fun DashboardScreen() {
                 ) {
                     Text(avgMarkText, style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
                     Text("Средний балл", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
+                }
+            }
+        }
+
+        // Quarter GPA Radar card
+        if (custom.showGradeRadar && gradeRadarItems.isNotEmpty()) {
+            item {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .editableElement("dash_grade_radar", "Радар четверти"),
+                    onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Marks) } }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Радар четверти",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = fontFamily),
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Топ-${gradeRadarItems.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = Color.White.copy(alpha = 0.55f)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    gradeRadarItems.forEach { radar ->
+                        val isRisk = radar.status == org.bxkr.octodiary.domain.GradeRadarStatus.AT_RISK
+                        val isStep = radar.status == org.bxkr.octodiary.domain.GradeRadarStatus.STEP_TO_UPGRADE
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = radar.subjectName,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = radar.hintRu,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isRisk) Color(0xFFE55353) else if (isStep) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.52f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = org.bxkr.octodiary.domain.GradeRadarEngine.formatAverage(radar.average),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = if (isRisk) Color(0xFFE55353) else Color.White
+                            )
+                        }
+                    }
                 }
             }
         }

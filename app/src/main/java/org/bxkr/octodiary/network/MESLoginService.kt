@@ -27,6 +27,7 @@ import org.bxkr.octodiary.network.interfaces.SchoolSessionAPI
 import org.bxkr.octodiary.save
 import org.bxkr.octodiary.saveSync
 import org.bxkr.octodiary.screens.CallbackType
+import org.bxkr.octodiary.security.SecureTokenStore
 import org.bxkr.octodiary.widget.StatusWidget.Companion.setUpdateFor
 import java.util.Date
 
@@ -56,9 +57,9 @@ object MESLoginService {
             context.authPrefs.saveSync(
                 "code_verifier" to codeVerifier,
                 "client_id" to body.clientId,
-                "client_secret" to body.clientSecret,
                 "pending_diary" to Diary.MES.ordinal
             )
+            SecureTokenStore.putSecret(context, SecureTokenStore.KEY_CLIENT_SECRET, body.clientSecret)
             val openUri = Uri.parse(NetworkService.BaseUrl.MOS_AUTH + "sps/oauth/ae")
                 .buildUpon()
                 .appendQueryParameter("scope", MESAPIConfig.SCOPE)
@@ -92,7 +93,7 @@ object MESLoginService {
             val prefs = context.getSharedPreferences("auth", Context.MODE_PRIVATE)
             val codeVerifier = prefs.getString("code_verifier", "").orEmpty()
             val clientId = prefs.getString("client_id", "").orEmpty()
-            val clientSecret = prefs.getString("client_secret", "").orEmpty()
+            val clientSecret = SecureTokenStore.getSecret(context, SecureTokenStore.KEY_CLIENT_SECRET).orEmpty()
             if (codeVerifier.isBlank() || clientId.isBlank() || clientSecret.isBlank()) {
                 onError("Missing OAuth state; please try logging in again.")
                 return@LaunchedEffect
@@ -115,7 +116,7 @@ object MESLoginService {
                     onError(t.message ?: "Network error")
                 }
             ) { body ->
-                context.authPrefs.save("mos_refresh_token" to body.refreshToken)
+                SecureTokenStore.putSecret(context, SecureTokenStore.KEY_MOS_REFRESH_TOKEN, body.refreshToken)
                 mosToMesToken(
                     context = context,
                     mosToken = body.accessToken,
@@ -152,9 +153,9 @@ object MESLoginService {
             val token = body.userAuthenticationForMobileResponse.meshAccessToken
             context.authPrefs.saveSync(
                 "auth" to true,
-                "subsystem" to Diary.MES.ordinal,
-                "access_token" to token
+                "subsystem" to Diary.MES.ordinal
             )
+            SecureTokenStore.putSecret(context, SecureTokenStore.KEY_ACCESS_TOKEN, token)
             context.mainPrefs.saveSync(
                 "first_launch" to false,
                 "demo" to false
@@ -171,8 +172,8 @@ object MESLoginService {
     fun Context.refreshToken(onUpdated: () -> Unit) {
         val prefs = getSharedPreferences("auth", Context.MODE_PRIVATE)
         val clientId = prefs.getString("client_id", null)
-        val clientSecret = prefs.getString("client_secret", null)
-        val refreshToken = prefs.getString("mos_refresh_token", null)
+        val clientSecret = SecureTokenStore.getSecret(this, SecureTokenStore.KEY_CLIENT_SECRET)
+        val refreshToken = SecureTokenStore.getSecret(this, SecureTokenStore.KEY_MOS_REFRESH_TOKEN)
 
         if (clientId.isNullOrBlank() || clientSecret.isNullOrBlank() || refreshToken.isNullOrBlank()) {
             onUpdated()
@@ -189,13 +190,13 @@ object MESLoginService {
             errorFunction = { _, _, _ -> onUpdated() },
             noConnectionFunction = { _, _ -> onUpdated() }
         ) { body ->
-            authPrefs.save("mos_refresh_token" to body.refreshToken)
+            SecureTokenStore.putSecret(this@refreshToken, SecureTokenStore.KEY_MOS_REFRESH_TOKEN, body.refreshToken)
             mosToMesToken(
                 context = this@refreshToken,
                 mosToken = body.accessToken,
                 onError = { onUpdated() },
                 onSet = {
-                    val newToken = authPrefs.get<String>("access_token")
+                    val newToken = SecureTokenStore.getSecret(this@refreshToken, SecureTokenStore.KEY_ACCESS_TOKEN)
                     if (!newToken.isNullOrBlank()) {
                         DataService.token = newToken
                     }

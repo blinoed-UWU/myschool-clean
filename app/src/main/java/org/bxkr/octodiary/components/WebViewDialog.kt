@@ -41,6 +41,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.R
+import org.bxkr.octodiary.security.SecureTokenStore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,8 +146,9 @@ private fun Context.webViewFactory(url: String, urlListener: (String) -> Unit): 
         settings.domStorageEnabled = true
         val sub = if (DataService.hasProfile) DataService.subsystem
         else Diary.values().getOrElse(authPrefs.get<Int>("subsystem") ?: 0) { Diary.MES }
-        val tok = if (DataService.hasProfile) DataService.token
-        else authPrefs.get<String>("access_token").orEmpty()
+        val tok = DataService.token.ifBlank {
+            SecureTokenStore.getSecret(this@webViewFactory, SecureTokenStore.KEY_ACCESS_TOKEN).orEmpty()
+        }
         val cookieHost = if (sub == Diary.MES) ".mos.ru" else ".mosreg.ru"
         CookieManager.getInstance().apply {
             setAcceptCookie(true)

@@ -208,7 +208,8 @@ function createWindow() {
             await wait(550);
             const mainActive = document.getElementById('view-main').classList.contains('active');
             const kpiLessons = document.getElementById('kpi-lessons').textContent;
-            return { mainActive, kpiLessons };
+            const radarRows = document.querySelectorAll('#home-radar-list .radar-row').length;
+            return { mainActive, kpiLessons, radarRows };
           })();
         `);
         await snap('02_dashboard');
@@ -228,13 +229,29 @@ function createWindow() {
         `);
         await snap('03_lessons');
 
+        const res2b = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            document.querySelector('#lessons-view-seg [data-view="cable"]').click();
+            await wait(160);
+            const cableItems = document.querySelectorAll('#lessons-stage .cable-item').length;
+            return { cableItems };
+          })();
+        `);
+        await snap('03b_lessons_cable');
+
+        await mainWindow.webContents.executeJavaScript(`
+          document.querySelector('#lessons-view-seg [data-view="bubbles"]').click();
+        `);
+
         const res3 = await mainWindow.webContents.executeJavaScript(`
           (async () => {
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             document.querySelector('.nav-item[data-tab="homeworks"]').click();
             await wait(150);
             const hwCards = document.querySelectorAll('#homeworks-list .hw-card').length;
-            return { hwCards };
+            const urgencyBadges = document.querySelectorAll('#homeworks-list .badge-overdue, #homeworks-list .badge-today').length;
+            return { hwCards, urgencyBadges };
           })();
         `);
         await snap('04_homeworks');
@@ -245,7 +262,11 @@ function createWindow() {
             document.querySelector('.nav-item[data-tab="marks"]').click();
             await wait(240);
             const solar = document.getElementById('solar-canvas').getBoundingClientRect();
-            return { solarW: solar.width, solarH: solar.height };
+            document.querySelector('.solar-time-btn[data-days="30"]').click();
+            await wait(140);
+            const hudText = document.getElementById('solar-hud').textContent || '';
+            const timeMachineOk = hudText.includes('+30д');
+            return { solarW: solar.width, solarH: solar.height, timeMachineOk };
           })();
         `);
         await snap('05_marks_3d');
@@ -262,11 +283,20 @@ function createWindow() {
         `);
         await snap('06_marks_subjects');
 
-        const res6 = await mainWindow.webContents.executeJavaScript(`
+        const res5b = await mainWindow.webContents.executeJavaScript(`
           (async () => {
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             document.querySelector('.nav-item[data-tab="focus"]').click();
-            await wait(150);
+            await wait(160);
+            const hasFocus60 = Boolean(document.querySelector('.focus-preset[data-min="60"]')) && Boolean(document.getElementById('focus-stat-sessions'));
+            return { hasFocus60 };
+          })();
+        `);
+        await snap('06b_focus');
+
+        const res6 = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             document.querySelector('.nav-item[data-tab="settings"]').click();
             await wait(150);
             const settingsPanes = document.querySelectorAll('#settings-nav .settings-nav-btn').length;
@@ -294,9 +324,9 @@ function createWindow() {
         await mainWindow.webContents.executeJavaScript(`new Promise(r => setTimeout(r, 140))`);
         await snap('08_command_palette');
 
-        const summary = Object.assign({}, res1, res2, res3, res4, res5, res6);
+        const summary = Object.assign({}, res1, res2, res2b, res3, res4, res5, res5b, res6);
         clearTimeout(timer);
-        if (!summary.mainActive || summary.bubbles < 4 || summary.hwCards < 1 || summary.solarW < 100 || summary.subjCards < 1 || !summary.hasWeight3 || summary.settingsPanes < 4 || summary.blockedStatus !== 403 || !summary.xssClean || errors.length > 0) {
+        if (!summary.mainActive || summary.radarRows < 1 || summary.bubbles < 4 || summary.cableItems < 4 || summary.hwCards < 1 || summary.urgencyBadges < 1 || summary.solarW < 100 || !summary.timeMachineOk || summary.subjCards < 1 || !summary.hasWeight3 || !summary.hasFocus60 || summary.settingsPanes < 4 || summary.blockedStatus !== 403 || !summary.xssClean || errors.length > 0) {
           console.error('SMOKE_ASSERT_FAIL', JSON.stringify(summary), errors);
           app.exit(1);
           return;

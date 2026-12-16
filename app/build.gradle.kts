@@ -20,8 +20,8 @@ android {
         applicationId = "ru.myschool.clean"
         minSdk = 26
         targetSdk = 36
-        versionCode = 171
-        versionName = "7.0.1"
+        versionCode = 180
+        versionName = "8.0.0"
         archivesName = "myschool-clean-$versionName"
         buildConfigField("String", "GITHUB_REPO", "\"blinoed-UWU/myschool-clean\"")
 
@@ -103,6 +103,7 @@ dependencies {
     implementation(libs.converter.scalars)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
+    implementation("androidx.work:work-runtime-ktx:2.7.1")
     implementation(libs.androidx.biometric.ktx)
     implementation(libs.vico.compose.m3)
     implementation(libs.vico.compose)

@@ -66,7 +66,7 @@
   function mergeConfig(base, incoming) {
     const out = JSON.parse(JSON.stringify(base));
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return out;
-    if (incoming.lessonsView === 'bubbles' || incoming.lessonsView === 'list') out.lessonsView = incoming.lessonsView;
+    if (incoming.lessonsView === 'bubbles' || incoming.lessonsView === 'list' || incoming.lessonsView === 'cable') out.lessonsView = incoming.lessonsView;
     if (typeof incoming.showMascot === 'boolean') out.showMascot = incoming.showMascot;
     if (typeof incoming.minimizeToTray === 'boolean') out.minimizeToTray = incoming.minimizeToTray;
     if (['AUTO', 'HIGH', 'ECO'].includes(incoming.performance)) out.performance = incoming.performance;
@@ -116,11 +116,54 @@
     return String(iso).slice(0, 10);
   }
 
-  // Focus timer state
+  // Focus timer state & persisted daily stats
   let focusPresetMin = 25;
   let focusRemainingSec = 25 * 60;
   let focusRunning = false;
   let focusLinkedTitle = 'Свободная фокус-сессия';
+  let focusStats = { dateKey: window.MySchoolAPI.isoDay(new Date()), sessionsToday: 0, minutesToday: 0, streakDays: 0 };
+
+  function normalizeFocusStats(raw) {
+    const todayKey = window.MySchoolAPI.isoDay(new Date());
+    if (!raw || typeof raw !== 'object') return { dateKey: todayKey, sessionsToday: 0, minutesToday: 0, streakDays: 0 };
+    if (raw.dateKey === todayKey) {
+      return {
+        dateKey: todayKey,
+        sessionsToday: Math.max(0, Number(raw.sessionsToday) || 0),
+        minutesToday: Math.max(0, Number(raw.minutesToday) || 0),
+        streakDays: Math.max(0, Number(raw.streakDays) || 0)
+      };
+    }
+    const yestKey = window.MySchoolAPI.isoDay(new Date(Date.now() - 86400000));
+    return {
+      dateKey: todayKey,
+      sessionsToday: 0,
+      minutesToday: 0,
+      streakDays: raw.dateKey === yestKey ? Math.max(0, Number(raw.streakDays) || 0) : 0
+    };
+  }
+
+  function renderFocusStats() {
+    const sEl = document.getElementById('focus-stat-sessions');
+    const mEl = document.getElementById('focus-stat-minutes');
+    const stEl = document.getElementById('focus-stat-streak');
+    if (sEl) sEl.textContent = String(focusStats.sessionsToday);
+    if (mEl) mEl.textContent = `${focusStats.minutesToday} м`;
+    if (stEl) stEl.textContent = `${focusStats.streakDays} дн`;
+  }
+
+  function recordCompletedFocusSession(minutes) {
+    focusStats = normalizeFocusStats(focusStats);
+    const nextStreak = focusStats.sessionsToday === 0 ? focusStats.streakDays + 1 : Math.max(1, focusStats.streakDays);
+    focusStats = {
+      dateKey: window.MySchoolAPI.isoDay(new Date()),
+      sessionsToday: focusStats.sessionsToday + 1,
+      minutesToday: focusStats.minutesToday + Math.max(1, Number(minutes) || 1),
+      streakDays: nextStreak
+    };
+    window.myschool.writeStore('focus_stats', focusStats);
+    renderFocusStats();
+  }
 
   function renderDotClock(el, text, step = 6) {
     if (!el) return;
@@ -195,6 +238,7 @@
       if (focusRemainingSec === 0) {
         focusRunning = false;
         document.getElementById('focus-toggle').textContent = 'Старт';
+        recordCompletedFocusSession(focusPresetMin);
         window.myschool.notify('Фокус-таймер', 'Сессия завершена');
       }
     }
@@ -236,6 +280,51 @@
     return { red: false, label: '' };
   }
 
+  function computeGradeRadar(subjectMarks) {
+    const items = [];
+    for (const s of (subjectMarks || [])) {
+      let wSum = 0, totalW = 0;
+      for (const m of (s.marks || [])) {
+        const v = Number(m.value);
+        if (Number.isNaN(v) || v <= 0) continue;
+        const w = Math.max(1, Number(m.weight) || 1);
+        wSum += v * w;
+        totalW += w;
+      }
+      const avg = totalW > 0 ? wSum / totalW : Number(s.avg || 0);
+      if (!avg || Number.isNaN(avg)) continue;
+      const effW = totalW > 0 ? totalW : 1;
+      const effSum = totalW > 0 ? wSum : avg;
+      const target = avg < 3.65 ? 4 : 5;
+      const threshold = target === 4 ? 3.65 : 4.65;
+      const needed = avg >= threshold ? 0 : Math.max(1, Math.ceil((threshold * effW - effSum) / Math.max(0.05, 5.0 - threshold)));
+      let status = 'STABLE';
+      if (avg < 3.60 || (avg >= 3.60 && avg <= 3.72)) status = 'AT_RISK';
+      else if (avg < 4.65 && avg >= 4.25 && needed >= 1 && needed <= 3) status = 'STEP_TO_UPGRADE';
+      const plural = (n) => (n % 100 >= 11 && n % 100 <= 14) ? 'пятерок' : (n % 10 === 1 ? 'пятерка' : (n % 10 >= 2 && n % 10 <= 4 ? 'пятерки' : 'пятерок'));
+      const hint = status === 'STEP_TO_UPGRADE'
+        ? `До ${target}: +${needed} ${plural(needed)}`
+        : status === 'AT_RISK'
+          ? `Риск · +${needed} ${plural(needed)} до ${target}`
+          : (avg >= 4.65 ? 'Уверенная 5' : `Стабильно · +${needed} ${plural(needed)} до ${target}`);
+      items.push({ subjectName: s.subjectName || 'Предмет', avg, needed, status, hint });
+    }
+    const order = { STEP_TO_UPGRADE: 0, AT_RISK: 1, STABLE: 2 };
+    items.sort((a, b) => (order[a.status] - order[b.status]) || (a.status === 'AT_RISK' ? a.avg - b.avg : a.needed - b.needed));
+    return items.slice(0, 4);
+  }
+
+  function classifyHwUrgency(dateStr) {
+    const todayKey = window.MySchoolAPI.isoDay(new Date());
+    const tomKey = window.MySchoolAPI.isoDay(new Date(Date.now() + 86400000));
+    const d = String(dateStr || '').slice(0, 10);
+    if (!d) return null;
+    if (d < todayKey) return { label: 'Просрочено', cls: 'badge-overdue' };
+    if (d === todayKey) return { label: 'Сегодня', cls: 'badge-today' };
+    if (d === tomKey) return { label: 'Завтра', cls: '' };
+    return null;
+  }
+
   function renderHome() {
     const today = new Date();
     const todayKey = window.MySchoolAPI.isoDay(today);
@@ -254,6 +343,14 @@
     tl.innerHTML = todayLessons.length
       ? todayLessons.map((l, i) => `<div class="timeline-row"><span class="mono muted">${String(i + 1).padStart(2, '0')}</span><strong>${escapeHtml(l.subjectName)}</strong><span class="mono muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)}</span><span class="muted">каб. ${escapeHtml(l.room || '—')}</span></div>`).join('')
       : '<div class="muted">На сегодня уроков нет</div>';
+
+    const radarEl = document.getElementById('home-radar-list');
+    if (radarEl) {
+      const radarItems = computeGradeRadar(storeData.subjectMarks);
+      radarEl.innerHTML = radarItems.length
+        ? radarItems.map((r) => `<div class="radar-row ${r.status === 'AT_RISK' ? 'radar-risk' : ''}"><div class="radar-meta"><strong>${escapeHtml(r.subjectName)}</strong><span class="radar-hint">${escapeHtml(r.hint)}</span></div><strong class="mono radar-avg">${r.avg.toFixed(2)}</strong></div>`).join('')
+        : '<div class="muted">Нет данных для радара</div>';
+    }
 
     document.getElementById('home-hw-list').innerHTML = activeHw.slice(0, 4).map((h) => `<div class="list-row"><span>${escapeHtml(h.subjectName)}</span><span class="muted">${escapeHtml((h.homework || '').slice(0, 32))}</span></div>`).join('') || '<div class="muted">Активных заданий нет</div>';
     document.getElementById('home-marks-list').innerHTML = storeData.marks.slice(0, 5).map((m) => `<div class="list-row"><span>${escapeHtml(m.subjectName)}</span><strong class="mono">${escapeHtml(m.value)}</strong></div>`).join('') || '<div class="muted">Оценок нет</div>';
@@ -333,9 +430,36 @@
       return;
     }
 
+    if (cfg.lessonsView === 'cable') {
+      const wrap = document.createElement('div');
+      wrap.className = 'cable-wrap';
+      const spine = document.createElement('div');
+      spine.className = 'cable-spine';
+      wrap.appendChild(spine);
+      dayLessons.forEach((l, idx) => {
+        if (idx > 0) {
+          const prevEnd = parseMin(formatTimeHm(dayLessons[idx - 1].finish));
+          const curStart = parseMin(formatTimeHm(l.start));
+          if (prevEnd != null && curStart != null && curStart - prevEnd > 0) {
+            const brk = document.createElement('div');
+            brk.className = 'cable-break';
+            brk.textContent = `Перемена · ${curStart - prevEnd} мин`;
+            wrap.appendChild(brk);
+          }
+        }
+        const card = document.createElement('div');
+        card.className = `surface-card cable-item ${l.id === selectedLessonId ? 'selected' : ''}`;
+        card.innerHTML = `<div><strong>${String(idx + 1).padStart(2, '0')} · ${escapeHtml(l.subjectName)}</strong><div class="muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)} · каб. ${escapeHtml(l.room || '—')}</div></div><span class="mono">${escapeHtml(l.mark || '')}</span>`;
+        card.onclick = () => { selectLessonInspector(l); renderLessons(); };
+        wrap.appendChild(card);
+      });
+      stage.appendChild(wrap);
+      return;
+    }
+
     const rect = stage.getBoundingClientRect();
-    const W = Math.max(280, rect.width || 620);
-    const H = Math.max(rect.height || 440, dayLessons.length * 105);
+    const W = Math.max(280, stage.clientWidth || rect.width || 620);
+    const H = Math.max(stage.clientHeight || rect.height || 440, dayLessons.length * 105);
 
     const pts = dayLessons.map((_, idx) => {
       const t = dayLessons.length === 1 ? 0.5 : idx / (dayLessons.length - 1);
@@ -344,25 +468,39 @@
       return {
         x: Math.max(58, Math.min(W - 58, W * (lane + jitter))),
         y: 66 + t * Math.max(120, H - 132),
-        r: idx === 0 ? 54 : 46
+        r: idx === 0 ? 54 : 46,
+        ox: 0,
+        oy: 0
       };
     });
 
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', W); svg.setAttribute('height', H);
     svg.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
+    const paths = [];
     for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1];
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      const midY = (a.y + b.y) * 0.5;
-      path.setAttribute('d', `M ${a.x} ${a.y} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y}`);
       path.setAttribute('fill', 'none');
       path.setAttribute('stroke', 'rgba(255,255,255,0.34)');
       path.setAttribute('stroke-width', '1.6');
       path.setAttribute('stroke-dasharray', '6 5');
       svg.appendChild(path);
+      paths.push(path);
     }
+    const updateBezierPaths = () => {
+      for (let i = 0; i < paths.length; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const ax = a.x + a.ox, ay = a.y + a.oy;
+        const bx = b.x + b.ox, by = b.y + b.oy;
+        const midY = (ay + by) * 0.5;
+        paths[i].setAttribute('d', `M ${ax} ${ay} C ${ax} ${midY}, ${bx} ${midY}, ${bx} ${by}`);
+      }
+    };
+    updateBezierPaths();
     stage.appendChild(svg);
+
+    const rubberPull = (d) => (Math.sign(d) * Math.abs(d)) / (1 + Math.abs(d) / 90);
+    const bubbleEls = [];
 
     dayLessons.forEach((l, idx) => {
       const p = pts[idx];
@@ -370,9 +508,83 @@
       div.className = `bubble-node ${l.id === selectedLessonId ? 'selected' : ''}`;
       div.style.cssText = `width:${p.r * 2}px;height:${p.r * 2}px;left:${p.x - p.r}px;top:${p.y - p.r}px;`;
       div.innerHTML = `<span class="bubble-num">${String(idx + 1).padStart(2, '0')}</span><span class="bubble-title">${escapeHtml(l.subjectName)}</span><span class="bubble-meta">${formatTimeHm(l.start)}</span>`;
-      div.onclick = () => { selectLessonInspector(l); renderLessons(); };
+      div.onmousedown = (e) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        const startX = e.clientX, startY = e.clientY;
+        let maxDist = 0;
+        div.classList.add('dragging');
+        const onMove = (me) => {
+          const rawDx = me.clientX - startX;
+          const rawDy = me.clientY - startY;
+          maxDist = Math.max(maxDist, Math.hypot(rawDx, rawDy));
+          p.ox = rubberPull(rawDx);
+          p.oy = rubberPull(rawDy);
+          div.style.left = `${p.x + p.ox - p.r}px`;
+          div.style.top = `${p.y + p.oy - p.r}px`;
+          updateBezierPaths();
+        };
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          div.classList.remove('dragging');
+          if (maxDist < 5) {
+            p.ox = 0; p.oy = 0;
+            selectLessonInspector(l);
+            renderLessons();
+          } else {
+            const startOx = p.ox, startOy = p.oy;
+            const startTs = performance.now();
+            const springBack = (now) => {
+              const prog = Math.min(1, (now - startTs) / 240);
+              const ease = 1 - Math.pow(1 - prog, 3);
+              p.ox = startOx * (1 - ease);
+              p.oy = startOy * (1 - ease);
+              div.style.left = `${p.x + p.ox - p.r}px`;
+              div.style.top = `${p.y + p.oy - p.r}px`;
+              updateBezierPaths();
+              if (prog < 1) requestAnimationFrame(springBack);
+              else { p.ox = 0; p.oy = 0; updateBezierPaths(); }
+            };
+            requestAnimationFrame(springBack);
+          }
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      };
+      div.onclick = (e) => {
+        // Fallback for programmatic .click() in tests or keyboard accessibility
+        if (e.detail === 0) {
+          selectLessonInspector(l);
+          renderLessons();
+        }
+      };
+      bubbleEls.push({ el: div, pt: p });
       stage.appendChild(div);
     });
+
+    stage.onclick = (e) => {
+      if (e.target !== stage || !cfg.effects.animationsEnabled) return;
+      const sr = stage.getBoundingClientRect();
+      const mx = e.clientX - sr.left + stage.scrollLeft;
+      const my = e.clientY - sr.top + stage.scrollTop;
+      const ripple = document.createElement('div');
+      ripple.className = 'glass-ripple';
+      ripple.style.cssText = `left:${mx}px;top:${my}px;width:240px;height:240px;`;
+      stage.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 600);
+      bubbleEls.forEach(({ el, pt }) => {
+        const dx = pt.x - mx, dy = pt.y - my;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1 && dist < 220) {
+          const push = (1 - dist / 220) * 18;
+          const nx = (dx / dist) * push;
+          const ny = (dy / dist) * push;
+          el.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+          setTimeout(() => { el.style.transform = ''; }, 180);
+        }
+      });
+    };
   }
 
   function renderHomeworks() {
@@ -392,10 +604,12 @@
     filtered.forEach((h) => {
       const card = document.createElement('div');
       card.className = `surface-card hw-card ${h.isDone ? 'done' : ''}`;
+      const urg = !h.isDone ? classifyHwUrgency(h.date) : null;
+      const urgHtml = urg ? `<span class="badge ${urg.cls}">${escapeHtml(urg.label)}</span>` : '';
       card.innerHTML = `
         <div class="hw-top">
           <strong>${escapeHtml(h.subjectName)}</strong>
-          <span class="badge">${h.isDone ? 'Готово' : 'Активно'}</span>
+          <div style="display:flex;gap:5px;align-items:center;">${urgHtml}<span class="badge">${h.isDone ? 'Готово' : 'Активно'}</span></div>
         </div>
         <div class="muted">${escapeHtml(h.homework || 'Без описания')}</div>
         <div class="hw-actions">
@@ -527,7 +741,7 @@
     if (activeSettingsCat === 'appearance') {
       box.innerHTML = `
         <h3>Вид и маскот</h3>
-        <div class="setting-row"><span>Режим уроков</span><div class="segmented segmented-sm"><button class="seg-btn ${cfg.lessonsView === 'bubbles' ? 'active' : ''}" data-lv="bubbles">Пузыри</button><button class="seg-btn ${cfg.lessonsView === 'list' ? 'active' : ''}" data-lv="list">Список</button></div></div>
+        <div class="setting-row"><span>Режим уроков</span><div class="segmented segmented-sm"><button class="seg-btn ${cfg.lessonsView === 'bubbles' ? 'active' : ''}" data-lv="bubbles">Пузыри</button><button class="seg-btn ${cfg.lessonsView === 'cable' ? 'active' : ''}" data-lv="cable">Лента</button><button class="seg-btn ${cfg.lessonsView === 'list' ? 'active' : ''}" data-lv="list">Список</button></div></div>
         <div class="setting-row"><span>Маскот Люм в боковой панели</span><label class="switch"><input type="checkbox" id="s-mascot" ${cfg.showMascot ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="setting-row"><span>Сворачивать в трей при закрытии</span><label class="switch"><input type="checkbox" id="s-tray" ${cfg.minimizeToTray ? 'checked' : ''}><span class="switch-track"></span></label></div>
       `;
@@ -791,7 +1005,17 @@
       );
       document.getElementById('solar-zoom-in').onclick = () => solarHandle.zoomIn();
       document.getElementById('solar-zoom-out').onclick = () => solarHandle.zoomOut();
-      document.getElementById('solar-reset').onclick = () => solarHandle.reset();
+      document.getElementById('solar-reset').onclick = () => {
+        solarHandle.reset();
+        document.querySelectorAll('.solar-time-btn').forEach((x) => x.classList.toggle('active', x.dataset.days === '0'));
+      };
+      document.querySelectorAll('.solar-time-btn').forEach((b) => {
+        b.onclick = () => {
+          document.querySelectorAll('.solar-time-btn').forEach((x) => x.classList.remove('active'));
+          b.classList.add('active');
+          solarHandle.setDayOffset(Number(b.dataset.days) || 0);
+        };
+      });
       document.getElementById('solar-drawer-close').onclick = () => document.getElementById('solar-drawer').classList.add('hidden');
     }
     syncSolarActive();
@@ -809,12 +1033,19 @@
     if (bgTimer) clearInterval(bgTimer);
     storeData = { profile: {}, lessons: [], homeworks: [], marks: [], subjectMarks: [], holidays: [] };
     selectedLessonId = null;
+    focusRunning = false;
+    focusRemainingSec = focusPresetMin * 60;
+    document.getElementById('focus-toggle').textContent = 'Старт';
+    focusStats = normalizeFocusStats(null);
+    renderFocusStats();
+    updateClocks();
     document.getElementById('offline-badge').classList.add('hidden');
     document.getElementById('solar-drawer').classList.add('hidden');
     switchTab('home');
     if (solarHandle) solarHandle.setActive(false);
     await window.myschool.writeStore('auth', null);
     await window.myschool.writeStore('cache', null);
+    await window.myschool.writeStore('focus_stats', null);
     showView('view-login');
   };
 
@@ -865,6 +1096,30 @@
   document.getElementById('week-prev').onclick = () => { selectedDate = new Date(selectedDate.getTime() - 7 * 86400000); renderWeekBar(); renderLessons(); };
   document.getElementById('week-next').onclick = () => { selectedDate = new Date(selectedDate.getTime() + 7 * 86400000); renderWeekBar(); renderLessons(); };
   document.getElementById('week-today').onclick = () => { selectedDate = new Date(); renderWeekBar(); renderLessons(); };
+  document.getElementById('btn-copy-day').onclick = async () => {
+    const key = window.MySchoolAPI.isoDay(selectedDate);
+    const dayLessons = storeData.lessons.filter((l) => lessonDayKey(l.start) === key);
+    const lines = dayLessons.length
+      ? dayLessons.map((l, i) => `${i + 1}. ${formatTimeHm(l.start)}-${formatTimeHm(l.finish)} · ${l.subjectName}${l.room ? ' · каб. ' + l.room : ''}`)
+      : ['Уроков нет'];
+    const text = `Расписание · ${key}\n${lines.join('\n')}`;
+    try { await navigator.clipboard.writeText(text); } catch {}
+    const btn = document.getElementById('btn-copy-day');
+    const prev = btn.textContent;
+    btn.textContent = 'Скопировано';
+    setTimeout(() => { btn.textContent = prev; }, 1200);
+  };
+  document.getElementById('btn-copy-hw').onclick = async () => {
+    const active = storeData.homeworks.filter((h) => !h.isDone);
+    const text = active.length
+      ? `Активные домашние задания (${active.length})\n` + active.map((h, i) => `${i + 1}. [${h.date}] ${h.subjectName}: ${h.homework || ''}`).join('\n')
+      : 'Домашние задания: все выполнено';
+    try { await navigator.clipboard.writeText(text); } catch {}
+    const btn = document.getElementById('btn-copy-hw');
+    const prev = btn.textContent;
+    btn.textContent = 'Скопировано';
+    setTimeout(() => { btn.textContent = prev; }, 1200);
+  };
 
   document.querySelectorAll('#lessons-view-seg .seg-btn').forEach((b) => {
     b.onclick = () => {
@@ -927,6 +1182,17 @@
       updateClocks();
     };
   });
+  document.getElementById('focus-custom-apply').onclick = () => {
+    const raw = Number(document.getElementById('focus-custom-min').value);
+    if (!Number.isFinite(raw) || raw < 1) return;
+    const clamped = Math.max(1, Math.min(180, Math.round(raw)));
+    document.querySelectorAll('.focus-preset').forEach((x) => x.classList.remove('active'));
+    focusRunning = false;
+    focusPresetMin = clamped;
+    focusRemainingSec = clamped * 60;
+    document.getElementById('focus-toggle').textContent = 'Старт';
+    updateClocks();
+  };
 
   document.getElementById('bells-save').onclick = () => {
     const starts = document.querySelectorAll('.bell-start');
@@ -988,6 +1254,9 @@
     if (savedNotes) notesMap = savedNotes;
     const savedBells = await window.myschool.readStore('bells');
     if (Array.isArray(savedBells) && savedBells.length) bells = savedBells;
+    const savedFocus = await window.myschool.readStore('focus_stats');
+    focusStats = normalizeFocusStats(savedFocus);
+    renderFocusStats();
 
     applyClasses();
     startWeatherLoop();

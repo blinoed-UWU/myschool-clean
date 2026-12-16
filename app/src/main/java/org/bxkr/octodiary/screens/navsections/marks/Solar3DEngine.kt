@@ -280,6 +280,9 @@ fun DrawScope.drawDetailedPlanet3D(
     if (planet.hasRings) {
         drawRingArc3D(center, r, pitchDeg, frontHalf = false, rim = rim, isSaturn = planet == SolarPlanet.Saturn, sunUx = ux, sunUy = uy)
     }
+    if (planet == SolarPlanet.Earth && r >= 5f) {
+        drawEarthMoon3D(center, r, pitchDeg, spinDeg, frontHalf = false)
+    }
 
     // Subtle atmospheric outer halo
     drawCircle(
@@ -408,23 +411,29 @@ fun DrawScope.drawDetailedPlanet3D(
             }
             if (planet == SolarPlanet.Mars) {
                 drawOval(
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = Color.White.copy(alpha = 0.84f),
                     topLeft = Offset(center.x - r * 0.34f, center.y - r * 0.96f),
-                    size = Size(r * 0.68f, r * 0.18f)
+                    size = Size(r * 0.68f, r * 0.19f)
+                )
+                drawOval(
+                    color = Color.White.copy(alpha = 0.56f),
+                    topLeft = Offset(center.x - r * 0.24f, center.y + r * 0.82f),
+                    size = Size(r * 0.48f, r * 0.14f)
                 )
             }
         }
 
-        // True 3D terminator night-side shadow
+        // True 3D terminator night-side shadow with sharper anti-solar crescent
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color.Black.copy(alpha = 0.24f),
-                    Color.Black.copy(alpha = 0.90f)
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.34f),
+                    Color.Black.copy(alpha = 0.93f)
                 ),
                 center = lightSpot,
-                radius = r * 1.32f
+                radius = r * 1.28f
             ),
             radius = r,
             center = center
@@ -447,6 +456,39 @@ fun DrawScope.drawDetailedPlanet3D(
     if (planet.hasRings) {
         drawRingArc3D(center, r, pitchDeg, frontHalf = true, rim = rim, isSaturn = planet == SolarPlanet.Saturn, sunUx = ux, sunUy = uy)
     }
+    if (planet == SolarPlanet.Earth && r >= 5f) {
+        drawEarthMoon3D(center, r, pitchDeg, spinDeg, frontHalf = true)
+    }
+}
+
+private fun DrawScope.drawEarthMoon3D(
+    earthCenter: Offset,
+    earthRadius: Float,
+    pitchDeg: Float,
+    spinDeg: Float,
+    frontHalf: Boolean,
+) {
+    val orbitAngle = Math.toRadians((spinDeg * 5.0).toDouble())
+    val sinA = sin(orbitAngle).toFloat()
+    val isFront = sinA >= 0f
+    if (isFront != frontHalf) return
+    val tiltAspect = sin(Math.toRadians(pitchDeg.toDouble())).toFloat().let {
+        if (abs(it) < 0.22f) 0.22f else abs(it)
+    }.coerceIn(0.22f, 0.72f)
+    val orbitRx = earthRadius * 1.85f
+    val orbitRy = orbitRx * tiltAspect
+    val mx = earthCenter.x + cos(orbitAngle).toFloat() * orbitRx
+    val my = earthCenter.y + sinA * orbitRy
+    val moonR = (earthRadius * 0.22f * (0.88f + 0.24f * ((sinA + 1f) * 0.5f))).coerceAtLeast(1.6f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFF0F3F8), Color(0xFFB5BDC9), Color(0xFF3E444E)),
+            center = Offset(mx - moonR * 0.3f, my - moonR * 0.3f),
+            radius = moonR * 1.4f
+        ),
+        radius = moonR,
+        center = Offset(mx, my)
+    )
 }
 
 private fun DrawScope.drawRingArc3D(
@@ -463,13 +505,16 @@ private fun DrawScope.drawRingArc3D(
         if (abs(it) < 0.16f) 0.16f else abs(it)
     }.coerceIn(0.16f, 0.78f)
 
-    val outerRx = planetRadius * if (isSaturn) 2.35f else 1.85f
+    val outerRx = planetRadius * if (isSaturn) 2.42f else 1.85f
     val outerRy = outerRx * tiltAspect
-    val innerRx = planetRadius * if (isSaturn) 1.56f else 1.42f
+    val cassiniRx = planetRadius * 1.98f
+    val cassiniRy = cassiniRx * tiltAspect
+    val innerRx = planetRadius * if (isSaturn) 1.58f else 1.42f
     val innerRy = innerRx * tiltAspect
 
     val startAngle = if (frontHalf) 0f else 180f
     rotate(degrees = -14f, pivot = center) {
+        // Outer A-ring
         drawArc(
             color = rim.copy(alpha = if (frontHalf) 0.72f else 0.34f),
             startAngle = startAngle,
@@ -477,17 +522,28 @@ private fun DrawScope.drawRingArc3D(
             useCenter = false,
             topLeft = Offset(center.x - outerRx, center.y - outerRy),
             size = Size(outerRx * 2f, outerRy * 2f),
-            style = Stroke(width = (planetRadius * if (isSaturn) 0.24f else 0.12f).coerceAtLeast(1.4f))
+            style = Stroke(width = (planetRadius * if (isSaturn) 0.22f else 0.12f).coerceAtLeast(1.4f))
         )
         if (isSaturn) {
+            // Dark Cassini division gap between A-ring and B-ring
             drawArc(
-                color = Color.White.copy(alpha = if (frontHalf) 0.42f else 0.18f),
+                color = Color(0xFF020306).copy(alpha = if (frontHalf) 0.85f else 0.60f),
+                startAngle = startAngle,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(center.x - cassiniRx, center.y - cassiniRy),
+                size = Size(cassiniRx * 2f, cassiniRy * 2f),
+                style = Stroke(width = (planetRadius * 0.085f).coerceAtLeast(1.0f))
+            )
+            // Bright inner B-ring
+            drawArc(
+                color = Color.White.copy(alpha = if (frontHalf) 0.56f else 0.24f),
                 startAngle = startAngle,
                 sweepAngle = 180f,
                 useCenter = false,
                 topLeft = Offset(center.x - innerRx, center.y - innerRy),
                 size = Size(innerRx * 2f, innerRy * 2f),
-                style = Stroke(width = (planetRadius * 0.12f).coerceAtLeast(1.0f))
+                style = Stroke(width = (planetRadius * 0.19f).coerceAtLeast(1.2f))
             )
         }
         // Anti-solar planet shadow cast onto rear ring arc
@@ -495,13 +551,13 @@ private fun DrawScope.drawRingArc3D(
             val shadowAng = Math.toDegrees(kotlin.math.atan2((-sunUy).toDouble(), (-sunUx).toDouble())).toFloat()
             val normalizedStart = ((shadowAng - 24f + 360f) % 360f).coerceIn(180f, 320f)
             drawArc(
-                color = Color.Black.copy(alpha = 0.72f),
+                color = Color.Black.copy(alpha = 0.78f),
                 startAngle = normalizedStart,
                 sweepAngle = 42f,
                 useCenter = false,
                 topLeft = Offset(center.x - outerRx, center.y - outerRy),
                 size = Size(outerRx * 2f, outerRy * 2f),
-                style = Stroke(width = (planetRadius * 0.32f).coerceAtLeast(2.0f))
+                style = Stroke(width = (planetRadius * 0.34f).coerceAtLeast(2.0f))
             )
         }
     }

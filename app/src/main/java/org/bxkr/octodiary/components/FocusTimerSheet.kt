@@ -10,28 +10,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.rememberSoundPlayer
+import org.bxkr.octodiary.domain.FocusTimerController
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPrimaryButton
@@ -43,26 +40,25 @@ import org.bxkr.octodiary.ui.cosmic.NothingDotMatrixClock
 fun FocusTimerSheet(
     linkedTitle: String? = null,
 ) {
+    val context = LocalContext.current
     val soundPlayer = rememberSoundPlayer()
-    val presetsMin = remember { listOf(15, 25, 45) }
-    var totalMinutes by remember { mutableIntStateOf(25) }
-    var remainingSec by remember { mutableIntStateOf(25 * 60) }
-    var running by remember { mutableStateOf(false) }
+    val state by FocusTimerController.state.collectAsState()
+    val showMascot = LocalAppCustomization.current.showMascot
 
-    LaunchedEffect(running) {
-        while (running && remainingSec > 0) {
-            delay(1000L)
-            remainingSec--
-            if (remainingSec == 0) {
-                running = false
-                soundPlayer.play(CosmicSound.CosmicChime)
-            }
+    LaunchedEffect(Unit) {
+        FocusTimerController.hydrate(context)
+        if (!linkedTitle.isNullOrBlank()) {
+            FocusTimerController.setLinkedTitle(linkedTitle)
         }
     }
 
-    val mm = (remainingSec / 60).toString().padStart(2, '0')
-    val ss = (remainingSec % 60).toString().padStart(2, '0')
-    val showMascot = LocalAppCustomization.current.showMascot
+    LaunchedEffect(state.finishedPulse) {
+        if (state.finishedPulse > 0) {
+            soundPlayer.play(CosmicSound.CosmicChime)
+        }
+    }
+
+    val activeTitle = linkedTitle?.takeIf { it.isNotBlank() } ?: state.linkedTitle
 
     Column(
         modifier = Modifier
@@ -83,9 +79,9 @@ fun FocusTimerSheet(
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White
                 )
-                if (!linkedTitle.isNullOrBlank()) {
+                if (!activeTitle.isNullOrBlank()) {
                     Text(
-                        text = linkedTitle,
+                        text = activeTitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF888888),
                         maxLines = 1,
@@ -94,7 +90,7 @@ fun FocusTimerSheet(
                 }
             }
             if (showMascot) {
-                MascotLum(mood = if (running) LumMood.FOCUSED else LumMood.IDLE, size = 48.dp)
+                MascotLum(mood = if (state.running) LumMood.FOCUSED else LumMood.IDLE, size = 48.dp)
             }
         }
 
@@ -108,28 +104,49 @@ fun FocusTimerSheet(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             NothingDotMatrixClock(
-                timeText = "$mm:$ss",
+                timeText = state.formattedTime,
                 dotSize = 4.6.dp,
                 gap = 2.4.dp
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = if (remainingSec == 0) "Сессия завершена" else if (running) "Идёт фокус-сессия" else "Готов к запуску",
+                text = when {
+                    state.remainingSec == 0 -> "Сессия завершена"
+                    state.running -> "Идет фокус-сессия (работает в фоне)"
+                    else -> "Готов к запуску"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = Color(0xFFA3A3A3)
             )
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FocusStatBox(
+                modifier = Modifier.weight(1f),
+                value = "${state.completedToday}",
+                label = "Сессий сегодня"
+            )
+            FocusStatBox(
+                modifier = Modifier.weight(1f),
+                value = "${state.focusedMinutesToday} м",
+                label = "В фокусе"
+            )
+            FocusStatBox(
+                modifier = Modifier.weight(1f),
+                value = "${state.streakDays} дн",
+                label = "Серия"
+            )
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            presetsMin.forEach { m ->
+            FocusTimerController.PRESETS_MIN.forEach { m ->
                 LiquidGlassPill(
-                    selected = totalMinutes == m && !running,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
-                    onClick = {
-                        running = false
-                        totalMinutes = m
-                        remainingSec = m * 60
-                    }
+                    selected = state.totalMinutes == m && !state.running,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                    onClick = { FocusTimerController.selectPreset(m) }
                 ) {
                     Text("$m мин", style = MaterialTheme.typography.labelMedium)
                 }
@@ -141,22 +158,46 @@ fun FocusTimerSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LiquidGlassPrimaryButton(
-                text = if (running) "Пауза" else "Старт",
+                text = if (state.running) "Пауза" else "Старт",
                 modifier = Modifier.weight(1.3f),
-                onClick = {
-                    if (remainingSec == 0) remainingSec = totalMinutes * 60
-                    running = !running
-                }
+                onClick = { FocusTimerController.toggleStartPause(context, linkedTitle) }
             )
             LiquidGlassButton(
                 text = "Сброс",
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    running = false
-                    remainingSec = totalMinutes * 60
-                }
+                onClick = { FocusTimerController.reset() }
             )
         }
         Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun FocusStatBox(
+    modifier: Modifier,
+    value: String,
+    label: String,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0A0A0A))
+            .border(1.dp, Color(0xFF1F1F1F), RoundedCornerShape(12.dp))
+            .padding(vertical = 8.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF888888),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

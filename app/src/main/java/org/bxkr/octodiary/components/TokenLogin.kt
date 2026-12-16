@@ -41,6 +41,7 @@ import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.modalDialogStateLive
 import org.bxkr.octodiary.save
 import org.bxkr.octodiary.screenLive
+import org.bxkr.octodiary.security.SecureTokenStore
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.widget.StatusWidget.Companion.setUpdateFor
@@ -131,9 +132,9 @@ fun Context.logInByToken(token: String, subsystem: Diary) {
     val cleanToken = sanitizeHttpHeaderToken(token)
     authPrefs.saveSync(
         "auth" to true,
-        "subsystem" to subsystem.ordinal,
-        "access_token" to cleanToken
+        "subsystem" to subsystem.ordinal
     )
+    SecureTokenStore.putSecret(this, SecureTokenStore.KEY_ACCESS_TOKEN, cleanToken)
     mainPrefs.saveSync(
         "first_launch" to false,
         "demo" to false

@@ -312,13 +312,35 @@ fun WeekPager(
                 .fillMaxSize()
                 .padding(start = 12.dp, end = 12.dp, top = 4.dp)
         ) {
-            KineticLetterText(
-                text = dateHeader,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.88f),
-                triggerKey = dayKey
-            )
+            val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KineticLetterText(
+                    text = dateHeader,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White.copy(alpha = 0.88f),
+                    triggerKey = dayKey
+                )
+                if (dayEvents.isNotEmpty()) {
+                    LiquidGlassPill(
+                        selected = false,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        onClick = {
+                            val text = org.bxkr.octodiary.domain.formatDaySchedulePlainText(dateHeader, dayEvents)
+                            clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(text))
+                            android.widget.Toast.makeText(context, "Расписание скопировано", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Text("Копировать", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             AnimatedVisibility(visible = isLoadingThisWeek) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     InlineLoadingIndicator(label = "Loading")

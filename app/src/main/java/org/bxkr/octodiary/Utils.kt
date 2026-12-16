@@ -467,13 +467,13 @@ fun Activity.logOut(reason: String? = null) {
             pendingIntent.cancel()
         }
     }
+    runCatching {
+        org.bxkr.octodiary.work.DiarySyncWorker.cancel(this)
+    }
+    org.bxkr.octodiary.security.SecureTokenStore.clearSecrets(this)
     authPrefs.saveSync(
         "auth" to false,
-        "access_token" to null,
         "client_id" to null,
-        "client_secret" to null,
-        "mos_refresh_token" to null,
-        "refresh_token" to null,
         "state" to null,
         "pending_diary" to null
     )
@@ -492,6 +492,7 @@ fun Activity.logOut(reason: String? = null) {
     cachePrefs.clear()
     notificationPrefs.clear()
     LocalNotesStore.clearNotes(this)
+    org.bxkr.octodiary.domain.FocusTimerController.clearAll(this)
     DataService.reset()
     modalBottomSheetStateLive.postValue(false)
     modalDialogStateLive.postValue(false)

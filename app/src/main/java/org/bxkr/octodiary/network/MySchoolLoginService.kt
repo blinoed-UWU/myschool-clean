@@ -19,6 +19,7 @@ import org.bxkr.octodiary.sanitizeHttpHeaderToken
 import org.bxkr.octodiary.saveSync
 import org.bxkr.octodiary.screenLive
 import org.bxkr.octodiary.screens.CallbackType
+import org.bxkr.octodiary.security.SecureTokenStore
 import org.bxkr.octodiary.widget.StatusWidget.Companion.setUpdateFor
 import java.util.Date
 import java.util.UUID
@@ -84,10 +85,10 @@ object MySchoolLoginService {
                 context.authPrefs.saveSync(
                     "auth" to true,
                     "subsystem" to resolvedDiary.ordinal,
-                    "access_token" to jwt,
                     "pending_diary" to null,
                     "state" to null
                 )
+                SecureTokenStore.putSecret(context, SecureTokenStore.KEY_ACCESS_TOKEN, jwt)
                 context.mainPrefs.saveSync(
                     "first_launch" to false,
                     "demo" to false
@@ -111,10 +112,10 @@ object MySchoolLoginService {
         context.authPrefs.saveSync(
             "auth" to true,
             "subsystem" to diary.ordinal,
-            "access_token" to cleanToken,
             "pending_diary" to null,
             "state" to null
         )
+        SecureTokenStore.putSecret(context, SecureTokenStore.KEY_ACCESS_TOKEN, cleanToken)
         context.mainPrefs.saveSync(
             "first_launch" to false,
             "demo" to false
@@ -148,9 +149,9 @@ object MySchoolLoginService {
     private fun Context.logInDemo(diary: Diary) {
         authPrefs.saveSync(
             "auth" to true,
-            "subsystem" to diary.ordinal,
-            "access_token" to "demo_token"
+            "subsystem" to diary.ordinal
         )
+        SecureTokenStore.putSecret(this, SecureTokenStore.KEY_ACCESS_TOKEN, "demo_token")
         mainPrefs.saveSync(
             "first_launch" to false,
             "demo" to true

@@ -1,14 +1,22 @@
 (function () {
   const PLANETS = [
-    { id: 'Mercury', name: 'Меркурий', primary: '#B8C0CC', secondary: '#6B7482', rim: '#E4EAF2', weight: 0.24, orbit: 0.19, craters: true },
-    { id: 'Venus', name: 'Венера', primary: '#F2CF88', secondary: '#C58A48', rim: '#FFEBC2', weight: 0.32, orbit: 0.27, bands: true },
-    { id: 'Earth', name: 'Земля', primary: '#4CA8FF', secondary: '#1A4F8B', rim: '#AEE2FF', weight: 0.33, orbit: 0.35, earth: true },
-    { id: 'Mars', name: 'Марс', primary: '#EC7452', secondary: '#8C3121', rim: '#FFB296', weight: 0.25, orbit: 0.43, craters: true },
-    { id: 'Jupiter', name: 'Юпитер', primary: '#E6BA8A', secondary: '#A46B48', rim: '#FFE0BE', weight: 0.58, orbit: 0.58, bands: true, spot: true },
-    { id: 'Saturn', name: 'Сатурн', primary: '#F3DDA2', secondary: '#B3965B', rim: '#FFF2CE', weight: 0.50, orbit: 0.72, bands: true, rings: true },
-    { id: 'Uranus', name: 'Уран', primary: '#88EDFA', secondary: '#3E98AD', rim: '#D2FAFF', weight: 0.36, orbit: 0.85, rings: true },
-    { id: 'Neptune', name: 'Нептун', primary: '#567CFF', secondary: '#1E328A', rim: '#A6BCFF', weight: 0.36, orbit: 0.96, bands: true }
+    { id: 'Mercury', name: 'Меркурий', primary: '#B8C0CC', secondary: '#6B7482', rim: '#E4EAF2', weight: 0.24, orbit: 0.19, craters: true, j2000Lon: 252.25, periodDays: 87.969 },
+    { id: 'Venus', name: 'Венера', primary: '#F2CF88', secondary: '#C58A48', rim: '#FFEBC2', weight: 0.32, orbit: 0.27, bands: true, j2000Lon: 181.98, periodDays: 224.701 },
+    { id: 'Earth', name: 'Земля', primary: '#4CA8FF', secondary: '#1A4F8B', rim: '#AEE2FF', weight: 0.33, orbit: 0.35, earth: true, j2000Lon: 100.46, periodDays: 365.256 },
+    { id: 'Mars', name: 'Марс', primary: '#EC7452', secondary: '#8C3121', rim: '#FFB296', weight: 0.25, orbit: 0.43, craters: true, mars: true, j2000Lon: 355.45, periodDays: 686.98 },
+    { id: 'Jupiter', name: 'Юпитер', primary: '#E6BA8A', secondary: '#A46B48', rim: '#FFE0BE', weight: 0.58, orbit: 0.58, bands: true, spot: true, j2000Lon: 34.40, periodDays: 4332.59 },
+    { id: 'Saturn', name: 'Сатурн', primary: '#F3DDA2', secondary: '#B3965B', rim: '#FFF2CE', weight: 0.50, orbit: 0.72, bands: true, rings: true, j2000Lon: 49.94, periodDays: 10759.22 },
+    { id: 'Uranus', name: 'Уран', primary: '#88EDFA', secondary: '#3E98AD', rim: '#D2FAFF', weight: 0.36, orbit: 0.85, rings: true, j2000Lon: 313.23, periodDays: 30688.5 },
+    { id: 'Neptune', name: 'Нептун', primary: '#567CFF', secondary: '#1E328A', rim: '#A6BCFF', weight: 0.36, orbit: 0.96, bands: true, j2000Lon: 304.88, periodDays: 60182.0 }
   ];
+
+  const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+
+  function computeHeliocentricAngleRad(p, epochMs) {
+    const daysSinceJ2000 = (epochMs - J2000_MS) / 86400000;
+    const deg = ((p.j2000Lon + (daysSinceJ2000 / p.periodDays) * 360) % 360 + 360) % 360;
+    return ((deg - 90) * Math.PI) / 180;
+  }
 
   function createStarSphere(count = 240) {
     const stars = [];
@@ -36,7 +44,7 @@
     return { x: cx + rx * scale, y: cy + ry * scale, z: rz, scale, visible: true };
   }
 
-  function drawSun(ctx, cx, cy, r, spin) {
+  function drawSun(ctx, cx, cy, r) {
     const sg = ctx.createRadialGradient(cx, cy, 1, cx, cy, r * 2.4);
     sg.addColorStop(0, 'rgba(255,247,220,0.58)');
     sg.addColorStop(0.42, 'rgba(255,207,112,0.24)');
@@ -57,21 +65,66 @@
     ctx.restore();
   }
 
+  function drawEarthMoon(ctx, cx, cy, pr, pitchDeg, spin, frontHalf) {
+    if (pr < 5) return;
+    const ang = (spin * 5 * Math.PI) / 180;
+    const sinA = Math.sin(ang);
+    const isFront = sinA >= 0;
+    if (isFront !== frontHalf) return;
+    const tilt = Math.min(0.72, Math.max(0.22, Math.abs(Math.sin((pitchDeg * Math.PI) / 180))));
+    const orbitRx = pr * 1.85;
+    const orbitRy = orbitRx * tilt;
+    const mx = cx + Math.cos(ang) * orbitRx;
+    const my = cy + sinA * orbitRy;
+    const mr = Math.max(1.6, pr * 0.22 * (0.88 + 0.24 * ((sinA + 1) * 0.5)));
+    const mg = ctx.createRadialGradient(mx - mr * 0.3, my - mr * 0.3, mr * 0.1, mx, my, mr * 1.3);
+    mg.addColorStop(0, '#F0F3F8');
+    mg.addColorStop(0.6, '#B5BDC9');
+    mg.addColorStop(1, '#3E444E');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   function drawRingHalf(ctx, cx, cy, pr, pitchDeg, frontHalf, rim, isSaturn, sunUx, sunUy) {
     const tilt = Math.min(0.78, Math.max(0.16, Math.abs(Math.sin((pitchDeg * Math.PI) / 180))));
-    const outerRx = pr * (isSaturn ? 2.35 : 1.85);
+    const outerRx = pr * (isSaturn ? 2.42 : 1.85);
     const outerRy = outerRx * tilt;
+    const cassiniRx = pr * 1.98;
+    const cassiniRy = cassiniRx * tilt;
+    const innerRx = pr * 1.58;
+    const innerRy = innerRx * tilt;
     const startA = frontHalf ? 0 : Math.PI;
     const endA = frontHalf ? Math.PI : Math.PI * 2;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(-0.24);
+    // Outer A-ring
     ctx.strokeStyle = rim;
     ctx.globalAlpha = frontHalf ? 0.72 : 0.34;
     ctx.lineWidth = Math.max(1.3, pr * (isSaturn ? 0.22 : 0.11));
     ctx.beginPath();
     ctx.ellipse(0, 0, outerRx, outerRy, 0, startA, endA);
     ctx.stroke();
+
+    if (isSaturn) {
+      // Dark Cassini division gap
+      ctx.strokeStyle = '#020306';
+      ctx.globalAlpha = frontHalf ? 0.85 : 0.60;
+      ctx.lineWidth = Math.max(1.0, pr * 0.085);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, cassiniRx, cassiniRy, 0, startA, endA);
+      ctx.stroke();
+
+      // Bright inner B-ring
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.globalAlpha = frontHalf ? 0.56 : 0.24;
+      ctx.lineWidth = Math.max(1.2, pr * 0.19);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, innerRx, innerRy, 0, startA, endA);
+      ctx.stroke();
+    }
 
     if (!frontHalf) {
       // Anti-solar shadow on rear ring
@@ -80,8 +133,8 @@
       const sEnd = Math.min(Math.PI * 2, sAng + 0.35);
       if (sEnd > sStart) {
         ctx.strokeStyle = '#000';
-        ctx.globalAlpha = 0.72;
-        ctx.lineWidth = Math.max(2, pr * 0.30);
+        ctx.globalAlpha = 0.78;
+        ctx.lineWidth = Math.max(2, pr * 0.34);
         ctx.beginPath();
         ctx.ellipse(0, 0, outerRx, outerRy, 0, sStart, sEnd);
         ctx.stroke();
@@ -95,14 +148,15 @@
     const ux = lx / len, uy = ly / len;
 
     if (p.rings) drawRingHalf(ctx, cx, cy, pr, pitch, false, p.rim, p.id === 'Saturn', ux, uy);
+    if (p.earth) drawEarthMoon(ctx, cx, cy, pr, pitch, spin, false);
 
     ctx.save();
     ctx.beginPath(); ctx.arc(cx, cy, pr, 0, Math.PI * 2); ctx.clip();
-    const grad = ctx.createRadialGradient(cx + ux * pr * 0.42, cy + uy * pr * 0.42, pr * 0.08, cx, cy, pr * 1.5);
+    const grad = ctx.createRadialGradient(cx + ux * pr * 0.42, cy + uy * pr * 0.42, pr * 0.08, cx, cy, pr * 1.42);
     grad.addColorStop(0, p.rim);
     grad.addColorStop(0.45, p.primary);
-    grad.addColorStop(0.82, p.secondary);
-    grad.addColorStop(1, '#040507');
+    grad.addColorStop(0.80, p.secondary);
+    grad.addColorStop(1, '#030406');
     ctx.fillStyle = grad;
     ctx.fillRect(cx - pr, cy - pr, pr * 2, pr * 2);
 
@@ -141,9 +195,17 @@
       ctx.fillStyle = 'rgba(255,255,255,0.88)';
       ctx.beginPath(); ctx.ellipse(cx, cy - pr * 0.88, pr * 0.42, pr * 0.11, 0, 0, Math.PI * 2); ctx.fill();
     }
+
+    if (p.mars && pr >= 6) {
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.beginPath(); ctx.ellipse(cx, cy - pr * 0.88, pr * 0.34, pr * 0.10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.52)';
+      ctx.beginPath(); ctx.ellipse(cx, cy + pr * 0.88, pr * 0.24, pr * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
 
     if (p.rings) drawRingHalf(ctx, cx, cy, pr, pitch, true, p.rim, p.id === 'Saturn', ux, uy);
+    if (p.earth) drawEarthMoon(ctx, cx, cy, pr, pitch, spin, true);
   }
 
   function mountSolar3D(canvas, hud, getMarks, getConfig, onSelectPlanet) {
@@ -151,6 +213,7 @@
     const stars = createStarSphere(220);
     const tooltip = document.getElementById('solar-tooltip');
     let yaw = 24, pitch = 38, zoom = 1.0, panX = 0, panY = 0;
+    let dayOffset = 0;
     let dragging = false, moved = false, lastX = 0, lastY = 0;
     let pointerHold = null, wellStrength = 0, spin = 0;
     let lastBodies = [];
@@ -280,12 +343,13 @@
       const sunProj = project3D(0, 0, 0, yaw, pitch, cx, cy, sysR);
       const sunR = Math.max(14, Math.min(110, sysR * 0.088 * sunProj.scale));
       const marks = getMarks();
+      const epochMs = Date.now() + dayOffset * 86400000;
 
       const queue = [];
       if (sunProj.visible) queue.push({ isSun: true, z: sunProj.z, x: sunProj.x, y: sunProj.y, r: sunR, label: 'Солнце' });
 
       PLANETS.forEach((p, idx) => {
-        const ang = (idx * 0.82) + spin * 0.002 * (1 / (idx + 1));
+        const ang = computeHeliocentricAngleRad(p, epochMs);
         const pt = project3D(Math.cos(ang) * sysR * p.orbit, 0, Math.sin(ang) * sysR * p.orbit, yaw, pitch, cx, cy, sysR);
         if (!pt.visible) return;
         const pr = Math.min(sunR * 0.68, Math.max(5.5, sunR * p.weight * pt.scale));
@@ -307,7 +371,7 @@
 
       for (const item of queue) {
         if (item.isSun) {
-          drawSun(ctx, item.x, item.y, item.r, spin);
+          drawSun(ctx, item.x, item.y, item.r);
         } else {
           drawPlanet(ctx, item.planet, item.x, item.y, item.r, sunProj.x, sunProj.y, yaw, pitch, spin);
           if (item.mark) {
@@ -319,14 +383,15 @@
             if (!occluded) {
               ctx.fillStyle = '#fff';
               ctx.font = '11px ui-monospace, monospace';
-              const lx = item.x + (item.planet.rings ? item.r * 2.25 : item.r) + 8;
+              const lx = item.x + (item.planet.rings ? item.r * 2.45 : item.r) + 8;
               ctx.fillText(`${item.mark.subjectName.slice(0, 10)} · ${item.mark.value}`, lx, item.y + 4);
             }
           }
         }
       }
 
-      hud.textContent = `Азимут ${Math.round(((yaw % 360) + 360) % 360)} deg | Наклон ${Math.round(pitch)} deg | ${zoom.toFixed(1)}x`;
+      const epochLabel = dayOffset > 0 ? ` | +${dayOffset}д` : (dayOffset < 0 ? ` | ${dayOffset}д` : '');
+      hud.textContent = `Азимут ${Math.round(((yaw % 360) + 360) % 360)} deg | Наклон ${Math.round(pitch)} deg | ${zoom.toFixed(1)}x${epochLabel}`;
       if (isActive) {
         rafId = requestAnimationFrame(frame);
       }
@@ -351,9 +416,11 @@
     return {
       setActive,
       resize,
+      setDayOffset: (days) => { dayOffset = Number(days) || 0; },
+      getDayOffset: () => dayOffset,
       zoomIn: () => { zoom = Math.min(10.0, zoom * 1.35); },
       zoomOut: () => { zoom = Math.max(0.55, zoom * 0.74); },
-      reset: () => { yaw = 24; pitch = 38; zoom = 1.0; panX = 0; panY = 0; }
+      reset: () => { yaw = 24; pitch = 38; zoom = 1.0; panX = 0; panY = 0; dayOffset = 0; }
     };
   }
 

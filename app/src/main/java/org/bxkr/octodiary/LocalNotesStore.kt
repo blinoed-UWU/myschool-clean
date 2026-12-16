@@ -94,10 +94,19 @@ fun computeBellCountdown(
     )
 }
 
+@Keep
+data class FocusStats(
+    val dateKey: String = "",
+    val sessionsToday: Int = 0,
+    val minutesToday: Int = 0,
+    val streakDays: Int = 0,
+)
+
 object LocalNotesStore {
     private const val PREF_NAME = "local_notes_and_bells"
     private const val KEY_NOTES_MAP = "notes_map_v1"
     private const val KEY_BELLS = "bell_schedule_v1"
+    private const val KEY_FOCUS_STATS = "focus_stats_v1"
     private val gson = Gson()
 
     fun defaultBells(): List<BellSlot> = listOf(
@@ -145,5 +154,45 @@ object LocalNotesStore {
 
     fun clearNotes(context: Context) {
         prefs(context).edit().remove(KEY_NOTES_MAP).apply()
+    }
+
+    fun loadFocusStats(context: Context, todayKey: String = java.util.Date().formatToDay()): FocusStats {
+        val raw = prefs(context).getString(KEY_FOCUS_STATS, null) ?: return FocusStats(dateKey = todayKey)
+        val parsed = runCatching { gson.fromJson(raw, FocusStats::class.java) }.getOrNull()
+            ?: return FocusStats(dateKey = todayKey)
+        return if (parsed.dateKey == todayKey) {
+            parsed
+        } else {
+            val yesterdayKey = java.util.Calendar.getInstance().apply {
+                add(java.util.Calendar.DAY_OF_YEAR, -1)
+            }.time.formatToDay()
+            FocusStats(
+                dateKey = todayKey,
+                sessionsToday = 0,
+                minutesToday = 0,
+                streakDays = if (parsed.dateKey == yesterdayKey) parsed.streakDays else 0
+            )
+        }
+    }
+
+    fun recordFocusSession(
+        context: Context,
+        minutes: Int,
+        todayKey: String = java.util.Date().formatToDay(),
+    ): FocusStats {
+        val current = loadFocusStats(context, todayKey)
+        val nextStreak = if (current.sessionsToday == 0) current.streakDays + 1 else current.streakDays.coerceAtLeast(1)
+        val updated = FocusStats(
+            dateKey = todayKey,
+            sessionsToday = current.sessionsToday + 1,
+            minutesToday = current.minutesToday + minutes.coerceAtLeast(1),
+            streakDays = nextStreak
+        )
+        prefs(context).edit().putString(KEY_FOCUS_STATS, gson.toJson(updated)).apply()
+        return updated
+    }
+
+    fun clearFocusStats(context: Context) {
+        prefs(context).edit().remove(KEY_FOCUS_STATS).apply()
     }
 }

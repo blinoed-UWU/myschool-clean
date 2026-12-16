@@ -1,13 +1,17 @@
 {
   "name": "myschool-clean-desktop",
-  "version": "7.0.1",
-  "description": "MySchool Clean — клиент МЭШ и Моей школы МО для Arch Linux и Windows",
+  "version": "8.0.0",
+  "description": "MySchool Clean — клиент МЭШ и Моей школы МО для Linux, Windows и macOS",
+  "author": "blinoed-UWU <myschool-clean@users.noreply.github.com>",
+  "homepage": "https://github.com/blinoed-UWU/myschool-clean",
+  "license": "MIT",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "check": "node --check main.js && node --check preload.js && node --check src/mascot.js && node --check src/api.js && node --check src/solar3d.js && node --check src/app.js",
-    "build:linux": "electron-builder --linux AppImage",
-    "build:win": "electron-builder --win portable"
+    "build:linux": "electron-builder --linux AppImage deb",
+    "build:win": "electron-builder --win portable nsis",
+    "build:mac": "electron-builder --mac dmg"
   },
   "devDependencies": {
     "electron": "^31.7.7",
@@ -28,16 +32,38 @@
     "icon": "assets/icon.png",
     "linux": {
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ],
       "category": "Education",
+      "maintainer": "blinoed-UWU <myschool-clean@users.noreply.github.com>"
+    },
+    "appImage": {
       "artifactName": "MySchool-Clean-${version}.AppImage"
+    },
+    "deb": {
+      "artifactName": "myschool-clean_${version}_amd64.deb"
     },
     "win": {
       "target": [
-        "portable"
-      ],
+        "portable",
+        "nsis"
+      ]
+    },
+    "portable": {
       "artifactName": "MySchool-Clean-${version}.exe"
+    },
+    "nsis": {
+      "artifactName": "MySchool-Clean-Setup-${version}.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.education",
+      "artifactName": "MySchool-Clean-${version}.dmg"
     }
   }
 }

@@ -193,7 +193,8 @@ fun HomeworksScreen() {
     var constellationSeed by remember { mutableIntStateOf(1) }
     var selectedHomework by remember { mutableStateOf<Homework?>(null) }
 
-    val visibleHomeworks = remember(DataService.homeworks, enabledSubjects, statusFilter) {
+    val dataVersion = DataService.dataVersion.intValue
+    val visibleHomeworks = remember(DataService.homeworks, enabledSubjects, statusFilter, dataVersion) {
         DataService.homeworks
             .filter { enabledSubjects.isEmpty() || it.subjectId in enabledSubjects }
             .filter {
@@ -257,6 +258,19 @@ fun HomeworksScreen() {
             ) {
                 val doneCount = DataService.homeworks.count { it.isDone }
                 Text("${stringResource(R.string.hw_status_done)} ($doneCount)", style = MaterialTheme.typography.labelMedium)
+            }
+            val clipboardManager = LocalClipboardManager.current
+            LiquidGlassPill(
+                selected = false,
+                sound = CosmicSound.SoftTap,
+                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                onClick = {
+                    val text = org.bxkr.octodiary.domain.formatActiveHomeworksPlainText(visibleHomeworks)
+                    clipboardManager.setText(AnnotatedString(text))
+                    Toast.makeText(context, "Домашние задания скопированы", Toast.LENGTH_SHORT).show()
+                }
+            ) {
+                Text("Копировать ДЗ", style = MaterialTheme.typography.labelMedium)
             }
             LiquidGlassIconButton(
                 size = 34.dp,
@@ -371,12 +385,34 @@ fun HomeworksScreen() {
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = if (hw.isDone) "Готово" else "Активно",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = if (hw.isDone) 0.50f else 0.90f),
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                                 modifier = Modifier.padding(start = 8.dp)
-                            )
+                            ) {
+                                val urgency = if (!hw.isDone) {
+                                    org.bxkr.octodiary.domain.classifyHomeworkUrgency(hw.date)
+                                } else {
+                                    org.bxkr.octodiary.domain.HomeworkUrgency.UPCOMING
+                                }
+                                if (urgency.labelRu.isNotEmpty()) {
+                                    Text(
+                                        text = urgency.labelRu,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (urgency == org.bxkr.octodiary.domain.HomeworkUrgency.OVERDUE) {
+                                            Color(0xFFE55353)
+                                        } else {
+                                            Color.White
+                                        }
+                                    )
+                                }
+                                Text(
+                                    text = if (hw.isDone) "Готово" else "Активно",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = if (hw.isDone) 0.50f else 0.85f)
+                                )
+                            }
                         }
                     }
                 }

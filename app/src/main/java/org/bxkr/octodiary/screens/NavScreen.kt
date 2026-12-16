@@ -98,12 +98,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.Diary
+import org.bxkr.octodiary.DiaryCacheManager
 import org.bxkr.octodiary.LocalActivity
 import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.NavSection
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.Screen
 import org.bxkr.octodiary.UpdateReceiver
+import org.bxkr.octodiary.security.SecureTokenStore
+import org.bxkr.octodiary.work.DiarySyncWorker
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.audio.rememberSoundPlayer
 import org.bxkr.octodiary.authPrefs
@@ -114,11 +117,6 @@ import org.bxkr.octodiary.isDemo
 import org.bxkr.octodiary.logOut
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.navControllerLive
-import org.bxkr.octodiary.network.NetworkService
-import org.bxkr.octodiary.network.interfaces.DSchoolAPI
-import org.bxkr.octodiary.network.interfaces.MainSchoolAPI
-import org.bxkr.octodiary.network.interfaces.SchoolSessionAPI
-import org.bxkr.octodiary.network.interfaces.SecondaryAPI
 import org.bxkr.octodiary.notificationPrefs
 import org.bxkr.octodiary.sanitizeHttpHeaderToken
 import org.bxkr.octodiary.save
@@ -131,7 +129,6 @@ import org.bxkr.octodiary.ui.cosmic.LumMood
 import org.bxkr.octodiary.ui.cosmic.MascotLum
 import org.bxkr.octodiary.ui.cosmic.NothingLoadingScreen
 import org.bxkr.octodiary.ui.theme.OctoDiaryTheme
-import java.util.Calendar
 import java.util.Collections
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -161,7 +158,7 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
 
         Surface(modifier.fillMaxSize(), color = Color.Transparent) {
             if (mainPrefs.get<Boolean>("has_pin") != true || pinFinished.value) {
-                val rawToken = authPrefs.get<String>("access_token")
+                val rawToken = SecureTokenStore.getSecret(this, SecureTokenStore.KEY_ACCESS_TOKEN)
                 val savedToken = sanitizeHttpHeaderToken(rawToken)
                 val savedSubsystem = authPrefs.get<Int>("subsystem")
                 if (savedToken.isBlank() || savedSubsystem == null || savedSubsystem !in Diary.values().indices) {
@@ -171,12 +168,7 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                 } else {
                     val diary = Diary.values()[savedSubsystem]
                 remember(diary, savedToken) {
-                    DataService.token = savedToken
-                    DataService.subsystem = diary
-                    DataService.mainSchoolApi = NetworkService.mainSchoolApi(MainSchoolAPI.getBaseUrl(diary))
-                    DataService.dSchoolApi = NetworkService.dSchoolApi(DSchoolAPI.getBaseUrl(diary))
-                    DataService.schoolSessionApi = NetworkService.schoolSessionApi(SchoolSessionAPI.getBaseUrl(diary))
-                    DataService.secondaryApi = NetworkService.secondaryApi(SecondaryAPI.getBaseUrl(diary))
+                    DataService.configureSession(diary, savedToken)
                     true
                 }
 
@@ -281,18 +273,7 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                             coroutineScope.launch {
                                 progress = progressParam
                             }
-                            runCatching {
-                                val field = DataService::class.java.getDeclaredField(name).apply {
-                                    isAccessible = true
-                                }
-                                val value = field.get(DataService)
-                                if (value != null) {
-                                    cachePrefs.save(
-                                        name to gson.toJson(value),
-                                        "age" to System.currentTimeMillis()
-                                    )
-                                }
-                            }
+                            DiaryCacheManager.saveField(cachePrefs, DataService, name, gson)
                         }
                         DataService.tokenExpirationHandler = {
                             DataService.loadingStarted = false
@@ -373,20 +354,25 @@ fun FragmentActivity.registerNotifier() {
         val context = this
         val netCfg = org.bxkr.octodiary.CustomizationPrefs.state(context).value.network
         val enabled = (notificationPrefs.get<Boolean>("enabled") ?: true) && netCfg.bgSyncEnabled
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            0,
-            Intent(context, UpdateReceiver::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        // Always cancel legacy AlarmManager schedule in favor of WorkManager
+        runCatching {
+            val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                0,
+                Intent(context, UpdateReceiver::class.java),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (alarmManager != null && pendingIntent != null) {
+                alarmManager.cancel(pendingIntent)
+                pendingIntent.cancel()
+            }
+        }
         if (!enabled || context.isDemo) {
-            alarmManager.cancel(pendingIntent)
+            DiarySyncWorker.cancel(context)
             return
         }
-        val child = if (DataService.hasProfile) {
-            DataService.profile.children.getOrNull(DataService.currentProfile)
-        } else null
+        val child = DataService.currentChildOrNull()
         val savedStudentId = notificationPrefs.get<Long>("student_id")
         if (child != null && savedStudentId != child.studentId && DataService.hasMarksSubject) {
             notificationPrefs.save(
@@ -397,13 +383,7 @@ fun FragmentActivity.registerNotifier() {
                 "total_count" to 0
             )
         }
-        val intervalMinutes = netCfg.bgSyncIntervalMinutes.coerceIn(2, 60)
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            Calendar.getInstance().timeInMillis + intervalMinutes * 60_000L,
-            intervalMinutes * 60_000L,
-            pendingIntent
-        )
+        DiarySyncWorker.schedule(context, netCfg.bgSyncIntervalMinutes)
     }
 }
 

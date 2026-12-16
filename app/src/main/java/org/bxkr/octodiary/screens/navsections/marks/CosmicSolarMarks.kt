@@ -151,6 +151,7 @@ fun CosmicSolarMarks(
     var selectedCluster by remember { mutableStateOf<SubjectPlanetCluster?>(null) }
     var inspectedEmptyPlanet by remember { mutableStateOf<Pair<SolarPlanet, Double>?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var dayOffset by remember { mutableIntStateOf(0) }
 
     val activity = LocalActivity.current
     var isResumed by remember(activity) {
@@ -205,8 +206,8 @@ fun CosmicSolarMarks(
             )
         }
     }
-    val realTimeAngles = remember(nowMillis) {
-        computeRealTimePlanetAngles(nowMillis)
+    val realTimeAngles = remember(nowMillis, dayOffset) {
+        computeRealTimePlanetAngles(nowMillis + dayOffset * 86_400_000L)
     }
 
     // Interactive 3D orbital camera (1-finger orbit yaw/pitch, 2-finger pinch up to 10x + pan, double-tap reset)
@@ -540,16 +541,6 @@ fun CosmicSolarMarks(
                             spinDeg = planetSpinDeg,
                             lightZDir = lightZDir
                         )
-                        if (planet == SolarPlanet.Earth) {
-                            val moonAngle = Math.toRadians((planetSpinDeg * 6f).toDouble())
-                            val mx = proj.x + kotlin.math.cos(moonAngle).toFloat() * rPx * 1.75f
-                            val my = proj.y + kotlin.math.sin(moonAngle).toFloat() * rPx * 0.72f
-                            drawCircle(
-                                color = Color(0xFFDCE2EB),
-                                radius = (rPx * 0.24f).coerceAtLeast(1.8f),
-                                center = Offset(mx, my)
-                            )
-                        }
                     }
                 }
             }
@@ -628,29 +619,77 @@ fun CosmicSolarMarks(
             }
         }
 
-        // Quiet telemetry pill at bottom (today's marks summary or satellite live status)
-        Box(
+        // Orbital Time Machine + Quiet telemetry stack at bottom
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 10.dp)
-                .clip(CircleShape)
-                .background(Color(0xEB050505))
-                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .padding(bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val statusText = String.format(
-                Locale.US,
-                "Оценок сегодня: %d · Азимут %.0f° · Наклон %.0f° · %.1f×",
-                todayMarks.size,
-                ((yawDeg % 360f) + 360f) % 360f,
-                pitchDeg,
-                zoomScale
-            )
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = Color.White.copy(alpha = 0.78f)
-            )
+            val timeOffsets = remember {
+                listOf(-30 to "-30д", -7 to "-7д", 0 to "Сегодня", 7 to "+7д", 30 to "+30д")
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                timeOffsets.forEach { (offsetDays, label) ->
+                    val selected = dayOffset == offsetDays
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) Color.White else Color(0xEB050505))
+                            .border(
+                                0.75.dp,
+                                if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                CircleShape
+                            )
+                            .clickable {
+                                soundPlayer.play(CosmicSound.SoftTap)
+                                dayOffset = offsetDays
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (selected) Color.Black else Color.White.copy(alpha = 0.82f)
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xEB050505))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                val epochSuffix = when {
+                    dayOffset > 0 -> " · +${dayOffset}д"
+                    dayOffset < 0 -> " · ${dayOffset}д"
+                    else -> ""
+                }
+                val statusText = String.format(
+                    Locale.US,
+                    "Оценок сегодня: %d%s · Азимут %.0f° · Наклон %.0f° · %.1f×",
+                    todayMarks.size,
+                    epochSuffix,
+                    ((yawDeg % 360f) + 360f) % 360f,
+                    pitchDeg,
+                    zoomScale
+                )
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = Color.White.copy(alpha = 0.78f)
+                )
+            }
         }
     }
 

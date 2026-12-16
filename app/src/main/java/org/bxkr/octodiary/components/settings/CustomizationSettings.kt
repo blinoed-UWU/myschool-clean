@@ -122,6 +122,9 @@ fun ScreenViewsSettings() {
             ToggleRow("Маскот Люм в интерфейсе", custom.showMascot) { v ->
                 CustomizationPrefs.update(activity) { it.copy(showMascot = v) }
             }
+            ToggleRow("Радар четверти на главной", custom.showGradeRadar) { v ->
+                CustomizationPrefs.update(activity) { it.copy(showGradeRadar = v) }
+            }
         }
 
         StudioHeader("Экран загрузки")

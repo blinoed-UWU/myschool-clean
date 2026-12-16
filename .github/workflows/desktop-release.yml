@@ -7,15 +7,27 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v7.0.0)"
+        description: "Release tag (e.g. v8.0.0)"
         required: true
-        default: "v7.0.0"
+        default: "v8.0.0"
 
 permissions:
   contents: write
 
 jobs:
-  linux-appimage:
+  prepare-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure GitHub Release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "MySchool Clean $TAG" --notes "MySchool Clean $TAG"
+
+  linux-build:
+    needs: prepare-release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,21 +37,21 @@ jobs:
       - name: Check JS syntax
         working-directory: desktop
         run: npm run check
-      - name: Install & build AppImage
+      - name: Install, smoke-test & build Linux packages
         working-directory: desktop
         run: |
           npm install --no-audit --no-fund
-          xvfb-run -a npx electron . --smoke-test
+          xvfb-run -a npx electron . --smoke-test --no-sandbox
           npm run build:linux
-      - name: Upload AppImage to Release
+      - name: Upload Linux AppImage & deb to Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes
-          gh release upload "$TAG" desktop/dist/*.AppImage --clobber
+          gh release upload "$TAG" desktop/dist/*.AppImage desktop/dist/*.deb --clobber
 
-  windows-exe:
+  windows-build:
+    needs: prepare-release
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,22 +61,43 @@ jobs:
       - name: Check JS syntax
         working-directory: desktop
         run: npm run check
-      - name: Install & build Windows portable exe
+      - name: Install & build Windows portable and NSIS installer
         working-directory: desktop
         run: |
           npm install --no-audit --no-fund
           npm run build:win
-      - name: Upload Windows exe to Release
+      - name: Upload Windows exe packages to Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         shell: pwsh
         run: |
-          gh release view "$env:TAG" *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create "$env:TAG" --title "$env:TAG" --generate-notes
-          }
-          $files = Get-ChildItem -Path "desktop/dist/*.exe"
+          $files = Get-ChildItem -Path "desktop/dist/MySchool-Clean-*.exe"
           foreach ($f in $files) {
             gh release upload "$env:TAG" $f.FullName --clobber
           }
+
+  macos-build:
+    needs: prepare-release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check JS syntax
+        working-directory: desktop
+        run: npm run check
+      - name: Install & build macOS dmg
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm install --no-audit --no-fund
+          npm run build:mac
+      - name: Upload macOS dmg to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release upload "$TAG" desktop/dist/MySchool-Clean-*.dmg --clobber

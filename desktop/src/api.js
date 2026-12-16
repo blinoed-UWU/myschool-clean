@@ -60,12 +60,14 @@
     }
 
     const todayStr = isoDay(today);
+    const yesterdayStr = isoDay(new Date(today.getTime() - 86400000));
+    const tomorrowStr = isoDay(new Date(today.getTime() + 86400000));
     const homeworks = [
       { id: 201, subjectName: 'Алгебра', homework: 'Номера 412, 415 — квадратные уравнения', date: todayStr, isDone: false },
       { id: 202, subjectName: 'Русский язык', homework: 'Упражнение 88, синтаксический разбор', date: todayStr, isDone: true },
-      { id: 203, subjectName: 'Физика', homework: 'Параграф 19, задачи 1-3 на закон Ома', date: todayStr, isDone: false },
-      { id: 204, subjectName: 'История', homework: 'Конспект главы 6', date: todayStr, isDone: false },
-      { id: 205, subjectName: 'Информатика', homework: 'Решить 2 задачи на обход графа (BFS)', date: todayStr, isDone: false },
+      { id: 203, subjectName: 'Физика', homework: 'Параграф 19, задачи 1-3 на закон Ома', date: yesterdayStr, isDone: false },
+      { id: 204, subjectName: 'История', homework: 'Конспект главы 6', date: tomorrowStr, isDone: false },
+      { id: 205, subjectName: 'Информатика', homework: 'Решить 2 задачи на обход графа (BFS)', date: tomorrowStr, isDone: false },
       { id: 206, subjectName: 'Английский язык', homework: 'Написать эссе 180 слов', date: todayStr, isDone: true }
     ];
 
@@ -79,10 +81,10 @@
     ];
 
     const subjectMarks = [
-      { subjectId: 1, subjectName: 'Алгебра', avg: 4.67, marks: [{ value: 5, weight: 2 }, { value: 4, weight: 1 }] },
+      { subjectId: 1, subjectName: 'Алгебра', avg: 4.50, marks: [{ value: 5, weight: 2 }, { value: 4, weight: 2 }] },
       { subjectId: 2, subjectName: 'Русский язык', avg: 5.00, marks: [{ value: 5, weight: 1 }] },
-      { subjectId: 3, subjectName: 'Физика', avg: 5.00, marks: [{ value: 5, weight: 1 }] },
-      { subjectId: 4, subjectName: 'История', avg: 4.00, marks: [{ value: 4, weight: 1 }] },
+      { subjectId: 3, subjectName: 'Физика', avg: 4.60, marks: [{ value: 5, weight: 3 }, { value: 4, weight: 2 }] },
+      { subjectId: 4, subjectName: 'История', avg: 3.50, marks: [{ value: 4, weight: 1 }, { value: 3, weight: 1 }] },
       { subjectId: 6, subjectName: 'Английский язык', avg: 5.00, marks: [{ value: 5, weight: 1 }] }
     ];
 
@@ -95,6 +97,28 @@
       subjectMarks,
       holidays: [{ title: 'Зимние каникулы', date: isoDay(futureHoliday) }]
     };
+  }
+
+  let refreshInFlight = null;
+
+  async function refreshAuthSingleFlight(sessionAuth) {
+    if (!window.myschool.refreshAuth) return null;
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = (async () => {
+      try {
+        const ref = await window.myschool.refreshAuth(sessionAuth);
+        if (ref && ref.ok && ref.token) {
+          sessionAuth.token = ref.token;
+          if (ref.refreshToken) sessionAuth.refreshToken = ref.refreshToken;
+          await window.myschool.writeStore('auth', sessionAuth);
+          return ref;
+        }
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+    return refreshInFlight;
   }
 
   async function fetchLiveData(sessionAuth, prevCache) {
@@ -128,11 +152,8 @@
     });
 
     if (profRes.status === 401 && window.myschool.refreshAuth) {
-      const ref = await window.myschool.refreshAuth(sessionAuth);
+      const ref = await refreshAuthSingleFlight(sessionAuth);
       if (ref && ref.ok && ref.token) {
-        sessionAuth.token = ref.token;
-        if (ref.refreshToken) sessionAuth.refreshToken = ref.refreshToken;
-        await window.myschool.writeStore('auth', sessionAuth);
         headers = makeHeaders(sessionAuth.token);
         profRes = await window.myschool.apiRequest({
           url: `${apiBase}family/mobile/v1/profile`,

@@ -214,6 +214,7 @@ data class AppCustomization(
     val shakeChaosEnabled: Boolean = true,
     val performanceProfile: PerformanceProfile = PerformanceProfile.AUTO,
     val showMascot: Boolean = true,
+    val showGradeRadar: Boolean = true,
 )
 
 @Keep
@@ -510,7 +511,8 @@ object CustomizationPrefs {
             drawnPolygon = cleanPolygon,
             shakeChaosEnabled = p.shakeChaosEnabled,
             performanceProfile = coalesce(p.performanceProfile, def.performanceProfile),
-            showMascot = p.showMascot
+            showMascot = p.showMascot,
+            showGradeRadar = p.showGradeRadar
         )
     }
 

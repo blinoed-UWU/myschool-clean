@@ -90,7 +90,7 @@ enum class DebugMenuItems(
     RemoteSettingsEditor(
         "Remote settings editor",
         { clearFn -> RemoteEditor { clearFn() } },
-        { LocalContext.current.authPrefs.get<String>("access_token") != null }),
+        { org.bxkr.octodiary.security.SecureTokenStore.hasAccessToken(LocalContext.current) }),
     ConfigureWidget(
         "Widget config",
         { clearFn -> WidgetConfig { clearFn() } }

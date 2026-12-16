@@ -218,6 +218,7 @@ class MainActivity : FragmentActivity() {
         org.bxkr.octodiary.network.NetworkService.applyNetworkConfig(
             CustomizationPrefs.state(this).value.network
         )
+        org.bxkr.octodiary.domain.FocusTimerController.hydrate(this)
         OrganicSoundEngine.init(this)
         createNotificationChannel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -545,7 +546,28 @@ class MainActivity : FragmentActivity() {
                             },
                             actions = {
                                 val btnCfg = LocalAppCustomization.current.buttons
+                                val focusState by org.bxkr.octodiary.domain.FocusTimerController.state.collectAsState()
                                 if (localLoadedState && currentScreen == Screen.MainNav) {
+                                    if (focusState.running) {
+                                        org.bxkr.octodiary.ui.cosmic.LiquidGlassPill(
+                                            selected = true,
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                                            onClick = {
+                                                modalBottomSheetContentLive.value = { org.bxkr.octodiary.components.FocusTimerSheet() }
+                                                modalBottomSheetStateLive.postValue(true)
+                                            }
+                                        ) {
+                                            Text(
+                                                text = focusState.formattedTime,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFeatureSettings = "tnum",
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = Color.Black
+                                            )
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                    }
                                     LiquidGlassIconButton(
                                         sound = CosmicSound.SoftTap,
                                         onClick = { quickSearchShown = true }
