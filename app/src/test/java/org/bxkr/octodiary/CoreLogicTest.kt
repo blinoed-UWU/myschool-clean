@@ -1272,7 +1272,7 @@ class CoreLogicTest {
     }
 
     @Test
-    fun gdzResolver_extractsGradeSubjectNumbersAndBookTemplates() {
+    fun gdzResolver_extractsGradeSubjectNumbersAndDirectGdzUrls() {
         assertEquals(9, org.bxkr.octodiary.domain.GdzResolver.parseGradeFromClassName("9А"))
         assertEquals(10, org.bxkr.octodiary.domain.GdzResolver.parseGradeFromClassName("10-Б"))
         assertEquals(7, org.bxkr.octodiary.domain.GdzResolver.resolveStudentGrade(null, overrideGrade = 7))
@@ -1280,6 +1280,22 @@ class CoreLogicTest {
         assertEquals(
             "Алгебра" to "algebra",
             org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Алгебра и начала математического анализа")
+        )
+        assertEquals(
+            "Геометрия" to "geometria",
+            org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Геометрия")
+        )
+        assertEquals(
+            "Английский язык" to "english",
+            org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Английский язык")
+        )
+        assertEquals(
+            "Обществознание" to "obshhestvoznanie",
+            org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Обществознание")
+        )
+        assertEquals(
+            "Окружающий мир" to "okruzhajushhij_mir",
+            org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Окружающий мир")
         )
         assertEquals(
             "Русский язык" to "russkii_yazik",
@@ -1300,33 +1316,90 @@ class CoreLogicTest {
         val essayTasks = org.bxkr.octodiary.domain.GdzResolver.extractHomeworkTasks("Написать эссе 180 слов")
         assertTrue(essayTasks.isEmpty())
 
-        // Textbook URL template extraction and direct URL generation
-        val tmpl = org.bxkr.octodiary.domain.GdzResolver.extractGdzBookTemplateFromUrl(
-            "https://gdz.ru/class-9/algebra/makarichev-14/412-nom/"
-        )
-        assertEquals("https://gdz.ru/class-9/algebra/makarichev-14/{num}-nom/", tmpl)
-        assertNull(org.bxkr.octodiary.domain.GdzResolver.extractGdzBookTemplateFromUrl("https://evil.example/class-9/algebra/foo/412/"))
+        // Catalog HTML parsing (including multi-grade textbook path and supplemental detection)
+        val catalogHtml = """
+            <a class="book__link" href="/class-7/geometria/atanasyan-7-9/" title="ГДЗ Геометрия 7-9 класс Атанасян">A</a>
+            <a class="book__link" href="/class-9/geometria/rabochaya-tetrad-atanasyan/" title="ГДЗ Геометрия 9 класс рабочая тетрадь Атанасян">W</a>
+            <a class="book__link" href="/class-9/geometria/merzlyak/" title="ГДЗ Геометрия 9 класс Мерзляк">M</a>
+            <a class="other" href="/class-9/geometria/ignored/" title="Ignored">I</a>
+        """.trimIndent()
+        val books = org.bxkr.octodiary.domain.GdzResolver.parseBooksFromCatalogHtml(catalogHtml, "geometria")
+        assertEquals(3, books.size)
+        assertEquals("/class-7/geometria/atanasyan-7-9/", books[0].path)
+        assertFalse(books[0].isSupplemental)
+        assertTrue(books[1].isSupplemental)
 
-        val match = org.bxkr.octodiary.domain.GdzResolver.resolveHomework(
-            subjectName = "Алгебра",
-            text = "№ 415",
-            grade = 9,
-            savedAuthor = "Макарычев",
-            savedUrlTemplate = tmpl
-        )!!
+        // Preferred book selection: savedBookPath -> savedAuthor (non-supplemental) -> first primary
         assertEquals(
-            "https://gdz.ru/class-9/algebra/makarichev-14/415-nom/",
-            org.bxkr.octodiary.domain.GdzResolver.buildTaskUrl(match, match.tasks.first())
+            "/class-9/geometria/merzlyak/",
+            org.bxkr.octodiary.domain.GdzResolver.pickPreferredBook(books, "/class-9/geometria/merzlyak/", "Атанасян")?.path
         )
-        val searchMatch = match.copy(savedUrlTemplate = null)
-        val searchUrl = org.bxkr.octodiary.domain.GdzResolver.buildTaskUrl(
-            searchMatch,
-            searchMatch.tasks.first(),
-            org.bxkr.octodiary.domain.GdzSearchProvider.YANDEX_GDZ
+        assertEquals(
+            "/class-7/geometria/atanasyan-7-9/",
+            org.bxkr.octodiary.domain.GdzResolver.pickPreferredBook(books, null, "Атанасян")?.path
         )
-        assertTrue(searchUrl.startsWith("https://yandex.ru/search/?text="))
-        assertTrue(searchUrl.contains("gdz.ru"))
-        assertTrue(searchUrl.contains("415"))
+        assertEquals(
+            "/class-7/geometria/atanasyan-7-9/",
+            org.bxkr.octodiary.domain.GdzResolver.pickPreferredBook(books, null, null)?.path
+        )
+
+        // Exact task URL matching across real gdz.ru formats (never Yandex/Google site: search)
+        val makarychevHtml = """<a href="/class-9/algebra/makarichev-14/task-412/">412</a>"""
+        val makUrl = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-9/algebra/makarichev-14/",
+            makarychevHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE, "412", "номер 412", "ГДЗ № 412")
+        )
+        assertEquals("https://gdz.ru/class-9/algebra/makarichev-14/task-412/", makUrl)
+
+        val russianHtml = """<a href="/class-9/russkii_yazik/barhudarov-kruchkov-9/88-nom/">88</a>"""
+        val rusUrl = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-9/russkii_yazik/barhudarov-kruchkov-9/",
+            russianHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE, "88", "упражнение 88", "ГДЗ упр. 88")
+        )
+        assertEquals("https://gdz.ru/class-9/russkii_yazik/barhudarov-kruchkov-9/88-nom/", rusUrl)
+
+        val atanasyanHtml = """
+            <a href="/class-7/geometria/atanasyan-7-9/11-chapter-1025/">1025</a>
+            <a href="/class-7/geometria/atanasyan-7-9/42-str/">стр 42</a>
+        """.trimIndent()
+        val geoUrl = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-7/geometria/atanasyan-7-9/",
+            atanasyanHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE, "1025", "номер 1025", "ГДЗ № 1025")
+        )
+        assertEquals("https://gdz.ru/class-7/geometria/atanasyan-7-9/11-chapter-1025/", geoUrl)
+        // Chapter number 11 in "11-chapter-1025" must NOT be mistaken for exercise № 11
+        val wrongChapterMatch = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-7/geometria/atanasyan-7-9/",
+            atanasyanHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE, "11", "номер 11", "ГДЗ № 11")
+        )
+        assertNull(wrongChapterMatch)
+        val pageUrl = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-7/geometria/atanasyan-7-9/",
+            atanasyanHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.PAGE, "42", "стр 42", "ГДЗ стр. 42")
+        )
+        assertEquals("https://gdz.ru/class-7/geometria/atanasyan-7-9/42-str/", pageUrl)
+
+        val physHtml = """<a href="/class-9/fizika/peryshkin-gutnik/1-19-1/">§ 19</a>"""
+        val parUrl = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-9/fizika/peryshkin-gutnik/",
+            physHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.PARAGRAPH, "19", "параграф 19", "ГДЗ § 19")
+        )
+        assertEquals("https://gdz.ru/class-9/fizika/peryshkin-gutnik/1-19-1/", parUrl)
+
+        val resolvedUrls = listOfNotNull(makUrl, rusUrl, geoUrl, pageUrl, parUrl)
+        assertEquals(5, resolvedUrls.size)
+        for (u in resolvedUrls) {
+            assertTrue(u.startsWith("https://gdz.ru/"))
+            assertFalse(u.contains("yandex.ru"))
+            assertFalse(u.contains("google.com"))
+            assertFalse(u.contains("site:"))
+        }
     }
 
     private fun sampleMark(

@@ -832,28 +832,42 @@
     'Вероятность и статистика': ['Высоцкий Ященко', 'Тюрин', 'Бунимович']
   };
 
+  const GDZ_SUPPLEMENTAL_TOKENS = [
+    'рабочая тетрадь', 'тетрадь', 'контрольные', 'самостоятельные',
+    'дидактические', 'проверочные', 'тесты', 'тренажер', 'тренажёр',
+    'контурные карты', 'атлас', 'методическое пособие'
+  ];
+
+  const GDZ_BOOK_PATH_RE = /^\/class-(?:1[01]|[1-9])\/[a-z0-9_-]+\/[a-z0-9_-]+\/$/i;
+  const GDZ_CHAPTER_EX_RE = /^\d+-(?:chapter|par|p|part|glava|section)-(\d+)$/i;
+  const GDZ_PAGE_COMP_RE = /^\d+-page-(\d+)$/i;
+  const gdzBooksCache = new Map();
+  const gdzBookHtmlCache = new Map();
+
   function mapSubjectToGdz(rawSubject) {
     const raw = String(rawSubject || '').trim();
     if (!raw) return null;
     const lower = raw.toLowerCase();
     if (lower === 'изо' || lower === 'труд' || GDZ_EXCLUDED_TOKENS.some((t) => lower.includes(t))) return null;
     if (lower.includes('алгебр')) return { canonical: 'Алгебра', slug: 'algebra' };
-    if (lower.includes('геометр')) return { canonical: 'Геометрия', slug: 'geometriya' };
+    if (lower.includes('геометр')) return { canonical: 'Геометрия', slug: 'geometria' };
     if (lower.includes('вероятност') && lower.includes('статист')) return { canonical: 'Вероятность и статистика', slug: 'matematika' };
     if (lower.includes('математ')) return { canonical: 'Математика', slug: 'matematika' };
     if (lower.includes('русск') && (lower.includes('язык') || lower.includes('родн') || lower === 'русский')) return { canonical: 'Русский язык', slug: 'russkii_yazik' };
     if (lower.includes('литератур')) return { canonical: 'Литература', slug: 'literatura' };
-    if (lower.includes('англ')) return { canonical: 'Английский язык', slug: 'angliyskiy_yazyk' };
-    if (lower.includes('немец')) return { canonical: 'Немецкий язык', slug: 'nemeckiy_yazyk' };
-    if (lower.includes('француз')) return { canonical: 'Французский язык', slug: 'francuzskiy_yazyk' };
+    if (lower.includes('англ')) return { canonical: 'Английский язык', slug: 'english' };
+    if (lower.includes('немец')) return { canonical: 'Немецкий язык', slug: 'nemeckiy_yazik' };
+    if (lower.includes('француз')) return { canonical: 'Французский язык', slug: 'francuzskiy_yazik' };
+    if (lower.includes('испанск')) return { canonical: 'Испанский язык', slug: 'spanish' };
     if (lower.includes('физик')) return { canonical: 'Физика', slug: 'fizika' };
     if (lower.includes('хими')) return { canonical: 'Химия', slug: 'himiya' };
     if (lower.includes('биолог')) return { canonical: 'Биология', slug: 'biologiya' };
     if (lower.includes('географ')) return { canonical: 'География', slug: 'geografiya' };
     if (lower.includes('истори')) return { canonical: 'История', slug: 'istoriya' };
-    if (lower.includes('обществозн')) return { canonical: 'Обществознание', slug: 'obshestvoznanie' };
+    if (lower.includes('обществозн')) return { canonical: 'Обществознание', slug: 'obshhestvoznanie' };
     if (lower.includes('информат')) return { canonical: 'Информатика', slug: 'informatika' };
-    if (lower.includes('окружающ')) return { canonical: 'Окружающий мир', slug: 'okruzhayushchiy_mir' };
+    if (lower.includes('окружающ')) return { canonical: 'Окружающий мир', slug: 'okruzhajushhij_mir' };
+    if (lower.includes('черчен')) return { canonical: 'Черчение', slug: 'cherchenie' };
     return null;
   }
 
@@ -948,16 +962,170 @@
     return [...ex.values(), ...pg.values(), ...pr.values()].slice(0, 8);
   }
 
-  function buildGdzTaskUrl(match, task, provider) {
-    if (provider === 'GDZ_CATALOG') return match.catalogUrl;
-    const parts = ['site:gdz.ru', match.canonical];
-    if (match.grade) parts.push(`${match.grade} класс`);
-    if (match.author) parts.push(match.author);
-    if (task && task.queryTerm) parts.push(task.queryTerm);
-    const enc = encodeURIComponent(parts.join(' '));
-    return provider === 'GOOGLE_GDZ'
-      ? `https://www.google.com/search?q=${enc}`
-      : `https://yandex.ru/search/?text=${enc}`;
+  function normalizeGdzBookPath(raw) {
+    let clean = String(raw || '').trim()
+      .replace(/^https?:\/\/(?:www\.)?gdz\.ru/i, '')
+      .split('?')[0]
+      .split('#')[0]
+      .replace(/^\/+|\/+$/g, '');
+    if (!clean) return null;
+    const norm = `/${clean}/`;
+    return GDZ_BOOK_PATH_RE.test(norm) ? norm : null;
+  }
+
+  function normCyrillic(str) {
+    return String(str || '').toLowerCase().replace(/ё/g, 'е').trim();
+  }
+
+  function parseGdzBooksFromHtml(html, subjectSlug) {
+    if (!html || typeof html !== 'string') return [];
+    const seen = new Set();
+    const out = [];
+    const slugNeedle = `/${String(subjectSlug || '').toLowerCase()}/`;
+    const tagRe = /<a\b[^>]*>/gi;
+    let m;
+    while ((m = tagRe.exec(html)) !== null) {
+      const tag = m[0];
+      const clsMatch = tag.match(/class\s*=\s*"([^"]+)"/i);
+      if (!clsMatch || !clsMatch[1].toLowerCase().includes('book__link')) continue;
+      const hrefMatch = tag.match(/href\s*=\s*"([^"]+)"/i);
+      if (!hrefMatch) continue;
+      const bookPath = normalizeGdzBookPath(hrefMatch[1]);
+      if (!bookPath || !bookPath.toLowerCase().includes(slugNeedle)) continue;
+      if (seen.has(bookPath)) continue;
+      seen.add(bookPath);
+      const titleMatch = tag.match(/title\s*=\s*"([^"]+)"/i);
+      const rawTitle = (titleMatch ? titleMatch[1] : '')
+        .replace(/^ГДЗ\s+/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const title = rawTitle || bookPath.replace(/^\/|\/$/g, '').split('/').pop();
+      const lower = `${title} ${bookPath}`.toLowerCase();
+      const isSupplemental = GDZ_SUPPLEMENTAL_TOKENS.some((tok) => lower.includes(tok));
+      out.push({ path: bookPath, title, isSupplemental });
+    }
+    return out;
+  }
+
+  function pickPreferredGdzBook(books, savedBookPath, savedAuthor) {
+    if (!Array.isArray(books) || books.length === 0) return null;
+    const normSaved = normalizeGdzBookPath(savedBookPath);
+    if (normSaved) {
+      const exact = books.find((b) => b.path.toLowerCase() === normSaved.toLowerCase());
+      if (exact) return exact;
+    }
+    const cleanAuthor = String(savedAuthor || '').trim();
+    if (cleanAuthor) {
+      const tokens = normCyrillic(cleanAuthor).split(/\s+/).filter((t) => t.length >= 3);
+      if (tokens.length > 0) {
+        const primary = books.find((b) => !b.isSupplemental && tokens.some((t) => normCyrillic(b.title).includes(t) || b.path.toLowerCase().includes(t)));
+        if (primary) return primary;
+        const anyBook = books.find((b) => tokens.some((t) => normCyrillic(b.title).includes(t) || b.path.toLowerCase().includes(t)));
+        if (anyBook) return anyBook;
+      }
+    }
+    return books.find((b) => !b.isSupplemental) || books[0];
+  }
+
+  function findBestGdzTaskUrl(bookPath, bookHtml, task) {
+    const cleanBookPath = normalizeGdzBookPath(bookPath);
+    if (!cleanBookPath || !bookHtml || !task || !task.number) return null;
+    const n = String(task.number).trim();
+    if (!n) return null;
+
+    const prefixLower = cleanBookPath.toLowerCase();
+    const tails = new Set();
+    const hrefRe = /href\s*=\s*"([^"]+)"/gi;
+    let m;
+    while ((m = hrefRe.exec(bookHtml)) !== null) {
+      const rawHref = m[1].split('?')[0].split('#')[0];
+      if (!rawHref.toLowerCase().startsWith(prefixLower)) continue;
+      const rest = rawHref.slice(cleanBookPath.length).replace(/^\/+|\/+$/g, '');
+      if (!rest || rest.includes('/')) continue;
+      tails.add(rest);
+    }
+    if (tails.size === 0) return null;
+
+    let bestTail = null;
+    let bestScore = Infinity;
+    const parRe1 = new RegExp(`^\\d+-${n}-1$`);
+    const parRe2 = new RegExp(`^${n}-1$`);
+
+    for (const tail of tails) {
+      const lower = tail.toLowerCase();
+      let score = null;
+      if (task.kind === 'EXERCISE') {
+        const ch = lower.match(GDZ_CHAPTER_EX_RE);
+        if (lower === `task-${n}` || lower === `${n}-nom` || lower === n) score = 1;
+        else if (lower === `${n}-task` || lower === `${n}-item` || lower === `item-${n}` || lower === `upr-${n}` || lower === `${n}-upr` || lower === `nom-${n}` || lower === `z-${n}` || lower === `${n}-z`) score = 2;
+        else if (ch && ch[1] === n) score = 3;
+        else if (!ch && lower.endsWith(`-${n}`) && !lower.includes('-str') && !lower.includes('-page')) score = 5;
+        else if (!ch && lower.startsWith(`${n}-`) && !lower.includes('-chapter-') && !lower.includes('-str') && !lower.includes('-par') && !lower.includes('-page')) score = 6;
+      } else if (task.kind === 'PAGE') {
+        const pg = lower.match(GDZ_PAGE_COMP_RE);
+        if (lower === `${n}-str` || lower === `str-${n}` || lower === `page-${n}` || lower === `${n}-page` || lower === `s-${n}` || lower === `${n}-s`) score = 1;
+        else if (pg && pg[1] === n) score = 2;
+        else if (lower.includes(`str-${n}`) || lower.includes(`page-${n}`) || lower.includes(`${n}-str`)) score = 4;
+      } else if (task.kind === 'PARAGRAPH') {
+        if (lower === `${n}-par` || lower === `par-${n}` || lower === `p-${n}` || lower === `${n}-p` || lower === `paragraph-${n}`) score = 1;
+        else if (parRe1.test(lower)) score = 2;
+        else if (parRe2.test(lower)) score = 3;
+      }
+      if (score !== null && score < bestScore) {
+        bestScore = score;
+        bestTail = tail;
+        if (bestScore === 1) break;
+      }
+    }
+    return bestTail ? `https://gdz.ru${cleanBookPath}${bestTail}/` : null;
+  }
+
+  async function fetchGdzBooks(grade, slug) {
+    if (!grade || grade < 1 || grade > 11 || !slug || !window.myschool || !window.myschool.fetchGdzPage) return [];
+    const key = `${grade}:${slug}`;
+    if (gdzBooksCache.has(key)) return gdzBooksCache.get(key);
+    try {
+      const res = await window.myschool.fetchGdzPage(`/class-${grade}/${slug}/`);
+      if (res && res.ok && res.html) {
+        const parsed = parseGdzBooksFromHtml(res.html, slug);
+        if (parsed.length > 0) gdzBooksCache.set(key, parsed);
+        return parsed;
+      }
+    } catch {}
+    return [];
+  }
+
+  async function fetchGdzBookHtml(bookPath) {
+    const clean = normalizeGdzBookPath(bookPath);
+    if (!clean || !window.myschool || !window.myschool.fetchGdzPage) return null;
+    if (gdzBookHtmlCache.has(clean)) return gdzBookHtmlCache.get(clean);
+    try {
+      const res = await window.myschool.fetchGdzPage(clean);
+      if (res && res.ok && res.html) {
+        gdzBookHtmlCache.set(clean, res.html);
+        return res.html;
+      }
+    } catch {}
+    return null;
+  }
+
+  async function resolveDirectGdzUrl(match, task) {
+    if (!match) return 'https://gdz.ru/';
+    let bookPath = normalizeGdzBookPath(match.savedBookPath);
+    if (!bookPath && match.grade) {
+      const books = await fetchGdzBooks(match.grade, match.slug);
+      const picked = pickPreferredGdzBook(books, match.savedBookPath, match.author);
+      if (picked) bookPath = picked.path;
+    }
+    if (!bookPath) return match.catalogUrl;
+    if (task) {
+      const html = await fetchGdzBookHtml(bookPath);
+      if (html) {
+        const exactUrl = findBestGdzTaskUrl(bookPath, html, task);
+        if (exactUrl) return exactUrl;
+      }
+    }
+    return `https://gdz.ru${bookPath}`;
   }
 
   function resolveHomeworkGdz(subjectName, hwText, profile, gdzCfg) {
@@ -965,7 +1133,11 @@
     if (!mapped) return null;
     const grade = resolveStudentGrade(profile, gdzCfg && gdzCfg.gdzGradeOverride);
     const authorsMap = (gdzCfg && gdzCfg.gdzAuthors) || {};
+    const booksMap = (gdzCfg && gdzCfg.gdzBooks) || {};
+    const titlesMap = (gdzCfg && gdzCfg.gdzBookTitles) || {};
     const author = String(authorsMap[mapped.canonical] || '').trim();
+    const savedBookPath = normalizeGdzBookPath(booksMap[mapped.canonical] || '');
+    const savedBookTitle = String(titlesMap[mapped.canonical] || '').trim();
     const tasks = extractHomeworkTasks(hwText);
     const catalogUrl = grade ? `https://gdz.ru/class-${grade}/${mapped.slug}/` : 'https://gdz.ru/';
     return {
@@ -973,6 +1145,8 @@
       slug: mapped.slug,
       grade,
       author,
+      savedBookPath,
+      savedBookTitle,
       tasks,
       catalogUrl,
       popularAuthors: GDZ_POPULAR_AUTHORS[mapped.canonical] || []
@@ -990,6 +1164,11 @@
     TEST_KEYWORDS_RE,
     GDZ_POPULAR_AUTHORS,
     resolveHomeworkGdz,
-    buildGdzTaskUrl
+    fetchGdzBooks,
+    resolveDirectGdzUrl,
+    parseGdzBooksFromHtml,
+    pickPreferredGdzBook,
+    findBestGdzTaskUrl,
+    normalizeGdzBookPath
   };
 })();

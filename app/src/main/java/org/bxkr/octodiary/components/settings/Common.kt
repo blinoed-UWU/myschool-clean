@@ -371,9 +371,6 @@ fun Common() {
 
         if (!metrics.isWatch && !BuildConfig.IS_WATCH_BUILD) {
             Category("Помощник ГДЗ") {
-                val activeGdzProvider = remember(custom.gdzProviderId) {
-                    org.bxkr.octodiary.domain.GdzSearchProvider.fromId(custom.gdzProviderId)
-                }
                 val detectedGrade = remember(DataService.hasProfile, DataService.currentProfile) {
                     org.bxkr.octodiary.domain.GdzResolver.resolveStudentGrade(DataService.currentChildOrNull(), 0)
                 }
@@ -397,7 +394,7 @@ fun Common() {
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Автоматически определяет предмет, класс и номера задач",
+                                    text = "Определяет предмет, класс и номер и открывает решение напрямую на GDZ.ru в браузере телефона",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.65f)
                                 )
@@ -411,55 +408,6 @@ fun Common() {
                         }
 
                         if (custom.showGdzHelper) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Открывать во встроенном окне",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = "Позволяет запоминать учебник GDZ.ru в 1 нажатие",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White.copy(alpha = 0.60f)
-                                    )
-                                }
-                                androidx.compose.material3.Switch(
-                                    checked = custom.gdzOpenInWebView,
-                                    onCheckedChange = { checked ->
-                                        CustomizationPrefs.update(activity) { it.copy(gdzOpenInWebView = checked) }
-                                    }
-                                )
-                            }
-
-                            Text(
-                                text = "Способ поиска номера",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                org.bxkr.octodiary.domain.GdzSearchProvider.values().forEach { prov ->
-                                    LiquidGlassPill(
-                                        selected = activeGdzProvider == prov,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        onClick = {
-                                            CustomizationPrefs.update(activity) { it.copy(gdzProviderId = prov.name) }
-                                        }
-                                    ) {
-                                        Text(prov.labelRu, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-
                             Text(
                                 text = "Класс для ГДЗ${detectedGrade?.let { " (из профиля: $it)" }.orEmpty()}",
                                 style = MaterialTheme.typography.labelMedium,
@@ -497,11 +445,11 @@ fun Common() {
                             }
 
                             LiquidGlassButton(
-                                text = "Сбросить сохраненные учебники ГДЗ",
+                                text = "Сбросить выбранные учебники ГДЗ",
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     LocalNotesStore.clearAllGdzPrefs(activity)
-                                    Toast.makeText(activity, "Сохраненные учебники ГДЗ сброшены", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, "Выбранные учебники ГДЗ сброшены", Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }

@@ -223,8 +223,8 @@ data class AppCustomization(
     val showUpcomingTestsCard: Boolean = true,
     val showAttendanceCard: Boolean = true,
     val showGdzHelper: Boolean = true,
-    val gdzOpenInWebView: Boolean = true,
-    val gdzProviderId: String = org.bxkr.octodiary.domain.GdzSearchProvider.YANDEX_GDZ.name,
+    val gdzOpenInWebView: Boolean = false,
+    val gdzProviderId: String = org.bxkr.octodiary.domain.GdzSearchProvider.GDZ_CATALOG.name,
     val gdzGradeOverride: Int = 0,
 )
 

@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="MySchool Clean v9.1.0 — Monochrome Diary Client for Android, Wear OS and Desktop" width="100%" />
+  <img src="docs/banner.svg" alt="MySchool Clean v9.1.1 — Monochrome Diary Client for Android, Wear OS and Desktop" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/blinoed-UWU/myschool-clean/releases/latest"><img src="https://img.shields.io/badge/release-v9.1.0-000000?style=flat-square&labelColor=1A1A1A" alt="Release v9.1.0" /></a>
+  <a href="https://github.com/blinoed-UWU/myschool-clean/releases/latest"><img src="https://img.shields.io/badge/release-v9.1.1-000000?style=flat-square&labelColor=1A1A1A" alt="Release v9.1.1" /></a>
   <a href="https://github.com/blinoed-UWU/myschool-clean/actions/workflows/android-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/blinoed-UWU/myschool-clean/android-ci.yml?style=flat-square&label=CI&color=000000&labelColor=1A1A1A" alt="Android CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-000000?style=flat-square&labelColor=1A1A1A" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/palette-%23000000%20%2F%20%23FFFFFF-000000?style=flat-square&labelColor=1A1A1A" alt="Pure AMOLED Monochrome" />
@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="#платформы-и-релизы">Платформы</a> ·
-  <a href="#возможности-v910">Возможности</a> ·
+  <a href="#возможности-v911">Возможности</a> ·
   <a href="#установка">Установка</a> ·
   <a href="#вход-на-часы-wear-os-в-1-клик">Часы Wear OS</a> ·
   <a href="#горячие-клавиши-desktop">Клавиши</a> ·
@@ -25,31 +25,31 @@
 
 - Чистая AMOLED-палитра `#000000` / `#FFFFFF` в эстетике Nothing OS с точечным акцентом `#E55353` исключительно для выходных, просроченных заданий, рисков снижения балла и ошибок.
 - Без рекламы, без трекеров, без посреднических серверов — прямое HTTPS-подключение к официальным порталам и локальное шифрование токенов.
-- Актуальный релиз: **v9.1.0** (`versionCode = 191`).
+- Актуальный релиз: **v9.1.1** (`versionCode = 192`).
 
 ---
 
 ## Платформы и релизы
 
-| Платформа | Идентификатор / Тип | Файл релиза (`v9.1.0`) | Требования |
+| Платформа | Идентификатор / Тип | Файл релиза (`v9.1.1`) | Требования |
 | --- | --- | --- | --- |
-| **Android (Смартфоны и планшеты)** | `ru.myschool.clean` (`phone`) | `myschool-clean-9.1.0.apk` | Android 8.0+ (API 26+) |
-| **Wear OS (Смарт-часы)** | `ru.myschool.clean.wear` (`watch`) | `myschool-clean-watch-9.1.0.apk` (`9.1.0-watch`) | Wear OS 4+ / API 26+, круглый AMOLED |
-| **Linux — AppImage** | Портативный образ | `MySchool-Clean-9.1.0.AppImage` | x86_64 Linux |
-| **Linux — Debian / Ubuntu** | Пакет `.deb` | `myschool-clean_9.1.0_amd64.deb` | Debian / Ubuntu amd64 |
+| **Android (Смартфоны и планшеты)** | `ru.myschool.clean` (`phone`) | `myschool-clean-9.1.1.apk` | Android 8.0+ (API 26+) |
+| **Wear OS (Смарт-часы)** | `ru.myschool.clean.wear` (`watch`) | `myschool-clean-watch-9.1.1.apk` (`9.1.1-watch`) | Wear OS 4+ / API 26+, круглый AMOLED |
+| **Linux — AppImage** | Портативный образ | `MySchool-Clean-9.1.1.AppImage` | x86_64 Linux |
+| **Linux — Debian / Ubuntu** | Пакет `.deb` | `myschool-clean_9.1.1_amd64.deb` | Debian / Ubuntu amd64 |
 | **Linux — Arch Linux** | `desktop/arch/PKGBUILD` | Сборка через `makepkg -si` | Системный пакет `electron` |
-| **Windows** | Portable / Установщик NSIS | `MySchool-Clean-9.1.0.exe`, `MySchool-Clean-Setup-9.1.0.exe` | Windows 10 / 11 x64 |
-| **macOS** | Образ `.dmg` | `MySchool-Clean-9.1.0.dmg` | macOS (Apple Silicon) |
+| **Windows** | Portable / Установщик NSIS | `MySchool-Clean-9.1.1.exe`, `MySchool-Clean-Setup-9.1.1.exe` | Windows 10 / 11 x64 |
+| **macOS** | Образ `.dmg` | `MySchool-Clean-9.1.1.dmg` | macOS (Apple Silicon) |
 
 Все подписанные сборки доступны на странице [GitHub Releases](https://github.com/blinoed-UWU/myschool-clean/releases).
 
 ---
 
-## Возможности v9.1.0
+## Возможности v9.1.1
 
 ### Android — Смартфоны и планшеты (`ru.myschool.clean`)
 - **Академическая аналитика и официальные разделы:**
-  - **Авто-ГДЗ (`GdzResolver` + `GdzWebViewDialog`):** автоматическое определение предмета, класса из профиля и номеров упражнений/страниц/параграфов в ДЗ с 1-tap кнопками `ГДЗ № ...` на карточках заданий и в уроках, выбором авторов ФГОС и запоминанием прямого шаблона URL учебника `gdz.ru`.
+  - **Авто-ГДЗ (`GdzResolver` + `GdzDirectNavigator`):** автоматическое определение предмета, класса из профиля и номеров упражнений/страниц/параграфов в ДЗ с мгновенным открытием нужной страницы на `gdz.ru` в браузере телефона (без `site:`-поиска и без WebView-наложений) и выбором реального учебника с `GDZ.ru`.
   - **Вкладка «Итоги» (`FinalsScreen`):** сводка по всем четвертям/триместрам, годовые оценки, динамика между периодами, фильтры `Все / Итоговые / Риск` и селектор периодов в «Предметах».
   - **Радар контрольных и тестов (`AcademicInsightsEngine`):** автоматическое выявление предстоящих контрольных, самостоятельных, диктантов, лабораторных, ВПР/ОГЭ/ЕГЭ из расписания и ДЗ (с отсевом разборов и отменённых уроков) и быстрым переходом к нужному дню.
   - **Посещаемость (`VisitsList`):** единая сводка проходов турникета (время входа/выхода, длительность, предупреждения) и пропущенных уроков — работает как в МЭШ, так и в Моей школе МО.
@@ -73,8 +73,8 @@
 - **Устойчивый DNS:** автоматический wake-backoff повтор после сна часов и резервные IPv4-адреса порталов с сохранением TLS SNI.
 
 ### Desktop — Linux, Windows, macOS (`desktop/`)
-- **Официальные разделы и паритет v9.1.0:**
-  - **Авто-ГДЗ в заданиях и инспекторе уроков:** автоопределение предмета, класса и номеров задач, выбор учебника по предметам, безопасное открытие в браузере через строгий allowlist `shell:open-external`.
+- **Официальные разделы и паритет v9.1.1:**
+  - **Прямой Авто-ГДЗ в заданиях и инспекторе уроков:** автоопределение предмета, класса и номеров задач, выбор реального учебника с `GDZ.ru` (через защищённый IPC `gdz:fetch-page`) и прямое открытие страницы решения в системном браузере (`ALLOWED_EXTERNAL_HOSTS`: только `gdz.ru` / `www.gdz.ru`).
   - Полная загрузка периодов, итоговых и годовых оценок (`family/mobile/v1/subject_marks` с фолбэком `/short`), рейтинг класса, новая подвкладка **«Итоги»** с дельтами между периодами, интерактивный полноширинный монохромный **SVG-график динамики оценок** с пунктиром целевого порога и мини-спарклайны в карточках предметов.
   - Панель **Посещаемости** (турникет + пропуски уроков) во вкладке **«Фокус и визиты»** и компактная сводка на главной, **Радар контрольных и тестов** на главной, бейджи `КР`/`Н`/`Замена` в уроках и инспекторе.
   - Улучшенный **взвешенный калькулятор** (`x1/x2/x3/x5`, `+5/+4/+3/+2`, «Сброс», настраиваемый порог `4.50 / 4.60 / 4.65 / 4.70` + произвольный ввод).
@@ -88,26 +88,26 @@
 ## Установка
 
 ### Android (смартфоны и планшеты)
-Скачайте подписанный `myschool-clean-9.1.0.apk` из [GitHub Releases](https://github.com/blinoed-UWU/myschool-clean/releases) и установите на устройство (Android 8.0+).
+Скачайте подписанный `myschool-clean-9.1.1.apk` из [GitHub Releases](https://github.com/blinoed-UWU/myschool-clean/releases) и установите на устройство (Android 8.0+).
 
 ### Wear OS (Xiaomi Watch 2, Galaxy Watch, Pixel Watch)
 1. На часах откройте **Настройки -> О часах -> Версия ПО** (нажмите 7 раз) -> **Для разработчиков -> Отладка по Wi-Fi** (включите).
-2. Скачайте `myschool-clean-watch-9.1.0.apk` и установите по ADB:
+2. Скачайте `myschool-clean-watch-9.1.1.apk` и установите по ADB:
    ```bash
    adb pair <IP_ЧАСОВ>:<ПОРТ_СОПРЯЖЕНИЯ>
    adb connect <IP_ЧАСОВ>:<ПОРТ_ОТЛАДКИ>
-   adb install -r myschool-clean-watch-9.1.0.apk
+   adb install -r myschool-clean-watch-9.1.1.apk
    ```
 
 ### Linux (Arch / Debian / Ubuntu)
 - **AppImage:**
   ```bash
-  chmod +x MySchool-Clean-9.1.0.AppImage
-  ./MySchool-Clean-9.1.0.AppImage
+  chmod +x MySchool-Clean-9.1.1.AppImage
+  ./MySchool-Clean-9.1.1.AppImage
   ```
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./myschool-clean_9.1.0_amd64.deb
+  sudo apt install ./myschool-clean_9.1.1_amd64.deb
   ```
 - **Arch Linux (`PKGBUILD`, системный пакет `electron`):**
   ```bash
@@ -116,8 +116,8 @@
   ```
 
 ### Windows и macOS
-- **Windows:** портативный `MySchool-Clean-9.1.0.exe` (без установки) или установщик `MySchool-Clean-Setup-9.1.0.exe`.
-- **macOS:** образ `MySchool-Clean-9.1.0.dmg`.
+- **Windows:** портативный `MySchool-Clean-9.1.1.exe` (без установки) или установщик `MySchool-Clean-Setup-9.1.1.exe`.
+- **macOS:** образ `MySchool-Clean-9.1.1.dmg`.
 
 ---
 

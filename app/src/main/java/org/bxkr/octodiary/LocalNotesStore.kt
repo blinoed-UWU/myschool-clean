@@ -139,7 +139,8 @@ object LocalNotesStore {
     private const val KEY_BELL_PRESET = "bell_preset_v1"
     private const val KEY_FOCUS_STATS = "focus_stats_v1"
     private const val KEY_GDZ_AUTHORS = "gdz_authors_v1"
-    private const val KEY_GDZ_TEMPLATES = "gdz_templates_v1"
+    private const val KEY_GDZ_BOOK_PATHS = "gdz_book_paths_v2"
+    private const val KEY_GDZ_BOOK_TITLES = "gdz_book_titles_v2"
     private val gson = Gson()
 
     private val _bellsVersion = MutableStateFlow(0)
@@ -333,22 +334,37 @@ object LocalNotesStore {
         _gdzVersion.value += 1
     }
 
-    fun getGdzUrlTemplate(context: Context, canonicalSubject: String, grade: Int?): String? =
-        loadStringMap(context, KEY_GDZ_TEMPLATES)[gdzTemplateKey(canonicalSubject, grade)]?.takeIf { it.isNotBlank() }
+    fun getGdzBookPath(context: Context, canonicalSubject: String, grade: Int?): String? =
+        loadStringMap(context, KEY_GDZ_BOOK_PATHS)[gdzTemplateKey(canonicalSubject, grade)]?.takeIf { it.isNotBlank() }
 
-    fun setGdzUrlTemplate(context: Context, canonicalSubject: String, grade: Int?, template: String?) {
+    fun getGdzBookTitle(context: Context, canonicalSubject: String, grade: Int?): String? =
+        loadStringMap(context, KEY_GDZ_BOOK_TITLES)[gdzTemplateKey(canonicalSubject, grade)]?.takeIf { it.isNotBlank() }
+
+    fun setGdzBook(context: Context, canonicalSubject: String, grade: Int?, bookPath: String?, bookTitle: String?) {
         val key = gdzTemplateKey(canonicalSubject, grade)
-        val updated = loadStringMap(context, KEY_GDZ_TEMPLATES).toMutableMap()
-        val clean = template?.trim().orEmpty()
-        if (clean.isEmpty()) updated.remove(key) else updated[key] = clean
-        prefs(context).edit().putString(KEY_GDZ_TEMPLATES, gson.toJson(updated)).apply()
+        val paths = loadStringMap(context, KEY_GDZ_BOOK_PATHS).toMutableMap()
+        val titles = loadStringMap(context, KEY_GDZ_BOOK_TITLES).toMutableMap()
+        val cleanPath = bookPath?.trim().orEmpty()
+        if (cleanPath.isEmpty()) {
+            paths.remove(key)
+            titles.remove(key)
+        } else {
+            paths[key] = cleanPath
+            val cleanTitle = bookTitle?.trim().orEmpty()
+            if (cleanTitle.isNotEmpty()) titles[key] = cleanTitle else titles.remove(key)
+        }
+        prefs(context).edit()
+            .putString(KEY_GDZ_BOOK_PATHS, gson.toJson(paths))
+            .putString(KEY_GDZ_BOOK_TITLES, gson.toJson(titles))
+            .apply()
         _gdzVersion.value += 1
     }
 
     fun clearAllGdzPrefs(context: Context) {
         prefs(context).edit()
             .remove(KEY_GDZ_AUTHORS)
-            .remove(KEY_GDZ_TEMPLATES)
+            .remove(KEY_GDZ_BOOK_PATHS)
+            .remove(KEY_GDZ_BOOK_TITLES)
             .apply()
         _gdzVersion.value += 1
     }

@@ -335,6 +335,13 @@ function createWindow() {
             const settingsPanes = document.querySelectorAll('#settings-nav .settings-nav-btn').length;
             const blocked = await window.myschool.apiRequest({ url: 'http://127.0.0.1:1/secret' });
             const blockedExt = await window.myschool.openExternal('https://evil.example.com/phish');
+            const blockedYandex = await window.myschool.openExternal('https://yandex.ru/search/?text=site:gdz.ru');
+            const blockedGdzPath = await window.myschool.fetchGdzPage('/../etc/passwd');
+            const gdzDirectOk = window.MySchoolAPI.findBestGdzTaskUrl(
+              '/class-9/algebra/makarichev-14/',
+              '<a href="/class-9/algebra/makarichev-14/task-412/">412</a>',
+              { kind: 'EXERCISE', number: '412' }
+            ) === 'https://gdz.ru/class-9/algebra/makarichev-14/task-412/';
             const badProxy = await window.myschool.setProxy({ routeMode: 'CUSTOM_PROXY', proxyHost: 'evil.com;http://inject', proxyPort: 8080 });
             document.querySelector('.settings-nav-btn[data-cat="configs"]').click();
             await wait(80);
@@ -358,7 +365,7 @@ function createWindow() {
             const thresholdUpdated = document.getElementById('s-gpa-custom').value === '4.60';
             document.querySelector('[data-th="4.65"]').click();
             await wait(60);
-            return { settingsPanes, blockedStatus: blocked && blocked.status, blockedExtStatus: blockedExt && blockedExt.status, proxyBlocked: badProxy && !badProxy.ok, xssClean, thresholdUpdated };
+            return { settingsPanes, blockedStatus: blocked && blocked.status, blockedExtStatus: blockedExt && blockedExt.status, blockedYandexStatus: blockedYandex && blockedYandex.status, blockedGdzPathStatus: blockedGdzPath && blockedGdzPath.status, gdzDirectOk, proxyBlocked: badProxy && !badProxy.ok, xssClean, thresholdUpdated };
           })();
         `);
         await snap('07_settings');
@@ -386,7 +393,7 @@ function createWindow() {
         const summary = Object.assign({}, res1, res2, res2b, res3, res4, res5, res5c, res5b, res6, res7);
         clearTimeout(timer);
         if (
-          summary.verText !== 'v9.1.0' ||
+          summary.verText !== 'v9.1.1' ||
           !summary.mainActive ||
           summary.radarRows < 1 ||
           summary.testRows < 1 ||
@@ -411,6 +418,9 @@ function createWindow() {
           summary.settingsPanes < 6 ||
           summary.blockedStatus !== 403 ||
           summary.blockedExtStatus !== 403 ||
+          summary.blockedYandexStatus !== 403 ||
+          summary.blockedGdzPathStatus !== 403 ||
+          !summary.gdzDirectOk ||
           !summary.proxyBlocked ||
           !summary.xssClean ||
           !summary.thresholdUpdated ||
@@ -547,12 +557,54 @@ ipcMain.handle('export:save-ics', async (_, opts) => {
 
 const ALLOWED_EXTERNAL_HOSTS = new Set([
   'gdz.ru',
-  'www.gdz.ru',
-  'yandex.ru',
-  'www.google.com',
-  'megaresheba.ru',
-  'reshak.ru'
+  'www.gdz.ru'
 ]);
+
+const GDZ_PAGE_PATH_RE = /^\/class-(?:1[01]|[1-9])\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\/$/i;
+const gdzPageCache = new Map();
+
+ipcMain.handle('gdz:fetch-page', async (_, relPath) => {
+  const clean = String(relPath || '').trim();
+  if (!clean || clean.includes('..') || clean.includes('?') || clean.includes('#') || !GDZ_PAGE_PATH_RE.test(clean)) {
+    return { ok: false, status: 403, error: 'Invalid GDZ page path' };
+  }
+  const cacheKey = clean.toLowerCase();
+  if (gdzPageCache.has(cacheKey)) {
+    return { ok: true, status: 200, html: gdzPageCache.get(cacheKey) };
+  }
+  if (IS_SMOKE) {
+    return { ok: false, status: 0, error: 'Offline smoke mode' };
+  }
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await net.fetch(`https://gdz.ru${clean}`, {
+      method: 'GET',
+      headers: {
+        'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Language': 'ru-RU,ru;q=0.9',
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
+      },
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      return { ok: false, status: res.status };
+    }
+    const html = await res.text();
+    if (html && html.length <= 2 * 1024 * 1024) {
+      if (gdzPageCache.size >= 64) {
+        const firstKey = gdzPageCache.keys().next().value;
+        if (firstKey) gdzPageCache.delete(firstKey);
+      }
+      gdzPageCache.set(cacheKey, html);
+    }
+    return { ok: true, status: res.status, html };
+  } catch (err) {
+    return { ok: false, status: 0, error: String(err) };
+  } finally {
+    clearTimeout(tid);
+  }
+});
 
 ipcMain.handle('shell:open-external', async (_, rawUrl) => {
   try {

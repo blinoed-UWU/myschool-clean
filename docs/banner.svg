@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="MySchool Clean v9.0.0 — Monochrome Diary Client for Android, Wear OS and Desktop">
-  <title>MySchool Clean v9.0.0</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="MySchool Clean v9.1.1 — Monochrome Diary Client for Android, Wear OS and Desktop">
+  <title>MySchool Clean v9.1.1</title>
   <defs>
     <pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="0.9" fill="#1E1E1E"/>
@@ -24,7 +24,7 @@
   <!-- Top telemetry status bar -->
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace" font-size="11" letter-spacing="1.6">
     <circle cx="66" cy="52" r="4" fill="#E55353"/>
-    <text x="80" y="56" fill="#A0A0A0">RELEASE // V9.0.0</text>
+    <text x="80" y="56" fill="#A0A0A0">RELEASE // V9.1.1</text>
     <line x1="230" y1="52" x2="254" y2="52" stroke="#303030" stroke-width="1"/>
     <text x="266" y="56" fill="#6E6E6E">MES + MYSCHOOL MO</text>
     <text x="1136" y="56" fill="#6E6E6E" text-anchor="end">PURE AMOLED #000000 / #FFFFFF</text>

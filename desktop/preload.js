@@ -14,5 +14,6 @@ contextBridge.exposeInMainWorld('myschool', {
   discoverWatch: (opts) => ipcRenderer.invoke('watch:discover', opts),
   pairWatch: (opts) => ipcRenderer.invoke('watch:pair', opts),
   saveIcs: (opts) => ipcRenderer.invoke('export:save-ics', opts),
-  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url)
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+  fetchGdzPage: (relPath) => ipcRenderer.invoke('gdz:fetch-page', relPath)
 });
