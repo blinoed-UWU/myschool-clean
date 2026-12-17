@@ -1,6 +1,7 @@
 package org.bxkr.octodiary
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.google.gson.Gson
@@ -392,17 +393,26 @@ object DataService {
             markLoadFinished()
             return
         }
-        dSchoolApi.profilesId(token)
-            .baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) { body ->
-                if (body.isEmpty()) {
-                    loadError.value = "Не найден профиль ученика для этой учетной записи (пустой ответ acl/profile_info)."
-                    markLoadFinished()
-                } else {
-                    userId = body
-                    hasUserId = true
-                    onUpdated()
-                }
+        // Best-effort ACL token activation (matches Desktop api.js; never aborts refresh on 403/WAF)
+        dSchoolApi.profilesId(token).baseEnqueue(
+            errorFunction = { errorBody, httpCode, _ ->
+                val detail = runCatching { errorBody.string() }.getOrDefault("").take(160)
+                Log.w("DataService", "Best-effort profilesId skipped (HTTP $httpCode): $detail")
+                hasUserId = true
+                onUpdated()
+            },
+            noConnectionFunction = { t, _ ->
+                Log.w("DataService", "Best-effort profilesId skipped: ${t.message}")
+                hasUserId = true
+                onUpdated()
             }
+        ) { body ->
+            if (body.isNotEmpty()) {
+                userId = body
+            }
+            hasUserId = true
+            onUpdated()
+        }
     }
 
     fun updateSessionUser(onUpdated: () -> Unit) {
@@ -450,6 +460,56 @@ object DataService {
         return startCal.time to endCal.time
     }
 
+    internal fun alternateRoleHeader(primaryRole: String): String =
+        if (primaryRole == NetworkService.MESRole.STUDENT) {
+            NetworkService.MESRole.PARENT
+        } else {
+            NetworkService.MESRole.STUDENT
+        }
+
+    private fun fetchEventsWithRoleFallback(
+        personId: String,
+        beginDate: String,
+        endDate: String,
+        primaryRole: String = currentRoleHeader(),
+        allowRoleRetry: Boolean = true,
+        onError: (okhttp3.ResponseBody, Int, String?) -> Unit,
+        onFailure: (Throwable, String?) -> Unit,
+        onSuccess: (List<Event>) -> Unit
+    ) {
+        secondaryApi.events(
+            authHeader = "Bearer $token",
+            personIds = personId,
+            beginDate = beginDate,
+            endDate = endDate,
+            expandFields = "homework,marks",
+            mesRole = primaryRole,
+            accessToken = token
+        ).baseEnqueue(
+            errorFunction = { errorBody, httpCode, className ->
+                if (httpCode == 403 && allowRoleRetry) {
+                    val altRole = alternateRoleHeader(primaryRole)
+                    Log.w("DataService", "Events HTTP 403 for role=$primaryRole, retrying with role=$altRole")
+                    fetchEventsWithRoleFallback(
+                        personId = personId,
+                        beginDate = beginDate,
+                        endDate = endDate,
+                        primaryRole = altRole,
+                        allowRoleRetry = false,
+                        onError = onError,
+                        onFailure = onFailure,
+                        onSuccess = onSuccess
+                    )
+                } else {
+                    onError(errorBody, httpCode, className)
+                }
+            },
+            noConnectionFunction = onFailure
+        ) { body ->
+            onSuccess(body.response.orEmpty())
+        }
+    }
+
     fun updateEventCalendar(
         weeksBefore: Int = 0,
         weeksAfter: Int = 1,
@@ -470,15 +530,26 @@ object DataService {
             weekStartsAlwaysMonday = weekStartsAlwaysMonday
         )
 
-        secondaryApi.events(
-            authHeader = "Bearer $token",
-            personIds = child.contingentGuid,
+        fetchEventsWithRoleFallback(
+            personId = child.contingentGuid,
             beginDate = startDate.formatToDay(),
             endDate = endDate.formatToDay(),
-            expandFields = "homework,marks",
-            mesRole = currentRoleHeader()
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) { body ->
-            eventCalendar = body.response.orEmpty()
+            onError = { errorBody, httpCode, className ->
+                if (httpCode == 401) {
+                    baseErrorFunction(errorBody, httpCode, className)
+                } else {
+                    Log.w("DataService", "EventCalendar fallback on HTTP $httpCode")
+                    hasEventCalendar = true
+                    onUpdated()
+                }
+            },
+            onFailure = { t, _ ->
+                Log.w("DataService", "EventCalendar network fallback: ${t.message}")
+                hasEventCalendar = true
+                onUpdated()
+            }
+        ) { events ->
+            eventCalendar = events
             eventsRange = listOf(startDate.time, endDate.time)
             hasEventCalendar = true
             notifyDataChanged()
@@ -505,30 +576,27 @@ object DataService {
             weekStartsAlwaysMonday = weekStartsAlwaysMonday
         )
 
-        secondaryApi.events(
-            authHeader = "Bearer $token",
-            personIds = child.contingentGuid,
+        fetchEventsWithRoleFallback(
+            personId = child.contingentGuid,
             beginDate = startDate.formatToDay(),
             endDate = endDate.formatToDay(),
-            expandFields = "homework,marks",
-            mesRole = currentRoleHeader()
-        ).baseEnqueue(
-            errorFunction = { errorBody, httpCode, className ->
+            onError = { errorBody, httpCode, className ->
                 if (onError != null) {
-                    onError("HTTP $httpCode")
+                    val raw = runCatching { errorBody.string() }.getOrDefault("")
+                    onError(formatPortalHttpError(httpCode, raw))
                 } else {
                     baseErrorFunction(errorBody, httpCode, className)
                 }
             },
-            noConnectionFunction = { t, className ->
+            onFailure = { t, className ->
                 if (onError != null) {
                     onError(t.localizedMessage ?: "Ошибка сети")
                 } else {
                     baseInternalExceptionFunction(t, className)
                 }
             }
-        ) { body ->
-            listener(body.response.orEmpty(), listOf(startDate.time, endDate.time))
+        ) { events ->
+            listener(events, listOf(startDate.time, endDate.time))
         }
     }
 
@@ -648,26 +716,51 @@ object DataService {
         }
     }
 
-    fun updateProfile(onUpdated: () -> Unit) {
+    fun updateProfile(
+        context: Context? = null,
+        allowForceRefresh: Boolean = true,
+        onUpdated: () -> Unit
+    ) {
         if (token.isBlank()) {
             loadError.value = "Отсутствует токен авторизации"
             markLoadFinished()
             return
         }
 
-        mainSchoolApi.profile(token)
-            .baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
-                val kids = runCatching { it.children }.getOrNull().orEmpty()
-                if (kids.isEmpty()) {
-                    loadError.value = "В профиле не найдены привязанные ученики"
-                    markLoadFinished()
+        mainSchoolApi.profile(token).baseEnqueue(
+            errorFunction = { errorBody, httpCode, className ->
+                if ((httpCode == 401 || httpCode == 403) && allowForceRefresh && context != null) {
+                    Log.w("DataService", "Profile HTTP $httpCode, attempting forced token refresh")
+                    TokenRefreshCoordinator.refreshIfNeeded(context, force = true) { refreshed ->
+                        val nextTok = refreshed?.trim().orEmpty()
+                        if (nextTok.isNotBlank()) {
+                            token = nextTok
+                        }
+                        updateUserId {
+                            updateProfile(
+                                context = null,
+                                allowForceRefresh = false,
+                                onUpdated = onUpdated
+                            )
+                        }
+                    }
                 } else {
-                    profile = it
-                    if (currentProfile !in kids.indices) currentProfile = 0
-                    hasProfile = true
-                    onUpdated()
+                    baseErrorFunction(errorBody, httpCode, className)
                 }
+            },
+            noConnectionFunction = ::baseInternalExceptionFunction
+        ) {
+            val kids = runCatching { it.children }.getOrNull().orEmpty()
+            if (kids.isEmpty()) {
+                loadError.value = "В профиле не найдены привязанные ученики"
+                markLoadFinished()
+            } else {
+                profile = it
+                if (currentProfile !in kids.indices) currentProfile = 0
+                hasProfile = true
+                onUpdated()
             }
+        }
     }
 
     fun updateVisits(onUpdated: () -> Unit) {
@@ -727,12 +820,75 @@ object DataService {
                 time
             }.formatToDay(),
             toDate = Date().formatToDay()
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+        ).baseEnqueue(
+            errorFunction = { errorBody, httpCode, className ->
+                if (httpCode == 401) {
+                    baseErrorFunction(errorBody, httpCode, className)
+                } else {
+                    Log.w("DataService", "markList fallback on HTTP $httpCode")
+                    hasMarksDate = true
+                    onUpdated()
+                }
+            },
+            noConnectionFunction = { t, _ ->
+                Log.w("DataService", "markList network fallback: ${t.message}")
+                hasMarksDate = true
+                onUpdated()
+            }
+        ) {
             marksDate = MarkListDate(runCatching { it.payload }.getOrNull().orEmpty())
             hasMarksDate = true
             notifyDataChanged()
             onUpdated()
         }
+    }
+
+    internal fun mapShortSubjectMarkToFull(
+        shortItem: org.bxkr.octodiary.models.marklistsubjectshort.MarkListSubjectItem
+    ): MarkListSubjectItem {
+        val mappedMarks = runCatching { shortItem.marks }.getOrNull().orEmpty().map { m ->
+            org.bxkr.octodiary.models.marklistsubject.Mark(
+                comment = m.comment,
+                commentExists = m.commentExists,
+                controlFormName = m.controlFormName,
+                createdAt = m.createdAt,
+                criteria = m.criteria,
+                date = m.date,
+                id = m.id,
+                isExam = m.isExam,
+                isPoint = m.isPoint,
+                originalGradeSystemType = m.originalGradeSystemType,
+                pointDate = m.pointDate,
+                updatedAt = m.updatedAt,
+                value = m.value,
+                values = m.values,
+                weight = m.weight
+            )
+        }
+        val avgStr = shortItem.average.orEmpty()
+        val dynStr = runCatching { shortItem.dynamic }.getOrDefault("")
+        val period = org.bxkr.octodiary.models.marklistsubject.Period(
+            count = shortItem.count ?: mappedMarks.size,
+            dynamic = dynStr,
+            end = shortItem.end.orEmpty(),
+            endIso = shortItem.end.orEmpty(),
+            fixedValue = shortItem.fixedValue,
+            marks = mappedMarks,
+            start = shortItem.start.orEmpty(),
+            startIso = shortItem.start.orEmpty(),
+            target = null,
+            title = shortItem.period?.takeIf { it.isNotBlank() } ?: "Текущий период",
+            value = avgStr
+        )
+        return MarkListSubjectItem(
+            average = avgStr,
+            averageByAll = avgStr,
+            dynamic = dynStr,
+            periods = listOf(period),
+            subjectId = shortItem.id,
+            subjectName = shortItem.subjectName,
+            yearMark = null
+        )
     }
 
     fun updateMarksSubject(onUpdated: () -> Unit) {
@@ -747,7 +903,43 @@ object DataService {
         mainSchoolApi.subjectMarks(
             token,
             studentId = child.studentId
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+        ).baseEnqueue(
+            errorFunction = { errorBody, httpCode, className ->
+                if (httpCode == 401) {
+                    baseErrorFunction(errorBody, httpCode, className)
+                } else {
+                    Log.w("DataService", "subjectMarks HTTP $httpCode, falling back to subjectMarksShort")
+                    mainSchoolApi.subjectMarksShort(
+                        token,
+                        studentId = child.studentId
+                    ).baseEnqueue(
+                        errorFunction = { _, shortCode, _ ->
+                            Log.w("DataService", "subjectMarksShort fallback HTTP $shortCode")
+                            hasMarksSubject = true
+                            onUpdated()
+                        },
+                        noConnectionFunction = { _, _ ->
+                            hasMarksSubject = true
+                            onUpdated()
+                        }
+                    ) { shortResp ->
+                        val converted = runCatching { shortResp.payload }.getOrNull().orEmpty()
+                            .map { mapShortSubjectMarkToFull(it) }
+                        if (converted.isNotEmpty() || marksSubject.isEmpty()) {
+                            marksSubject = converted
+                        }
+                        hasMarksSubject = true
+                        notifyDataChanged()
+                        onUpdated()
+                    }
+                }
+            },
+            noConnectionFunction = { t, _ ->
+                Log.w("DataService", "subjectMarks network fallback: ${t.message}")
+                hasMarksSubject = true
+                onUpdated()
+            }
+        ) {
             marksSubject = runCatching { it.payload }.getOrNull().orEmpty()
             hasMarksSubject = true
             notifyDataChanged()
@@ -764,18 +956,63 @@ object DataService {
             return
         }
 
+        val fromWide = Calendar.getInstance().run {
+            add(Calendar.DAY_OF_YEAR, -7)
+            time
+        }.formatToDay()
+        val toWide = Calendar.getInstance().run {
+            add(Calendar.DAY_OF_YEAR, 14)
+            time
+        }.formatToDay()
+
         mainSchoolApi.homeworks(
             token,
             studentId = child.studentId,
-            fromDate = Calendar.getInstance().run {
-                add(Calendar.DAY_OF_YEAR, -7)
-                time
-            }.formatToDay(),
-            toDate = Calendar.getInstance().run {
-                add(Calendar.DAY_OF_YEAR, 14)
-                time
-            }.formatToDay()
-        ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
+            fromDate = fromWide,
+            toDate = toWide
+        ).baseEnqueue(
+            errorFunction = { errorBody, httpCode, className ->
+                if (httpCode == 401) {
+                    baseErrorFunction(errorBody, httpCode, className)
+                } else if (httpCode == 400 || httpCode == 403) {
+                    val toNarrow = Calendar.getInstance().run {
+                        add(Calendar.DAY_OF_YEAR, 7)
+                        time
+                    }.formatToDay()
+                    Log.w("DataService", "homeworks HTTP $httpCode for wide window, retrying today..+7d")
+                    mainSchoolApi.homeworks(
+                        token,
+                        studentId = child.studentId,
+                        fromDate = Date().formatToDay(),
+                        toDate = toNarrow
+                    ).baseEnqueue(
+                        errorFunction = { _, retryCode, _ ->
+                            Log.w("DataService", "homeworks narrow retry HTTP $retryCode")
+                            hasHomeworks = true
+                            onUpdated()
+                        },
+                        noConnectionFunction = { _, _ ->
+                            hasHomeworks = true
+                            onUpdated()
+                        }
+                    ) { retryResp ->
+                        homeworks = runCatching { retryResp.payload }.getOrNull().orEmpty()
+                        hasHomeworks = true
+                        notifyDataChanged()
+                        onUpdated()
+                    }
+                } else {
+                    Log.w("DataService", "homeworks fallback on HTTP $httpCode")
+                    hasHomeworks = true
+                    onUpdated()
+                }
+            },
+            noConnectionFunction = { t, _ ->
+                Log.w("DataService", "homeworks network fallback: ${t.message}")
+                hasHomeworks = true
+                onUpdated()
+            }
+        ) {
             homeworks = runCatching { it.payload }.getOrNull().orEmpty()
             hasHomeworks = true
             notifyDataChanged()
@@ -796,15 +1033,21 @@ object DataService {
             "Bearer $token",
             token,
             personId = child.contingentGuid
-        ).baseEnqueue({ errorBody, httpCode, className ->
-            if (httpCode in listOf(401, 403)) {
-                baseErrorFunction(errorBody, httpCode, className)
-            } else {
+        ).baseEnqueue({ _, httpCode, _ ->
+            Log.w("DataService", "mealBalance unavailable (HTTP $httpCode); continuing gracefully")
+            if (!hasMealBalance) {
                 mealBalance = emptyMealBalance()
-                hasMealBalance = true
-                onUpdated()
             }
-        }, ::baseInternalExceptionFunction) {
+            hasMealBalance = true
+            onUpdated()
+        }, { t, _ ->
+            Log.w("DataService", "mealBalance network fallback: ${t.message}")
+            if (!hasMealBalance) {
+                mealBalance = emptyMealBalance()
+            }
+            hasMealBalance = true
+            onUpdated()
+        }) {
             mealBalance = it
             contractId = it.clientId.contractId
             hasMealBalance = true
@@ -1371,7 +1614,7 @@ object DataService {
                     updateSessionUser {
                         if (sessionId != loadSessionId) return@updateSessionUser
                         onSingleItemLoad("sessionUser")
-                        updateProfile {
+                        updateProfile(context = context, allowForceRefresh = true) {
                             if (sessionId != loadSessionId) return@updateProfile
                             onSingleItemLoad("profile")
                             updateEventCalendar(

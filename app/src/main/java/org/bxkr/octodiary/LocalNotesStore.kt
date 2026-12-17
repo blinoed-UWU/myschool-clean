@@ -138,10 +138,15 @@ object LocalNotesStore {
     private const val KEY_BELLS = "bell_schedule_v1"
     private const val KEY_BELL_PRESET = "bell_preset_v1"
     private const val KEY_FOCUS_STATS = "focus_stats_v1"
+    private const val KEY_GDZ_AUTHORS = "gdz_authors_v1"
+    private const val KEY_GDZ_TEMPLATES = "gdz_templates_v1"
     private val gson = Gson()
 
     private val _bellsVersion = MutableStateFlow(0)
     val bellsVersion: StateFlow<Int> = _bellsVersion.asStateFlow()
+
+    private val _gdzVersion = MutableStateFlow(0)
+    val gdzVersion: StateFlow<Int> = _gdzVersion.asStateFlow()
 
     fun defaultBells(): List<BellSlot> = presetBells(BellPreset.STANDARD_830)
 
@@ -303,5 +308,48 @@ object LocalNotesStore {
 
     fun clearFocusStats(context: Context) {
         prefs(context).edit().remove(KEY_FOCUS_STATS).apply()
+    }
+
+    private fun loadStringMap(context: Context, key: String): Map<String, String> {
+        val raw = prefs(context).getString(key, null) ?: return emptyMap()
+        return runCatching {
+            val type = object : TypeToken<Map<String, String>>() {}.type
+            gson.fromJson<Map<String, String>>(raw, type).orEmpty()
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun gdzTemplateKey(canonicalSubject: String, grade: Int?): String =
+        "${canonicalSubject.trim().lowercase()}::${grade ?: 0}"
+
+    fun getGdzAuthor(context: Context, canonicalSubject: String): String? =
+        loadStringMap(context, KEY_GDZ_AUTHORS)[canonicalSubject.trim().lowercase()]?.takeIf { it.isNotBlank() }
+
+    fun setGdzAuthor(context: Context, canonicalSubject: String, author: String?) {
+        val key = canonicalSubject.trim().lowercase()
+        val updated = loadStringMap(context, KEY_GDZ_AUTHORS).toMutableMap()
+        val clean = author?.trim().orEmpty()
+        if (clean.isEmpty()) updated.remove(key) else updated[key] = clean
+        prefs(context).edit().putString(KEY_GDZ_AUTHORS, gson.toJson(updated)).apply()
+        _gdzVersion.value += 1
+    }
+
+    fun getGdzUrlTemplate(context: Context, canonicalSubject: String, grade: Int?): String? =
+        loadStringMap(context, KEY_GDZ_TEMPLATES)[gdzTemplateKey(canonicalSubject, grade)]?.takeIf { it.isNotBlank() }
+
+    fun setGdzUrlTemplate(context: Context, canonicalSubject: String, grade: Int?, template: String?) {
+        val key = gdzTemplateKey(canonicalSubject, grade)
+        val updated = loadStringMap(context, KEY_GDZ_TEMPLATES).toMutableMap()
+        val clean = template?.trim().orEmpty()
+        if (clean.isEmpty()) updated.remove(key) else updated[key] = clean
+        prefs(context).edit().putString(KEY_GDZ_TEMPLATES, gson.toJson(updated)).apply()
+        _gdzVersion.value += 1
+    }
+
+    fun clearAllGdzPrefs(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_GDZ_AUTHORS)
+            .remove(KEY_GDZ_TEMPLATES)
+            .apply()
+        _gdzVersion.value += 1
     }
 }

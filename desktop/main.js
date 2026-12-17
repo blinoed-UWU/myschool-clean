@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, Tray, Menu, Notification, nativeImage, screen, net, safeStorage, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, Tray, Menu, Notification, nativeImage, screen, net, safeStorage, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -263,7 +263,8 @@ function createWindow() {
             await wait(150);
             const hwCards = document.querySelectorAll('#homeworks-list .hw-card').length;
             const urgencyBadges = document.querySelectorAll('#homeworks-list .badge-overdue, #homeworks-list .badge-today').length;
-            return { hwCards, urgencyBadges };
+            const gdzPills = document.querySelectorAll('#homeworks-list .btn-gdz-pill').length;
+            return { hwCards, urgencyBadges, gdzPills };
           })();
         `);
         await snap('04_homeworks');
@@ -333,6 +334,7 @@ function createWindow() {
             await wait(150);
             const settingsPanes = document.querySelectorAll('#settings-nav .settings-nav-btn').length;
             const blocked = await window.myschool.apiRequest({ url: 'http://127.0.0.1:1/secret' });
+            const blockedExt = await window.myschool.openExternal('https://evil.example.com/phish');
             const badProxy = await window.myschool.setProxy({ routeMode: 'CUSTOM_PROXY', proxyHost: 'evil.com;http://inject', proxyPort: 8080 });
             document.querySelector('.settings-nav-btn[data-cat="configs"]').click();
             await wait(80);
@@ -356,7 +358,7 @@ function createWindow() {
             const thresholdUpdated = document.getElementById('s-gpa-custom').value === '4.60';
             document.querySelector('[data-th="4.65"]').click();
             await wait(60);
-            return { settingsPanes, blockedStatus: blocked && blocked.status, proxyBlocked: badProxy && !badProxy.ok, xssClean, thresholdUpdated };
+            return { settingsPanes, blockedStatus: blocked && blocked.status, blockedExtStatus: blockedExt && blockedExt.status, proxyBlocked: badProxy && !badProxy.ok, xssClean, thresholdUpdated };
           })();
         `);
         await snap('07_settings');
@@ -384,7 +386,7 @@ function createWindow() {
         const summary = Object.assign({}, res1, res2, res2b, res3, res4, res5, res5c, res5b, res6, res7);
         clearTimeout(timer);
         if (
-          summary.verText !== 'v9.0.0' ||
+          summary.verText !== 'v9.1.0' ||
           !summary.mainActive ||
           summary.radarRows < 1 ||
           summary.testRows < 1 ||
@@ -394,6 +396,7 @@ function createWindow() {
           summary.cableItems < 4 ||
           summary.hwCards < 1 ||
           summary.urgencyBadges < 1 ||
+          summary.gdzPills < 3 ||
           summary.solarW < 100 ||
           !summary.timeMachineOk ||
           summary.subjCards < 1 ||
@@ -407,6 +410,7 @@ function createWindow() {
           !summary.bellPresetOk ||
           summary.settingsPanes < 6 ||
           summary.blockedStatus !== 403 ||
+          summary.blockedExtStatus !== 403 ||
           !summary.proxyBlocked ||
           !summary.xssClean ||
           !summary.thresholdUpdated ||
@@ -538,6 +542,30 @@ ipcMain.handle('export:save-ics', async (_, opts) => {
     return { ok: true, path: res.filePath };
   } catch (err) {
     return { ok: false, error: String(err) };
+  }
+});
+
+const ALLOWED_EXTERNAL_HOSTS = new Set([
+  'gdz.ru',
+  'www.gdz.ru',
+  'yandex.ru',
+  'www.google.com',
+  'megaresheba.ru',
+  'reshak.ru'
+]);
+
+ipcMain.handle('shell:open-external', async (_, rawUrl) => {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    if (u.protocol !== 'https:' || !ALLOWED_EXTERNAL_HOSTS.has(u.hostname.toLowerCase())) {
+      return { ok: false, status: 403, error: 'Blocked external host' };
+    }
+    if (!IS_SMOKE) {
+      await shell.openExternal(u.toString());
+    }
+    return { ok: true, url: u.toString() };
+  } catch {
+    return { ok: false, status: 403, error: 'Invalid external URL' };
   }
 });
 

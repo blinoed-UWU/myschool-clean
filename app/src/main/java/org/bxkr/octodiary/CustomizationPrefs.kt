@@ -222,6 +222,10 @@ data class AppCustomization(
     val bellPresetId: String = BellPreset.STANDARD_830.name,
     val showUpcomingTestsCard: Boolean = true,
     val showAttendanceCard: Boolean = true,
+    val showGdzHelper: Boolean = true,
+    val gdzOpenInWebView: Boolean = true,
+    val gdzProviderId: String = org.bxkr.octodiary.domain.GdzSearchProvider.YANDEX_GDZ.name,
+    val gdzGradeOverride: Int = 0,
 )
 
 @Keep
@@ -507,6 +511,10 @@ object CustomizationPrefs {
         val rawFour = p.gpaFourThreshold.takeIf { it.isFinite() && it > 0.0 } ?: (cleanFive - 1.0)
         val cleanFour = rawFour.coerceIn(3.50, 3.90)
         val cleanBellPreset = BellPreset.fromId(coalesce(p.bellPresetId, def.bellPresetId)).name
+        val cleanGdzProvider = org.bxkr.octodiary.domain.GdzSearchProvider.fromId(
+            coalesce(p.gdzProviderId, def.gdzProviderId)
+        ).name
+        val cleanGdzGrade = p.gdzGradeOverride.coerceIn(0, 11)
 
         return AppCustomization(
             lessonsViewMode = coalesce(p.lessonsViewMode, def.lessonsViewMode),
@@ -533,6 +541,10 @@ object CustomizationPrefs {
             bellPresetId = cleanBellPreset,
             showUpcomingTestsCard = p.showUpcomingTestsCard,
             showAttendanceCard = p.showAttendanceCard,
+            showGdzHelper = p.showGdzHelper,
+            gdzOpenInWebView = p.gdzOpenInWebView,
+            gdzProviderId = cleanGdzProvider,
+            gdzGradeOverride = cleanGdzGrade,
         )
     }
 

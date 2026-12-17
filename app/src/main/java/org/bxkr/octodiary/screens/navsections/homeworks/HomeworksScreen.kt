@@ -460,6 +460,13 @@ fun HomeworksScreen() {
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                org.bxkr.octodiary.components.GdzQuickPillsRow(
+                                    subjectName = hw.subjectName,
+                                    homeworkText = hw.homework.orEmpty(),
+                                    description = hw.description.orEmpty(),
+                                    maxInlineTasks = 3,
+                                    showCatalogWhenNoNumbers = false
+                                )
                                 if (matsCount > 0) {
                                     Spacer(Modifier.height(3.dp))
                                     Row(
@@ -1196,8 +1203,17 @@ private fun HomeworkStarDetailPortal(
                         }
                     }
 
-                    // Highlighted extracted exercise/task numbers
-                    if (analysis.extractedNumbers.isNotEmpty()) {
+                    // Auto-GDZ resolver block (subject + grade + parsed exercise numbers)
+                    OrganicAppear(visible = true, index = 3) {
+                        org.bxkr.octodiary.components.GdzHomeworkDetailCard(
+                            subjectName = homework.subjectName,
+                            homeworkText = homework.homework.orEmpty(),
+                            description = homework.description.orEmpty()
+                        )
+                    }
+
+                    // Fallback raw numbers copy row only when GDZ helper is disabled
+                    if (!LocalAppCustomization.current.showGdzHelper && analysis.extractedNumbers.isNotEmpty()) {
                         OrganicAppear(visible = true, index = 3) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(

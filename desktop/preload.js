@@ -13,5 +13,6 @@ contextBridge.exposeInMainWorld('myschool', {
   notify: (title, body) => ipcRenderer.invoke('notify:show', { title, body }),
   discoverWatch: (opts) => ipcRenderer.invoke('watch:discover', opts),
   pairWatch: (opts) => ipcRenderer.invoke('watch:pair', opts),
-  saveIcs: (opts) => ipcRenderer.invoke('export:save-ics', opts)
+  saveIcs: (opts) => ipcRenderer.invoke('export:save-ics', opts),
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url)
 });

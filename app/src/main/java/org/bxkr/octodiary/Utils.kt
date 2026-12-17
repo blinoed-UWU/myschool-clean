@@ -332,6 +332,47 @@ inline fun <reified T> Call<T>.extendedEnqueue(
     }
 })
 
+internal fun formatPortalHttpError(httpCode: Int, rawErrorBody: String): String {
+    val trimmed = rawErrorBody.trim()
+    val lower = trimmed.lowercase()
+    val looksLikeHtmlOrWaf = lower.contains("<!doctype") ||
+        lower.contains("<html") ||
+        lower.contains("qrator") ||
+        lower.contains("nginx") ||
+        lower.contains("cloudflare") ||
+        lower.contains("<title>")
+
+    if (httpCode == 403) {
+        return if (looksLikeHtmlOrWaf) {
+            "Портал отклонил запрос (HTTP 403). Если включен VPN, смените маршрут в Настройках сети или отключите VPN."
+        } else {
+            "Доступ запрещен сервером (HTTP 403). Попробуйте обновить позже или войдите заново."
+        }
+    }
+
+    val extracted = if (!looksLikeHtmlOrWaf && trimmed.startsWith("{")) {
+        runCatching {
+            val obj = Gson().fromJson(trimmed, JsonObject::class.java)
+            listOf("message", "description", "detail", "error").firstNotNullOfOrNull { key ->
+                obj?.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+    } else {
+        null
+    }
+
+    val cleanDetail = (extracted ?: if (looksLikeHtmlOrWaf) "" else trimmed.replace(Regex("<[^>]+>"), " "))
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(140)
+
+    return if (cleanDetail.isNotBlank()) {
+        "Ошибка сервера (HTTP $httpCode): $cleanDetail"
+    } else {
+        "Ошибка сервера (HTTP $httpCode)"
+    }
+}
+
 fun DataService.baseErrorFunction(errorBody: ResponseBody, httpCode: Int, className: String?) {
     val errText = runCatching { errorBody.string() }.getOrDefault("")
     if (httpCode == 401) {
@@ -339,7 +380,7 @@ fun DataService.baseErrorFunction(errorBody: ResponseBody, httpCode: Int, classN
         markLoadFinished()
     } else {
         Log.w("DataService", "Error in $className (HTTP $httpCode): $errText")
-        loadError.value = "HTTP $httpCode ($className): ${errText.ifBlank { "Ошибка сервера" }}"
+        loadError.value = formatPortalHttpError(httpCode, errText)
         markLoadFinished()
     }
 }

@@ -305,6 +305,12 @@ fun LessonSheetContent(lessonId: Long) {
                                         Toast.makeText(context, context.getString(R.string.copied_to_clipboard), Toast.LENGTH_SHORT).show()
                                     }
                             )
+                            org.bxkr.octodiary.components.GdzQuickPillsRow(
+                                subjectName = info.subjectName,
+                                homeworkText = homework.homework,
+                                maxInlineTasks = 4,
+                                showCatalogWhenNoNumbers = true
+                            )
                             Spacer(Modifier.height(8.dp))
                             LiquidGlassPill(
                                 selected = isDone,

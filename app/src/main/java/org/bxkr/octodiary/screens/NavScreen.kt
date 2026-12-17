@@ -193,7 +193,11 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                         if (host != null) {
                             val res = host.showSnackbar(
                                 message = loadError,
-                                actionLabel = if (loadError.contains("401")) "Войти" else null
+                                actionLabel = if (
+                                    loadError.contains("401") ||
+                                    loadError.contains("войти заново", ignoreCase = true) ||
+                                    loadError.contains("войдите заново", ignoreCase = true)
+                                ) "Войти" else null
                             )
                             if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                                 activity.logOut("Token expired (HTTP 401)")

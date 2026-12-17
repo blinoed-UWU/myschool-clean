@@ -500,9 +500,17 @@
       headers
     });
 
-    if (profRes.status === 401 && window.myschool.refreshAuth) {
+    if ((profRes.status === 401 || profRes.status === 403) && window.myschool.refreshAuth) {
       const ref = await refreshAuthSingleFlight(sessionAuth);
       if (ref && ref.ok && ref.token) {
+        await window.myschool.apiRequest({
+          url: `${dnevnikBase}acl/api/users/profile_info`,
+          headers: {
+            'auth-token': sessionAuth.token,
+            'partner-source-id': 'MOBILE',
+            'Accept': 'application/json'
+          }
+        }).catch(() => {});
         headers = makeHeaders(sessionAuth.token);
         profRes = await window.myschool.apiRequest({
           url: `${apiBase}family/mobile/v1/profile`,
@@ -705,6 +713,7 @@
       profile: {
         name: [child.last_name, child.first_name].filter(Boolean).join(' ') || 'Ученик',
         className: child.class_name || '',
+        classLevelId: Number(child.class_level_id) || 0,
         school: (child.school && child.school.short_name) || '',
         personId,
         mesRole
@@ -800,6 +809,176 @@
     return res.ok;
   }
 
+  const GDZ_EXCLUDED_TOKENS = [
+    'физкультур', 'физическая культ', 'музык', 'изобразительн',
+    'технолог', 'разговоры о важном', 'орксэ', 'основы религиоз',
+    'обж', 'основы безопасности', 'хореограф', 'ритмик', 'проектная деятельн'
+  ];
+
+  const GDZ_POPULAR_AUTHORS = {
+    'Алгебра': ['Макарычев', 'Мерзляк', 'Мордкович', 'Алимов', 'Колягин', 'Никольский'],
+    'Геометрия': ['Атанасян', 'Мерзляк', 'Погорелов', 'Бутузов'],
+    'Математика': ['Виленкин', 'Мерзляк', 'Никольский', 'Дорофеев', 'Петерсон', 'Моро'],
+    'Русский язык': ['Ладыженская', 'Бархударов', 'Разумовская', 'Рыбченкова', 'Тростенцова'],
+    'Физика': ['Пёрышкин', 'Лукашик', 'Генденштейн', 'Мякишев', 'Марон'],
+    'Химия': ['Габриелян', 'Рудзитис', 'Еремин', 'Кузнецова'],
+    'Английский язык': ['Spotlight Ваулина', 'Spotlight Афанасьева', 'Starlight', 'Rainbow', 'Кузовлев'],
+    'Информатика': ['Босова', 'Поляков', 'Семакин'],
+    'Биология': ['Пасечник', 'Пономарева', 'Сивоглазов'],
+    'География': ['Алексеев', 'Климанова', 'Домогацких'],
+    'История': ['Мединский', 'Торкунов', 'Арсентьев', 'Вигасин'],
+    'Обществознание': ['Боголюбов', 'Котова Лискова'],
+    'Литература': ['Коровина', 'Меркин'],
+    'Вероятность и статистика': ['Высоцкий Ященко', 'Тюрин', 'Бунимович']
+  };
+
+  function mapSubjectToGdz(rawSubject) {
+    const raw = String(rawSubject || '').trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    if (lower === 'изо' || lower === 'труд' || GDZ_EXCLUDED_TOKENS.some((t) => lower.includes(t))) return null;
+    if (lower.includes('алгебр')) return { canonical: 'Алгебра', slug: 'algebra' };
+    if (lower.includes('геометр')) return { canonical: 'Геометрия', slug: 'geometriya' };
+    if (lower.includes('вероятност') && lower.includes('статист')) return { canonical: 'Вероятность и статистика', slug: 'matematika' };
+    if (lower.includes('математ')) return { canonical: 'Математика', slug: 'matematika' };
+    if (lower.includes('русск') && (lower.includes('язык') || lower.includes('родн') || lower === 'русский')) return { canonical: 'Русский язык', slug: 'russkii_yazik' };
+    if (lower.includes('литератур')) return { canonical: 'Литература', slug: 'literatura' };
+    if (lower.includes('англ')) return { canonical: 'Английский язык', slug: 'angliyskiy_yazyk' };
+    if (lower.includes('немец')) return { canonical: 'Немецкий язык', slug: 'nemeckiy_yazyk' };
+    if (lower.includes('француз')) return { canonical: 'Французский язык', slug: 'francuzskiy_yazyk' };
+    if (lower.includes('физик')) return { canonical: 'Физика', slug: 'fizika' };
+    if (lower.includes('хими')) return { canonical: 'Химия', slug: 'himiya' };
+    if (lower.includes('биолог')) return { canonical: 'Биология', slug: 'biologiya' };
+    if (lower.includes('географ')) return { canonical: 'География', slug: 'geografiya' };
+    if (lower.includes('истори')) return { canonical: 'История', slug: 'istoriya' };
+    if (lower.includes('обществозн')) return { canonical: 'Обществознание', slug: 'obshestvoznanie' };
+    if (lower.includes('информат')) return { canonical: 'Информатика', slug: 'informatika' };
+    if (lower.includes('окружающ')) return { canonical: 'Окружающий мир', slug: 'okruzhayushchiy_mir' };
+    return null;
+  }
+
+  function resolveStudentGrade(profile, overrideGrade) {
+    const ov = Number(overrideGrade) || 0;
+    if (ov >= 1 && ov <= 11) return ov;
+    if (!profile) return null;
+    const lvl = Number(profile.classLevelId) || 0;
+    if (lvl >= 1 && lvl <= 11) return lvl;
+    const cn = String(profile.className || '').trim();
+    const m = cn.match(/^\s*(\d{1,2})/);
+    if (m) {
+      const g = Number(m[1]);
+      if (g >= 1 && g <= 11) return g;
+    }
+    return null;
+  }
+
+  function expandGdzNumbers(rawGroup) {
+    const out = [];
+    const parts = String(rawGroup || '').split(/[,;]/);
+    for (const part of parts) {
+      const clean = part.trim();
+      if (!clean) continue;
+      const r = clean.split(/[-–—]/);
+      if (r.length === 2) {
+        const s = Number(r[0].trim());
+        const e = Number(r[1].trim());
+        if (Number.isInteger(s) && Number.isInteger(e) && s > 0 && e >= s) {
+          if (e - s >= 1 && e - s <= 5) {
+            for (let n = s; n <= e; n++) out.push(String(n));
+          } else {
+            out.push(String(s));
+            if (e !== s) out.push(String(e));
+          }
+          continue;
+        }
+      }
+      const single = Number(clean);
+      if (Number.isInteger(single) && single > 0) out.push(String(single));
+    }
+    return out;
+  }
+
+  function extractHomeworkTasks(text) {
+    const combined = String(text || '').trim();
+    if (!combined) return [];
+    const ex = new Map();
+    const pg = new Map();
+    const pr = new Map();
+    const exRe = /(?:№+|номер(?:а|ов)?|упр(?:ажнени[еяй])?\.?|зад(?:ач[аи]|ани[еяй])?\.?|ex\.?|task)\s*([0-9]{1,4}(?:\s*[-–—]\s*[0-9]{1,4}|\s*[,;]\s*[0-9]{1,4})*)/gi;
+    const pgRe = /(?:стр(?:аниц[аы])?\.?|(?:^|[\s,(])с\.|(?:^|[\s,(])p\.)\s*([0-9]{1,4}(?:\s*[-–—]\s*[0-9]{1,4})?)/gi;
+    const prRe = /(?:§+|пар(?:аграф)?\.?|(?:^|[\s,(])п\.)\s*([0-9]{1,3}(?:\s*[-–—]\s*[0-9]{1,3})?)/gi;
+
+    let m;
+    while ((m = exRe.exec(combined)) !== null) {
+      const isUpr = m[0].trim().toLowerCase().startsWith('упр');
+      for (const n of expandGdzNumbers(m[1])) {
+        const num = Number(n);
+        if (num >= 1900 && num <= 2100) continue;
+        if (!ex.has(n)) ex.set(n, { kind: 'EXERCISE', number: n, queryTerm: isUpr ? `упражнение ${n}` : `номер ${n}`, label: isUpr ? `ГДЗ упр. ${n}` : `ГДЗ № ${n}` });
+      }
+    }
+    while ((m = pgRe.exec(combined)) !== null) {
+      for (const n of expandGdzNumbers(m[1])) {
+        const num = Number(n);
+        if (num >= 1900 && num <= 2100) continue;
+        if (!pg.has(n)) pg.set(n, { kind: 'PAGE', number: n, queryTerm: `стр ${n}`, label: `ГДЗ стр. ${n}` });
+      }
+    }
+    while ((m = prRe.exec(combined)) !== null) {
+      for (const n of expandGdzNumbers(m[1])) {
+        const num = Number(n);
+        if (num >= 1900 && num <= 2100) continue;
+        if (!pr.has(n)) pr.set(n, { kind: 'PARAGRAPH', number: n, queryTerm: `параграф ${n}`, label: `ГДЗ § ${n}` });
+      }
+    }
+    if (ex.size === 0 && pg.size === 0 && pr.size === 0) {
+      const bareRe = /\b(\d{1,4})\b/g;
+      const unitRe = /^\s*(?:слов|слово|предложен|задач|задани|уравнен|пример|строк|минут|мин\.|час|част|вариант|глав|раз|балл|класс|кл\.|тест|вопрос|абзац|страниц|лет|год|г\.)/i;
+      while ((m = bareRe.exec(combined)) !== null) {
+        const n = m[1];
+        const num = Number(n);
+        if (num <= 0 || (num >= 1900 && num <= 2100)) continue;
+        const after = combined.slice(m.index + m[0].length);
+        if (unitRe.test(after) || /^\s*[./]\s*\d{1,2}/.test(after)) continue;
+        const beforeCh = m.index > 0 ? combined[m.index - 1] : '';
+        if (beforeCh === '.' || beforeCh === '/') continue;
+        if (!ex.has(n)) ex.set(n, { kind: 'EXERCISE', number: n, queryTerm: `номер ${n}`, label: `ГДЗ № ${n}` });
+      }
+    }
+    return [...ex.values(), ...pg.values(), ...pr.values()].slice(0, 8);
+  }
+
+  function buildGdzTaskUrl(match, task, provider) {
+    if (provider === 'GDZ_CATALOG') return match.catalogUrl;
+    const parts = ['site:gdz.ru', match.canonical];
+    if (match.grade) parts.push(`${match.grade} класс`);
+    if (match.author) parts.push(match.author);
+    if (task && task.queryTerm) parts.push(task.queryTerm);
+    const enc = encodeURIComponent(parts.join(' '));
+    return provider === 'GOOGLE_GDZ'
+      ? `https://www.google.com/search?q=${enc}`
+      : `https://yandex.ru/search/?text=${enc}`;
+  }
+
+  function resolveHomeworkGdz(subjectName, hwText, profile, gdzCfg) {
+    const mapped = mapSubjectToGdz(subjectName);
+    if (!mapped) return null;
+    const grade = resolveStudentGrade(profile, gdzCfg && gdzCfg.gdzGradeOverride);
+    const authorsMap = (gdzCfg && gdzCfg.gdzAuthors) || {};
+    const author = String(authorsMap[mapped.canonical] || '').trim();
+    const tasks = extractHomeworkTasks(hwText);
+    const catalogUrl = grade ? `https://gdz.ru/class-${grade}/${mapped.slug}/` : 'https://gdz.ru/';
+    return {
+      canonical: mapped.canonical,
+      slug: mapped.slug,
+      grade,
+      author,
+      tasks,
+      catalogUrl,
+      popularAuthors: GDZ_POPULAR_AUTHORS[mapped.canonical] || []
+    };
+  }
+
   window.MySchoolAPI = {
     isoDay,
     buildDemoData,
@@ -808,6 +987,9 @@
     toggleHomeworkDone,
     extractUpcomingTests,
     buildWeekIcs,
-    TEST_KEYWORDS_RE
+    TEST_KEYWORDS_RE,
+    GDZ_POPULAR_AUTHORS,
+    resolveHomeworkGdz,
+    buildGdzTaskUrl
   };
 })();

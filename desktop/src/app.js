@@ -76,6 +76,10 @@
     bellPreset: 'STANDARD_830',
     showUpcomingTests: true,
     showAttendance: true,
+    showGdzHelper: true,
+    gdzProvider: 'YANDEX_GDZ',
+    gdzGradeOverride: 0,
+    gdzAuthors: {},
     showMascot: true,
     minimizeToTray: false,
     performance: 'AUTO',
@@ -138,6 +142,18 @@
     }
     if (typeof incoming.showUpcomingTests === 'boolean') out.showUpcomingTests = incoming.showUpcomingTests;
     if (typeof incoming.showAttendance === 'boolean') out.showAttendance = incoming.showAttendance;
+    if (typeof incoming.showGdzHelper === 'boolean') out.showGdzHelper = incoming.showGdzHelper;
+    if (['YANDEX_GDZ', 'GOOGLE_GDZ', 'GDZ_CATALOG'].includes(incoming.gdzProvider)) out.gdzProvider = incoming.gdzProvider;
+    if (Number.isFinite(Number(incoming.gdzGradeOverride))) out.gdzGradeOverride = Math.max(0, Math.min(11, Math.round(Number(incoming.gdzGradeOverride))));
+    if (incoming.gdzAuthors && typeof incoming.gdzAuthors === 'object' && !Array.isArray(incoming.gdzAuthors)) {
+      const cleanAuthors = {};
+      for (const [k, v] of Object.entries(incoming.gdzAuthors)) {
+        const ck = String(k || '').trim().slice(0, 64);
+        const cv = String(v || '').trim().slice(0, 64);
+        if (ck && cv) cleanAuthors[ck] = cv;
+      }
+      out.gdzAuthors = cleanAuthors;
+    }
     if (typeof incoming.showMascot === 'boolean') out.showMascot = incoming.showMascot;
     if (typeof incoming.minimizeToTray === 'boolean') out.minimizeToTray = incoming.minimizeToTray;
     if (['AUTO', 'HIGH', 'ECO'].includes(incoming.performance)) out.performance = incoming.performance;
@@ -639,6 +655,87 @@
     } catch {}
   }
 
+  function openGdzAuthorPicker(canonical, popularAuthors) {
+    const cur = (cfg.gdzAuthors && cfg.gdzAuthors[canonical]) || '';
+    const chips = [''].concat(popularAuthors || []).map((a) => {
+      const label = a || 'Авто';
+      const active = cur.toLowerCase() === a.toLowerCase() ? 'active' : '';
+      return `<button class="pill-btn gdz-author-opt ${active}" data-author="${escapeHtml(a)}">${escapeHtml(label)}</button>`;
+    }).join('');
+    openModal(
+      `Учебник ГДЗ · ${canonical}`,
+      `<p class="muted" style="margin-bottom:8px;">Выберите автора учебника — он автоматически добавится в поиск номера на GDZ.ru.</p>
+       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">${chips}</div>
+       <div style="display:flex;gap:6px;">
+         <input id="gdz-author-custom" value="${escapeHtml(cur)}" placeholder="Или введите автора вручную..." style="flex:1;" />
+         <button id="gdz-author-save" class="pill-btn">Сохранить</button>
+       </div>`
+    );
+    document.querySelectorAll('#modal-body .gdz-author-opt').forEach((b) => {
+      b.onclick = () => {
+        const val = (b.dataset.author || '').trim();
+        if (!cfg.gdzAuthors) cfg.gdzAuthors = {};
+        if (val) cfg.gdzAuthors[canonical] = val;
+        else delete cfg.gdzAuthors[canonical];
+        saveCfg();
+        document.getElementById('detail-modal').classList.add('hidden');
+        renderHomeworks();
+        const activeLesson = storeData.lessons.find((x) => x.id === selectedLessonId);
+        if (activeLesson) selectLessonInspector(activeLesson);
+      };
+    });
+    const saveBtn = document.getElementById('gdz-author-save');
+    if (saveBtn) {
+      saveBtn.onclick = () => {
+        const val = (document.getElementById('gdz-author-custom').value || '').trim().slice(0, 64);
+        if (!cfg.gdzAuthors) cfg.gdzAuthors = {};
+        if (val) cfg.gdzAuthors[canonical] = val;
+        else delete cfg.gdzAuthors[canonical];
+        saveCfg();
+        document.getElementById('detail-modal').classList.add('hidden');
+        renderHomeworks();
+        const activeLesson = storeData.lessons.find((x) => x.id === selectedLessonId);
+        if (activeLesson) selectLessonInspector(activeLesson);
+      };
+    }
+  }
+
+  function buildGdzBarElement(subjectName, hwText, showCatalogFallback) {
+    if (!cfg.showGdzHelper || !window.MySchoolAPI.resolveHomeworkGdz) return null;
+    const match = window.MySchoolAPI.resolveHomeworkGdz(subjectName, hwText, storeData.profile, cfg);
+    if (!match) return null;
+    if (match.tasks.length === 0 && !showCatalogFallback) return null;
+
+    const row = document.createElement('div');
+    row.className = 'gdz-row';
+    if (match.tasks.length > 0) {
+      match.tasks.slice(0, 5).forEach((task) => {
+        const btn = document.createElement('button');
+        btn.className = 'pill-btn btn-gdz-pill mono';
+        btn.textContent = task.label;
+        btn.title = `${match.canonical}${match.grade ? ` ${match.grade} класс` : ''}${match.author ? ` (${match.author})` : ''}`;
+        btn.onclick = () => {
+          const url = window.MySchoolAPI.buildGdzTaskUrl(match, task, cfg.gdzProvider);
+          window.myschool.openExternal(url);
+        };
+        row.appendChild(btn);
+      });
+    } else {
+      const catBtn = document.createElement('button');
+      catBtn.className = 'pill-btn btn-gdz-pill';
+      catBtn.textContent = `Каталог GDZ.ru${match.grade ? ` · ${match.grade} кл.` : ''}`;
+      catBtn.onclick = () => window.myschool.openExternal(match.catalogUrl);
+      row.appendChild(catBtn);
+    }
+
+    const authorBtn = document.createElement('button');
+    authorBtn.className = 'pill-btn btn-gdz-author';
+    authorBtn.textContent = match.author ? `Учебник: ${match.author}` : 'Учебник';
+    authorBtn.onclick = () => openGdzAuthorPicker(match.canonical, match.popularAuthors);
+    row.appendChild(authorBtn);
+    return row;
+  }
+
   function selectLessonInspector(l) {
     selectedLessonId = l.id;
     document.getElementById('inspector-title').textContent = l.subjectName;
@@ -657,8 +754,14 @@
       ${l.lessonTheme ? `<div><strong>Тема:</strong> ${escapeHtml(l.lessonTheme)}</div>` : ''}
       <div><strong>Оценка:</strong> <span class="mono">${escapeHtml(l.mark || '—')}</span></div>
       <div><strong>Задание:</strong> ${escapeHtml(l.hw || 'Не указано')}</div>
+      <div id="inspector-gdz-slot"></div>
       <div style="margin-top:4px;"><button id="inspector-focus-btn" class="pill-btn pill-btn-sm">Фокус на этот урок</button></div>
     `;
+    const gdzSlot = document.getElementById('inspector-gdz-slot');
+    if (gdzSlot && l.hw) {
+      const gdzRow = buildGdzBarElement(l.subjectName, l.hw, true);
+      if (gdzRow) gdzSlot.appendChild(gdzRow);
+    }
     const focusBtn = document.getElementById('inspector-focus-btn');
     if (focusBtn) {
       focusBtn.onclick = () => {
@@ -910,6 +1013,7 @@
           <div style="display:flex;gap:5px;align-items:center;">${testHtml}${urgHtml}<span class="badge">${h.isDone ? 'Готово' : 'Активно'}</span></div>
         </div>
         <div class="muted">${escapeHtml(h.homework || 'Без описания')}</div>
+        <div class="hw-gdz-slot"></div>
         <div class="hw-actions">
           <span class="mono muted">${escapeHtml(h.date)}</span>
           <div style="display:flex;gap:6px;">
@@ -918,6 +1022,11 @@
           </div>
         </div>
       `;
+      const hwGdzSlot = card.querySelector('.hw-gdz-slot');
+      if (hwGdzSlot) {
+        const gdzRow = buildGdzBarElement(h.subjectName, h.homework || '', false);
+        if (gdzRow) hwGdzSlot.appendChild(gdzRow);
+      }
       card.querySelector('.btn-hw-focus').onclick = () => {
         focusLinkedTitle = `${h.subjectName}: ${(h.homework || '').slice(0, 40)}`;
         document.getElementById('focus-linked').textContent = focusLinkedTitle;
@@ -1441,6 +1550,19 @@
         </div>
         <div class="setting-row"><span>Показывать радар контрольных на Главной</span><label class="switch"><input type="checkbox" id="s-tests" ${cfg.showUpcomingTests ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="setting-row"><span>Показывать посещаемость на Главной</span><label class="switch"><input type="checkbox" id="s-att" ${cfg.showAttendance ? 'checked' : ''}><span class="switch-track"></span></label></div>
+        <div class="setting-row"><span>Авто-поиск ГДЗ в заданиях</span><label class="switch"><input type="checkbox" id="s-gdz" ${cfg.showGdzHelper ? 'checked' : ''}><span class="switch-track"></span></label></div>
+        <div class="setting-row">
+          <span>Способ открытия ГДЗ</span>
+          <div class="segmented segmented-sm">
+            <button class="seg-btn ${cfg.gdzProvider === 'YANDEX_GDZ' ? 'active' : ''}" data-gdzp="YANDEX_GDZ">Яндекс -> GDZ</button>
+            <button class="seg-btn ${cfg.gdzProvider === 'GOOGLE_GDZ' ? 'active' : ''}" data-gdzp="GOOGLE_GDZ">Google -> GDZ</button>
+            <button class="seg-btn ${cfg.gdzProvider === 'GDZ_CATALOG' ? 'active' : ''}" data-gdzp="GDZ_CATALOG">Каталог GDZ</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Класс для ГДЗ (0 = авто из профиля)</span>
+          <input id="s-gdz-grade" class="mono" type="number" min="0" max="11" value="${Number(cfg.gdzGradeOverride) || 0}" style="width:72px;height:30px;padding:0 8px;font-size:12px;" />
+        </div>
         <div class="setting-row"><span>Маскот Люм в боковой панели</span><label class="switch"><input type="checkbox" id="s-mascot" ${cfg.showMascot ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="setting-row"><span>Сворачивать в трей при закрытии</span><label class="switch"><input type="checkbox" id="s-tray" ${cfg.minimizeToTray ? 'checked' : ''}><span class="switch-track"></span></label></div>
       `;
@@ -1459,6 +1581,9 @@
       document.getElementById('s-gpa-custom').onchange = (e) => applyThreshold(e.target.value);
       document.getElementById('s-tests').onchange = (e) => { cfg.showUpcomingTests = e.target.checked; saveCfg(); renderHome(); };
       document.getElementById('s-att').onchange = (e) => { cfg.showAttendance = e.target.checked; saveCfg(); renderHome(); };
+      document.getElementById('s-gdz').onchange = (e) => { cfg.showGdzHelper = e.target.checked; saveCfg(); renderHomeworks(); };
+      box.querySelectorAll('[data-gdzp]').forEach((b) => { b.onclick = () => { cfg.gdzProvider = b.dataset.gdzp; saveCfg(); renderSettingsDetail(); }; });
+      document.getElementById('s-gdz-grade').onchange = (e) => { cfg.gdzGradeOverride = Math.max(0, Math.min(11, Math.round(Number(e.target.value) || 0))); saveCfg(); renderHomeworks(); };
       document.getElementById('s-mascot').onchange = (e) => { cfg.showMascot = e.target.checked; document.getElementById('sidebar-mascot-card').classList.toggle('hidden', !cfg.showMascot); saveCfg(); };
       document.getElementById('s-tray').onchange = (e) => { cfg.minimizeToTray = e.target.checked; saveCfg(); };
     } else if (activeSettingsCat === 'effects') {

@@ -1213,6 +1213,122 @@ class CoreLogicTest {
         assertEquals(0, gpaModel.activeHomeworksCount)
     }
 
+    @Test
+    fun formatPortalHttpError_handlesJsonHtmlAnd403Cleanly() {
+        val html403 = formatPortalHttpError(403, "<!DOCTYPE html><html><title>403 Forbidden - Qrator</title></html>")
+        assertTrue(html403.contains("HTTP 403"))
+        assertTrue(html403.contains("VPN"))
+        assertFalse(html403.contains("<html"))
+
+        val json403 = formatPortalHttpError(403, """{"message":"Доступ запрещен"}""")
+        assertTrue(json403.contains("HTTP 403"))
+        assertTrue(json403.contains("войдите заново"))
+        assertFalse(json403.contains("{"))
+
+        val json500 = formatPortalHttpError(500, """{"description":"Временная ошибка базы"}""")
+        assertEquals("Ошибка сервера (HTTP 500): Временная ошибка базы", json500)
+        assertEquals(
+            org.bxkr.octodiary.network.NetworkService.MESRole.PARENT,
+            DataService.alternateRoleHeader(org.bxkr.octodiary.network.NetworkService.MESRole.STUDENT)
+        )
+        assertEquals(
+            org.bxkr.octodiary.network.NetworkService.MESRole.STUDENT,
+            DataService.alternateRoleHeader(org.bxkr.octodiary.network.NetworkService.MESRole.PARENT)
+        )
+    }
+
+    @Test
+    fun mapShortSubjectMarkToFull_preservesAverageMarksAndSubjectMetadata() {
+        val gson = com.google.gson.Gson()
+        val shortJson = """
+            {
+              "subject_id": 77,
+              "subject_name": "Алгебра",
+              "average": "4.67",
+              "count": 2,
+              "dynamic": "UP",
+              "period": "2 четверть",
+              "start": "2026-11-05",
+              "end": "2026-12-28",
+              "fixed_value": null,
+              "target": null,
+              "marks": [
+                {"id":1,"value":"5","weight":2,"date":"2026-11-12","control_form_name":"КР","comment":"","comment_exists":false,"created_at":null,"criteria":[],"is_exam":true,"is_point":false,"original_grade_system_type":"5","point_date":null,"updated_at":null,"values":[]}
+              ]
+            }
+        """.trimIndent()
+        val shortItem = gson.fromJson(
+            shortJson,
+            org.bxkr.octodiary.models.marklistsubjectshort.MarkListSubjectItem::class.java
+        )
+        val mapped = DataService.mapShortSubjectMarkToFull(shortItem)
+        assertEquals(77L, mapped.subjectId)
+        assertEquals("Алгебра", mapped.subjectName)
+        assertEquals("4.67", mapped.average)
+        assertEquals(1, mapped.periods?.size)
+        assertEquals("2 четверть", mapped.periods?.first()?.title)
+        assertEquals(1, mapped.periods?.first()?.marks?.size)
+        assertEquals("5", mapped.periods?.first()?.marks?.first()?.value)
+    }
+
+    @Test
+    fun gdzResolver_extractsGradeSubjectNumbersAndBookTemplates() {
+        assertEquals(9, org.bxkr.octodiary.domain.GdzResolver.parseGradeFromClassName("9А"))
+        assertEquals(10, org.bxkr.octodiary.domain.GdzResolver.parseGradeFromClassName("10-Б"))
+        assertEquals(7, org.bxkr.octodiary.domain.GdzResolver.resolveStudentGrade(null, overrideGrade = 7))
+
+        assertEquals(
+            "Алгебра" to "algebra",
+            org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Алгебра и начала математического анализа")
+        )
+        assertEquals(
+            "Русский язык" to "russkii_yazik",
+            org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Родной (русский) язык")
+        )
+        assertNull(org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Физическая культура"))
+        assertNull(org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz("Музыка"))
+
+        val tasks = org.bxkr.octodiary.domain.GdzResolver.extractHomeworkTasks(
+            "Параграф 19, стр. 42, номера 412-415"
+        )
+        assertEquals(listOf("412", "413", "414", "415", "42", "19"), tasks.map { it.number })
+        assertEquals(org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE, tasks[0].kind)
+        assertEquals(org.bxkr.octodiary.domain.GdzTaskKind.PAGE, tasks[4].kind)
+        assertEquals(org.bxkr.octodiary.domain.GdzTaskKind.PARAGRAPH, tasks[5].kind)
+
+        // Word counts like "180 слов" must NOT be mistaken for exercise numbers
+        val essayTasks = org.bxkr.octodiary.domain.GdzResolver.extractHomeworkTasks("Написать эссе 180 слов")
+        assertTrue(essayTasks.isEmpty())
+
+        // Textbook URL template extraction and direct URL generation
+        val tmpl = org.bxkr.octodiary.domain.GdzResolver.extractGdzBookTemplateFromUrl(
+            "https://gdz.ru/class-9/algebra/makarichev-14/412-nom/"
+        )
+        assertEquals("https://gdz.ru/class-9/algebra/makarichev-14/{num}-nom/", tmpl)
+        assertNull(org.bxkr.octodiary.domain.GdzResolver.extractGdzBookTemplateFromUrl("https://evil.example/class-9/algebra/foo/412/"))
+
+        val match = org.bxkr.octodiary.domain.GdzResolver.resolveHomework(
+            subjectName = "Алгебра",
+            text = "№ 415",
+            grade = 9,
+            savedAuthor = "Макарычев",
+            savedUrlTemplate = tmpl
+        )!!
+        assertEquals(
+            "https://gdz.ru/class-9/algebra/makarichev-14/415-nom/",
+            org.bxkr.octodiary.domain.GdzResolver.buildTaskUrl(match, match.tasks.first())
+        )
+        val searchMatch = match.copy(savedUrlTemplate = null)
+        val searchUrl = org.bxkr.octodiary.domain.GdzResolver.buildTaskUrl(
+            searchMatch,
+            searchMatch.tasks.first(),
+            org.bxkr.octodiary.domain.GdzSearchProvider.YANDEX_GDZ
+        )
+        assertTrue(searchUrl.startsWith("https://yandex.ru/search/?text="))
+        assertTrue(searchUrl.contains("gdz.ru"))
+        assertTrue(searchUrl.contains("415"))
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

@@ -1264,6 +1264,12 @@ internal fun DropletSpreadOverlay(
                                                     .size(16.dp)
                                             )
                                         }
+                                        org.bxkr.octodiary.components.GdzQuickPillsRow(
+                                            subjectName = lessonInfo?.subjectName ?: event.subjectName,
+                                            homeworkText = hw.homework,
+                                            maxInlineTasks = 4,
+                                            showCatalogWhenNoNumbers = true
+                                        )
                                         if (hw.additionalMaterials.isNotEmpty()) {
                                             Spacer(Modifier.height(10.dp))
                                             FlowRow(
@@ -1331,6 +1337,12 @@ internal fun DropletSpreadOverlay(
                                                 text = entry.description,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = Color.White
+                                            )
+                                            org.bxkr.octodiary.components.GdzQuickPillsRow(
+                                                subjectName = lessonInfo?.subjectName ?: event.subjectName,
+                                                homeworkText = entry.description,
+                                                maxInlineTasks = 4,
+                                                showCatalogWhenNoNumbers = true
                                             )
                                         }
                                     }

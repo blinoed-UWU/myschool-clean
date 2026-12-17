@@ -97,7 +97,8 @@ interface SecondaryAPI {
         @Query("expand") expandFields: String? = null,
         @Header("X-Mes-Subsystem") mesSubsystem: String = MESAPIConfig.FAMILYMP,
         @Header("X-Mes-Role") mesRole: String = NetworkService.MESRole.STUDENT, // FUTURE: USES_STUDENT_ROLE
-        @Header("Client-Type") clientType: String = MESAPIConfig.DIARY_MOBILE
+        @Header("Client-Type") clientType: String = MESAPIConfig.DIARY_MOBILE,
+        @Header("auth-token") accessToken: String = ""
     ): Call<EventsResponse>
 
     /**

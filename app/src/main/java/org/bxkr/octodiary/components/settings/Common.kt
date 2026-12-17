@@ -370,6 +370,145 @@ fun Common() {
         }
 
         if (!metrics.isWatch && !BuildConfig.IS_WATCH_BUILD) {
+            Category("Помощник ГДЗ") {
+                val activeGdzProvider = remember(custom.gdzProviderId) {
+                    org.bxkr.octodiary.domain.GdzSearchProvider.fromId(custom.gdzProviderId)
+                }
+                val detectedGrade = remember(DataService.hasProfile, DataService.currentProfile) {
+                    org.bxkr.octodiary.domain.GdzResolver.resolveStudentGrade(DataService.currentChildOrNull(), 0)
+                }
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Авто-поиск ГДЗ в заданиях",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Автоматически определяет предмет, класс и номера задач",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.65f)
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = custom.showGdzHelper,
+                                onCheckedChange = { checked ->
+                                    CustomizationPrefs.update(activity) { it.copy(showGdzHelper = checked) }
+                                }
+                            )
+                        }
+
+                        if (custom.showGdzHelper) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Открывать во встроенном окне",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = "Позволяет запоминать учебник GDZ.ru в 1 нажатие",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.60f)
+                                    )
+                                }
+                                androidx.compose.material3.Switch(
+                                    checked = custom.gdzOpenInWebView,
+                                    onCheckedChange = { checked ->
+                                        CustomizationPrefs.update(activity) { it.copy(gdzOpenInWebView = checked) }
+                                    }
+                                )
+                            }
+
+                            Text(
+                                text = "Способ поиска номера",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                org.bxkr.octodiary.domain.GdzSearchProvider.values().forEach { prov ->
+                                    LiquidGlassPill(
+                                        selected = activeGdzProvider == prov,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        onClick = {
+                                            CustomizationPrefs.update(activity) { it.copy(gdzProviderId = prov.name) }
+                                        }
+                                    ) {
+                                        Text(prov.labelRu, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "Класс для ГДЗ${detectedGrade?.let { " (из профиля: $it)" }.orEmpty()}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                LiquidGlassPill(
+                                    selected = custom.gdzGradeOverride == 0,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                    onClick = {
+                                        CustomizationPrefs.update(activity) { it.copy(gdzGradeOverride = 0) }
+                                    }
+                                ) {
+                                    Text("Авто", style = MaterialTheme.typography.labelSmall)
+                                }
+                                (1..11).forEach { g ->
+                                    LiquidGlassPill(
+                                        selected = custom.gdzGradeOverride == g,
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                                        onClick = {
+                                            CustomizationPrefs.update(activity) { it.copy(gdzGradeOverride = g) }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "$g",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
+                                        )
+                                    }
+                                }
+                            }
+
+                            LiquidGlassButton(
+                                text = "Сбросить сохраненные учебники ГДЗ",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    LocalNotesStore.clearAllGdzPrefs(activity)
+                                    Toast.makeText(activity, "Сохраненные учебники ГДЗ сброшены", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             Category(stringResource(R.string.export_ics_label)) {
                 LiquidGlassCard(
                     modifier = Modifier
