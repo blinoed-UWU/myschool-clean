@@ -1,8 +1,12 @@
 package org.bxkr.octodiary.screens.navsections.dashboard
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,17 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,8 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.bxkr.octodiary.DataService
@@ -41,6 +45,12 @@ import org.bxkr.octodiary.formatToLongHumanDateNoTime
 import org.bxkr.octodiary.models.notifications.NotificationItem
 import org.bxkr.octodiary.parseFromDayOrNull
 import org.bxkr.octodiary.parseLongDateOrNull
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
+
+private val NothingRed = Color(0xFFE55353)
 
 private enum class NotificationFilter {
     ALL, MARKS, HOMEWORKS, OTHER
@@ -58,63 +68,66 @@ private fun NotificationItem.classify(): NotificationFilter = when {
 
 @Composable
 fun NotificationsFeed() {
+    val metrics = LocalAdaptiveMetrics.current
     var selectedFilter by remember { mutableStateOf(NotificationFilter.ALL) }
     val allItems = DataService.notifications
-    val filtered = remember(allItems, selectedFilter) {
+    val filtered = remember(allItems, selectedFilter, DataService.dataVersion.intValue) {
         if (selectedFilter == NotificationFilter.ALL) {
             allItems
         } else {
             allItems.filter { it.classify() == selectedFilter }
         }
     }
+    val listState = rememberLazyListState()
 
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(16.dp)
+            .padding(if (metrics.isWatch) 6.dp else 16.dp)
     ) {
         Text(
             stringResource(R.string.notifications),
-            style = MaterialTheme.typography.titleLarge
+            style = if (metrics.isWatch) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
         )
         Spacer(Modifier.height(8.dp))
         Row(
             Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            FilterChip(
-                selected = selectedFilter == NotificationFilter.ALL,
-                onClick = { selectedFilter = NotificationFilter.ALL },
-                label = { Text(stringResource(R.string.filter_all)) }
+            val pills = listOf(
+                NotificationFilter.ALL to R.string.filter_all,
+                NotificationFilter.MARKS to R.string.marks,
+                NotificationFilter.HOMEWORKS to R.string.homeworks,
+                NotificationFilter.OTHER to R.string.other,
             )
-            FilterChip(
-                selected = selectedFilter == NotificationFilter.MARKS,
-                onClick = { selectedFilter = NotificationFilter.MARKS },
-                label = { Text(stringResource(R.string.marks)) }
-            )
-            FilterChip(
-                selected = selectedFilter == NotificationFilter.HOMEWORKS,
-                onClick = { selectedFilter = NotificationFilter.HOMEWORKS },
-                label = { Text(stringResource(R.string.homeworks)) }
-            )
-            FilterChip(
-                selected = selectedFilter == NotificationFilter.OTHER,
-                onClick = { selectedFilter = NotificationFilter.OTHER },
-                label = { Text(stringResource(R.string.other)) }
-            )
+            pills.forEach { (flt, labelRes) ->
+                LiquidGlassPill(
+                    selected = selectedFilter == flt,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    onClick = { selectedFilter = flt }
+                ) {
+                    Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         if (filtered.isEmpty()) {
             Text(
                 stringResource(R.string.no_notifications),
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .padding(vertical = 24.dp)
-                    .alpha(0.7f)
+                color = Color.White.copy(alpha = 0.62f),
+                modifier = Modifier.padding(vertical = 20.dp)
             )
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (metrics.isWatch) Modifier.watchRotaryLazyScroll(listState) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 20.dp)
             ) {
                 items(filtered) { item ->
                     NotificationCard(item)
@@ -138,28 +151,26 @@ private fun NotificationCard(item: NotificationItem) {
     val dateLabel = parsedLong?.formatToHumanDate()
         ?: parsedDay?.formatToLongHumanDateNoTime()
         ?: rawDate
+    val isLowMark = item.newMarkValue?.trim() == "2" || item.newMarkValue?.trim() == "1"
 
-    OutlinedCard(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.outlinedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+    LiquidGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(13.dp)
     ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (isLowMark) NothingRed else Color.White.copy(alpha = 0.78f),
                 modifier = Modifier
-                    .padding(end = 12.dp, top = 2.dp)
-                    .size(20.dp)
+                    .padding(end = 10.dp, top = 2.dp)
+                    .size(18.dp)
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -169,24 +180,31 @@ private fun NotificationCard(item: NotificationItem) {
                         item.subjectName ?: item.eventType ?: stringResource(R.string.notifications),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
+                        color = Color.White,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     if (!item.newMarkValue.isNullOrBlank()) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.secondaryContainer
+                        val markText = if (!item.oldMarkValue.isNullOrBlank()) {
+                            "${item.oldMarkValue} -> ${item.newMarkValue}"
+                        } else {
+                            item.newMarkValue
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isLowMark) Color(0xFF2B1010) else Color(0xFF161616))
+                                .border(
+                                    0.8.dp,
+                                    if (isLowMark) NothingRed else Color.White.copy(alpha = 0.45f),
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
-                            val markText = if (!item.oldMarkValue.isNullOrBlank()) {
-                                "${item.oldMarkValue} -> ${item.newMarkValue}"
-                            } else {
-                                item.newMarkValue
-                            }
                             Text(
                                 markText,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                color = if (isLowMark) NothingRed else Color.White
                             )
                         }
                     }
@@ -194,28 +212,29 @@ private fun NotificationCard(item: NotificationItem) {
                 if (!item.newHwDescription.isNullOrBlank()) {
                     Text(
                         item.newHwDescription,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.85f)
                     )
                 }
                 if (!item.controlFormName.isNullOrBlank()) {
                     Text(
                         item.controlFormName,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.alpha(0.8f)
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.65f)
                     )
                 }
                 if (!item.teacherName.isNullOrBlank()) {
                     Text(
                         item.teacherName,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.alpha(0.7f)
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.58f)
                     )
                 }
                 if (!dateLabel.isNullOrBlank()) {
                     Text(
                         dateLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.alpha(0.6f)
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = Color.White.copy(alpha = 0.45f)
                     )
                 }
             }

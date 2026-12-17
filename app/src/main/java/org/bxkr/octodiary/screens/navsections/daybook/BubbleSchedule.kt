@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -608,13 +611,15 @@ fun BubbleSchedule(
                     }
 
                     if (!firstMark.isNullOrBlank() && (!customMode || lessonLayout.showHomeworkBadge)) {
+                        val isLowMark = firstMark.trim() == "2" || firstMark.trim() == "1"
+                        val markTint = if (isLowMark) Color(0xFFE55353) else Color.White
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .size(22.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black)
-                                .border(1.2.dp, Color.White, CircleShape),
+                                .border(1.2.dp, markTint, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -624,7 +629,7 @@ fun BubbleSchedule(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 ),
-                                color = Color.White
+                                color = markTint
                             )
                         }
                     }
@@ -662,8 +667,12 @@ fun ListSchedule(
     }
 
     val listMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (listMetrics.isWatch) Modifier.watchRotaryLazyScroll(listState) else Modifier),
         contentPadding = PaddingValues(
             top = 6.dp,
             bottom = if (listMetrics.isWatch) listMetrics.roundBottomPadding + 6.dp else 108.dp
@@ -675,6 +684,10 @@ fun ListSchedule(
             val finishStr = ev.finishAt.parseLongDateOrNull()?.formatToTime() ?: ""
             val room = ev.roomNumber?.takeIf { it.isNotBlank() } ?: ev.place?.takeIf { it.isNotBlank() }
             val firstMark = ev.marks?.firstOrNull()?.value
+            val isControl = isControlPresent(ev.control)
+            val isMissed = ev.isMissedLesson == true || ev.nonattendanceReasonId != null || ev.absenceReasonId != null
+            val isCancelled = ev.cancelled == true
+            val isReplaced = ev.replaced == true
 
             LiquidGlassCard(
                 modifier = Modifier
@@ -701,7 +714,7 @@ fun ListSchedule(
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White)
+                                    .background(if (isCancelled) Color(0xFF2B1010) else Color.White)
                                     .padding(2.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -711,7 +724,7 @@ fun ListSchedule(
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = Color.Black
+                                    color = if (isCancelled) Color(0xFFE55353) else Color.Black
                                 )
                             }
                         }
@@ -722,7 +735,7 @@ fun ListSchedule(
                                     fontFamily = fontFamily,
                                     fontWeight = FontWeight.SemiBold
                                 ),
-                                color = Color.White,
+                                color = if (isCancelled) Color.White.copy(alpha = 0.55f) else Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -737,15 +750,36 @@ fun ListSchedule(
                                     color = Color.White.copy(alpha = 0.62f)
                                 )
                             }
+                            if (isControl || isMissed || isCancelled || isReplaced) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(top = 2.dp)
+                                ) {
+                                    if (isControl) {
+                                        ListScheduleBadge(text = "КР", danger = true)
+                                    }
+                                    if (isMissed) {
+                                        ListScheduleBadge(text = "Н", danger = true)
+                                    }
+                                    if (isCancelled) {
+                                        ListScheduleBadge(text = "Отменён", danger = true)
+                                    }
+                                    if (isReplaced) {
+                                        ListScheduleBadge(text = "Замена", danger = false)
+                                    }
+                                }
+                            }
                         }
                     }
 
                     if (!firstMark.isNullOrBlank()) {
+                        val isLowMark = firstMark.trim() == "2" || firstMark.trim() == "1"
+                        val markTint = if (isLowMark) Color(0xFFE55353) else Color.White
                         Box(
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .border(1.dp, Color.White, CircleShape),
+                                .border(1.dp, markTint, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -754,7 +788,7 @@ fun ListSchedule(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = Color.White
+                                color = markTint
                             )
                         }
                     }
@@ -785,6 +819,28 @@ fun ListSchedule(
             nowMillis = System.currentTimeMillis(),
             originNormalized = null,
             onDismiss = { selectedEvent = null }
+        )
+    }
+}
+
+@Composable
+private fun ListScheduleBadge(text: String, danger: Boolean) {
+    val accent = if (danger) Color(0xFFE55353) else Color.White.copy(alpha = 0.80f)
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (danger) Color(0xFF2B1010) else Color(0xFF141414))
+            .border(0.75.dp, accent.copy(alpha = if (danger) 0.9f else 0.35f), RoundedCornerShape(5.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 9.sp
+            ),
+            color = accent
         )
     }
 }

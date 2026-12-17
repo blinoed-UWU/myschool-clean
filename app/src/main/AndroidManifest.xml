@@ -34,6 +34,28 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/status_widget_info" />
         </receiver>
+        <receiver
+            android:name=".widget.ScheduleWidgetReceiver"
+            android:label="@string/widget_schedule_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/schedule_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.GpaWidgetReceiver"
+            android:label="@string/widget_gpa_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/gpa_widget_info" />
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.glance.appwidget.updateAll
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -33,14 +32,18 @@ import org.bxkr.octodiary.authPrefs
 import org.bxkr.octodiary.cachePrefs
 import org.bxkr.octodiary.formatToDay
 import org.bxkr.octodiary.get
+import org.bxkr.octodiary.getFromJson
 import org.bxkr.octodiary.isDemo
+import org.bxkr.octodiary.mainPrefs
+import org.bxkr.octodiary.models.profile.ProfileResponse
 import org.bxkr.octodiary.network.NetworkService
 import org.bxkr.octodiary.network.TokenRefreshCoordinator
 import org.bxkr.octodiary.network.interfaces.MainSchoolAPI
+import org.bxkr.octodiary.network.interfaces.SecondaryAPI
 import org.bxkr.octodiary.notificationPrefs
 import org.bxkr.octodiary.save
 import org.bxkr.octodiary.security.SecureTokenStore
-import org.bxkr.octodiary.widget.StatusWidget
+import org.bxkr.octodiary.widget.WidgetUpdater
 import java.util.Calendar
 import java.util.Date
 import java.util.concurrent.TimeUnit
@@ -159,23 +162,69 @@ class DiarySyncWorker(
                 }
             }
 
-            // Sync upcoming 14 days of homeworks for offline readiness
-            val hwFrom = Date().formatToDay()
-            val hwTo = Calendar.getInstance().apply { add(Calendar.WEEK_OF_YEAR, 2) }.time.formatToDay()
+            // Sync past 7 days + upcoming 14 days of homeworks so overdue & upcoming tasks stay current
+            val hwFrom = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -7) }.time.formatToDay()
+            val hwTo = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 14) }.time.formatToDay()
             val hwResp = runCatching {
                 api.homeworks(token, studentId, hwFrom, hwTo).execute()
             }.getOrNull()
-            if (hwResp != null && hwResp.isSuccessful) {
-                val list = hwResp.body()?.payload.orEmpty()
-                if (list.isNotEmpty()) {
+            if (hwResp != null && hwResp.isSuccessful && hwResp.body() != null) {
+                val list = runCatching { hwResp.body()?.payload }.getOrNull().orEmpty()
+                ctx.cachePrefs.save(
+                    "homeworks" to gson.toJson(list),
+                    DiaryCacheManager.KEY_AGE to System.currentTimeMillis(),
+                    DiaryCacheManager.KEY_SCHEMA_VERSION to DiaryCacheManager.SCHEMA_VERSION
+                )
+                withContext(Dispatchers.Main) {
+                    if (DataService.hasHomeworks) {
+                        DataService.homeworks = list
+                        updatedInMemory = true
+                    }
+                }
+            }
+
+            // Keep current + next week eventCalendar fresh for home-screen Schedule & Status widgets
+            val cachedProfile = ctx.cachePrefs.getFromJson<ProfileResponse>("profile")
+            val activeChild = cachedProfile?.children?.firstOrNull { it.studentId == studentId }
+                ?: cachedProfile?.children?.firstOrNull()
+            if (activeChild != null && activeChild.contingentGuid.isNotBlank()) {
+                val weekStartsMonday = ctx.mainPrefs.get<Boolean>(
+                    org.bxkr.octodiary.components.settings.CommonPrefs.weekStartsAlwaysMonday.prefKey
+                ) ?: false
+                val (startDate, endDate) = DataService.computeWeekBounds(
+                    anchor = Date(),
+                    weeksBefore = 0,
+                    weeksAfter = 1,
+                    weekStartsAlwaysMonday = weekStartsMonday
+                )
+                val roleHeader = if (cachedProfile?.profile?.type?.lowercase()?.let {
+                        it.contains("parent") || it.contains("representative")
+                    } == true
+                ) NetworkService.MESRole.PARENT else NetworkService.MESRole.STUDENT
+                val secondaryApi = NetworkService.secondaryApi(SecondaryAPI.getBaseUrl(diary))
+                val evResp = runCatching {
+                    secondaryApi.events(
+                        authHeader = "Bearer $token",
+                        personIds = activeChild.contingentGuid,
+                        beginDate = startDate.formatToDay(),
+                        endDate = endDate.formatToDay(),
+                        expandFields = "homework,marks",
+                        mesRole = roleHeader
+                    ).execute()
+                }.getOrNull()
+                if (evResp != null && evResp.isSuccessful && evResp.body() != null) {
+                    val freshEvents = evResp.body()?.response.orEmpty()
+                    val freshRange = listOf(startDate.time, endDate.time)
                     ctx.cachePrefs.save(
-                        "homeworks" to gson.toJson(list),
+                        "eventCalendar" to gson.toJson(freshEvents),
+                        "eventsRange" to gson.toJson(freshRange),
                         DiaryCacheManager.KEY_AGE to System.currentTimeMillis(),
                         DiaryCacheManager.KEY_SCHEMA_VERSION to DiaryCacheManager.SCHEMA_VERSION
                     )
                     withContext(Dispatchers.Main) {
-                        if (DataService.hasHomeworks) {
-                            DataService.homeworks = list
+                        if (DataService.hasEventCalendar) {
+                            DataService.eventCalendar = freshEvents
+                            DataService.eventsRange = freshRange
                             updatedInMemory = true
                         }
                     }
@@ -188,7 +237,7 @@ class DiarySyncWorker(
                 }
             }
 
-            runCatching { StatusWidget().updateAll(ctx) }
+            WidgetUpdater.updateAllWidgets(ctx)
             Result.success()
         } catch (t: Throwable) {
             Log.w(TAG, "Background sync failed: ${t.message}")

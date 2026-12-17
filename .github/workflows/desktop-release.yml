@@ -7,16 +7,32 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v8.1.0)"
+        description: "Release tag (e.g. v9.0.0)"
         required: true
-        default: "v8.1.0"
+        default: "v9.0.0"
+      platform:
+        description: "Target desktop platform to build and upload"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - linux
+          - windows
+          - macos
 
 permissions:
   contents: write
 
+concurrency:
+  group: desktop-release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   prepare-release:
+    name: Prepare GitHub Release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Ensure GitHub Release exists
@@ -27,8 +43,11 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "MySchool Clean $TAG" --notes "MySchool Clean $TAG" || gh release view "$TAG" >/dev/null 2>&1
 
   linux-build:
+    name: Linux Build (AppImage + deb)
     needs: prepare-release
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,6 +62,9 @@ jobs:
           npm install --no-audit --no-fund
           xvfb-run -a npx electron . --smoke-test --no-sandbox
           npm run build:linux
+      - name: Verify Linux release artifacts
+        run: |
+          ls -lh desktop/dist/*.AppImage desktop/dist/*.deb
       - name: Upload Linux AppImage & deb to Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,8 +73,11 @@ jobs:
           gh release upload "$TAG" desktop/dist/*.AppImage desktop/dist/*.deb --clobber
 
   windows-build:
+    name: Windows Build (Portable + NSIS Setup)
     needs: prepare-release
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows' }}
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -73,13 +98,23 @@ jobs:
         shell: pwsh
         run: |
           $files = Get-ChildItem -Path "desktop/dist/MySchool-Clean-*.exe"
+          if (-not $files) {
+            throw "Expected Windows .exe artifacts were not produced in desktop/dist"
+          }
           foreach ($f in $files) {
             gh release upload "$env:TAG" $f.FullName --clobber
           }
 
   macos-build:
+    name: macOS Build (dmg)
     needs: prepare-release
-    runs-on: macos-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos' }}
+    # Pin to active Apple Silicon runner (macos-14 retired Nov 2026).
+    # continue-on-error prevents temporary GitHub macOS arm64 runner capacity timeouts
+    # from failing Linux/Windows tag releases; re-run with platform=macos via workflow_dispatch if needed.
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -95,6 +130,9 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build:mac
+      - name: Verify macOS dmg artifact
+        run: |
+          ls -lh desktop/dist/MySchool-Clean-*.dmg
       - name: Upload macOS dmg to Release
         env:
           GH_TOKEN: ${{ github.token }}

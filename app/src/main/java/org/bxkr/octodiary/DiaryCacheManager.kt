@@ -182,13 +182,13 @@ object DiaryCacheManager {
             }
             data.hasAvatars = true
 
-            if (data.subsystem == Diary.MES) {
-                get("visits").takeIf { it.isNotBlank() }?.let { raw ->
-                    runCatching { gson.fromJson(raw, VisitsResponse::class.java) }
-                        .getOrNull()?.let { data.visits = it }
-                }
-                data.hasVisits = true
+            get("visits").takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { gson.fromJson(raw, VisitsResponse::class.java) }
+                    .getOrNull()?.let { data.visits = it }
+            }
+            data.hasVisits = true
 
+            if (data.subsystem == Diary.MES) {
                 get("mealBalance").takeIf { it.isNotBlank() }?.let { raw ->
                     runCatching { gson.fromJson(raw, MealBalance::class.java) }
                         .getOrNull()?.let {

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.bxkr.octodiary.BuildConfig
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.isLikelyJwt
 import org.bxkr.octodiary.network.NetworkService
@@ -16,6 +17,7 @@ import org.bxkr.octodiary.sanitizeHttpHeaderToken
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -34,6 +36,7 @@ sealed class WatchPairingSubmission {
 /**
  * Pure JVM parser for Wi-Fi pairing submissions and deep-link auth payloads.
  * Accepts either a raw Bearer JWT token or an OAuth/ESIA callback URL containing `code=` or `token=`.
+ * Strips whitespace inside PIN input so spaced digits copied from the watch screen ("4 8 2 1") match.
  */
 fun parsePairingSubmission(
     pinInput: String?,
@@ -41,8 +44,9 @@ fun parsePairingSubmission(
     diaryParam: String?,
     secretInput: String?,
 ): WatchPairingSubmission {
-    val cleanPin = pinInput?.trim().orEmpty()
-    if (cleanPin.isEmpty() || cleanPin != expectedPin.trim()) {
+    val cleanPin = pinInput?.filter { !it.isWhitespace() }.orEmpty()
+    val cleanExpected = expectedPin.filter { !it.isWhitespace() }
+    if (cleanPin.isEmpty() || cleanPin != cleanExpected) {
         return WatchPairingSubmission.Invalid("Неверный 4-значный PIN с экрана часов.")
     }
 
@@ -129,6 +133,7 @@ fun findLocalWifiIp(): String? {
             val iface = interfaces.nextElement()
             if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
             val name = iface.name.orEmpty().lowercase()
+            if (name.startsWith("tun") || name.startsWith("tap") || name.startsWith("ppp")) continue
             val addrs = iface.inetAddresses
             while (addrs.hasMoreElements()) {
                 val addr = addrs.nextElement()
@@ -150,14 +155,14 @@ fun findLocalWifiIp(): String? {
 }
 
 /**
- * Checks safely whether this Wear OS device has a usable system WebView provider.
+ * Checks safely whether this Wear OS device has an enabled, usable system WebView provider.
  * Prevents MissingWebViewPackageException crashes on stripped watch firmwares.
  */
 fun Context.hasWatchWebView(): Boolean {
-    return runCatching {
+    return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val pkg = WebView.getCurrentWebViewPackage()
-            if (pkg != null) return true
+            if (pkg != null && (pkg.applicationInfo?.enabled != false)) return true
         }
         val pm = packageManager
         val knownProviders = listOf(
@@ -166,14 +171,20 @@ fun Context.hasWatchWebView(): Boolean {
             "com.android.chrome"
         )
         knownProviders.any { name ->
-            runCatching { pm.getPackageInfo(name, 0) }.isSuccess
+            runCatching {
+                val info = pm.getPackageInfo(name, 0)
+                info.applicationInfo?.enabled != false
+            }.getOrDefault(false)
         }
-    }.getOrDefault(false)
+    } catch (_: Throwable) {
+        false
+    }
 }
 
 /**
  * Lightweight local LAN HTTP server for signing in on Xiaomi Watch 2 from a phone or PC browser.
- * Runs exclusively on local Wi-Fi, requires an ephemeral 4-digit PIN, and closes automatically.
+ * Runs exclusively on local Wi-Fi, requires an ephemeral 4-digit PIN, reuses port 8788 cleanly,
+ * and closes automatically when pairing succeeds or the screen is dismissed.
  */
 class WatchPairingServer {
     private val random = SecureRandom()
@@ -184,6 +195,7 @@ class WatchPairingServer {
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
 
+    @Volatile
     var boundPort: Int = 8788
         private set
 
@@ -193,11 +205,12 @@ class WatchPairingServer {
         onStarted: (ip: String?, port: Int) -> Unit,
         onError: (String) -> Unit,
         onPaired: (WatchPairingSubmission) -> Unit,
+        onClientEvent: ((String) -> Unit)? = null,
     ) {
         stop()
         acceptJob = scope.launch(Dispatchers.IO) {
-            val socket = runCatching { ServerSocket(8788) }
-                .recoverCatching { ServerSocket(0) }
+            val socket = openReusableSocket(8788)
+                .recoverCatching { openReusableSocket(0).getOrThrow() }
                 .getOrElse { err ->
                     onError(err.message ?: "Не удалось открыть локальный порт")
                     return@launch
@@ -216,9 +229,16 @@ class WatchPairingServer {
                     continue
                 }
                 launch(Dispatchers.IO) {
-                    handleClient(client, selectedDiary(), onPaired)
+                    handleClient(client, selectedDiary(), onPaired, onClientEvent)
                 }
             }
+        }
+    }
+
+    private fun openReusableSocket(port: Int): Result<ServerSocket> = runCatching {
+        ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(port))
         }
     }
 
@@ -233,9 +253,11 @@ class WatchPairingServer {
         socket: Socket,
         defaultDiary: Diary,
         onPaired: (WatchPairingSubmission) -> Unit,
+        onClientEvent: ((String) -> Unit)?,
     ) {
         socket.use { client ->
             client.soTimeout = 10_000
+            val remoteIp = runCatching { client.inetAddress?.hostAddress }.getOrNull().orEmpty()
             val input = BufferedInputStream(client.getInputStream())
             val requestBytes = readHttpRequest(input)
             if (requestBytes.isEmpty()) return
@@ -245,10 +267,15 @@ class WatchPairingServer {
             val headerPart = if (headerEnd >= 0) rawText.substring(0, headerEnd) else rawText
             val bodyPart = if (headerEnd >= 0) rawText.substring(headerEnd + 4) else ""
 
-            val requestLine = headerPart.lineSequence().firstOrNull().orEmpty()
+            val lines = headerPart.lineSequence().toList()
+            val requestLine = lines.firstOrNull().orEmpty()
             val parts = requestLine.split(' ')
             val method = parts.getOrNull(0)?.uppercase().orEmpty()
             val path = parts.getOrNull(1)?.substringBefore('?').orEmpty()
+            val wantsJson = lines.any { line ->
+                line.startsWith("Accept:", ignoreCase = true) &&
+                    line.contains("application/json", ignoreCase = true)
+            }
 
             val esiaUrl = NetworkService.MySchoolAPIConfig.run {
                 ESIA_AUTH_URL_TEMPLATE.format(
@@ -260,10 +287,15 @@ class WatchPairingServer {
 
             when {
                 method == "GET" && path == "/ping" -> {
-                    val json = """{"app":"myschool-watch","version":"8.1.0-watch","port":$boundPort}"""
+                    val version = runCatching { BuildConfig.VERSION_NAME }.getOrDefault("9.0.0-watch")
+                    val diaryKey = if (defaultDiary == Diary.MES) "mes" else "myschool"
+                    val json = """{"app":"myschool-watch","version":"${escapeJson(version)}","port":$boundPort,"status":"ready","diary":"$diaryKey"}"""
                     sendResponse(client, 200, "OK", "application/json; charset=utf-8", json)
                 }
                 method == "GET" && (path == "/" || path == "/index.html") -> {
+                    onClientEvent?.invoke(
+                        if (remoteIp.isNotBlank()) "Открыта форма входа ($remoteIp)" else "Открыта форма входа"
+                    )
                     sendHtml(client, 200, "OK", buildPairingHtml(defaultDiary, esiaUrl, null, false))
                 }
                 method == "POST" && path == "/pair" -> {
@@ -276,37 +308,49 @@ class WatchPairingServer {
                     )
                     when (submission) {
                         is WatchPairingSubmission.Invalid -> {
-                            sendHtml(
-                                client,
-                                400,
-                                "Bad Request",
-                                buildPairingHtml(defaultDiary, esiaUrl, submission.message, false)
-                            )
+                            onClientEvent?.invoke("Отклонено: ${submission.message}")
+                            if (wantsJson) {
+                                val json = """{"ok":false,"error":"${escapeJson(submission.message)}"}"""
+                                sendResponse(client, 400, "Bad Request", "application/json; charset=utf-8", json)
+                            } else {
+                                sendHtml(
+                                    client,
+                                    400,
+                                    "Bad Request",
+                                    buildPairingHtml(defaultDiary, esiaUrl, submission.message, false)
+                                )
+                            }
                         }
                         is WatchPairingSubmission.DirectToken,
                         is WatchPairingSubmission.AuthCode -> {
-                            sendHtml(
-                                client,
-                                200,
-                                "OK",
-                                buildPairingHtml(
-                                    defaultDiary,
-                                    esiaUrl,
-                                    "Данные переданы на Xiaomi Watch 2. Можно закрыть эту вкладку.",
-                                    true
+                            val okMsg = "Данные переданы на часы Wear OS. Можно закрыть эту вкладку."
+                            onClientEvent?.invoke("Сессия получена от устройства")
+                            if (wantsJson) {
+                                val json = """{"ok":true,"message":"${escapeJson(okMsg)}"}"""
+                                sendResponse(client, 200, "OK", "application/json; charset=utf-8", json)
+                            } else {
+                                sendHtml(
+                                    client,
+                                    200,
+                                    "OK",
+                                    buildPairingHtml(defaultDiary, esiaUrl, okMsg, true)
                                 )
-                            )
+                            }
                             onPaired(submission)
                         }
                     }
                 }
                 else -> {
-                    sendHtml(
-                        client,
-                        404,
-                        "Not Found",
-                        buildPairingHtml(defaultDiary, esiaUrl, "Страница не найдена.", false)
-                    )
+                    if (wantsJson) {
+                        sendResponse(client, 404, "Not Found", "application/json; charset=utf-8", """{"ok":false,"error":"Not Found"}""")
+                    } else {
+                        sendHtml(
+                            client,
+                            404,
+                            "Not Found",
+                            buildPairingHtml(defaultDiary, esiaUrl, "Страница не найдена.", false)
+                        )
+                    }
                 }
             }
         }
@@ -392,6 +436,12 @@ class WatchPairingServer {
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
 
+    private fun escapeJson(text: String): String = text
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "")
+
     private fun buildPairingHtml(
         defaultDiary: Diary,
         esiaUrl: String,
@@ -463,11 +513,11 @@ class WatchPairingServer {
   <div class="card">
     <div class="tag">MYSCHOOL WATCH · WEAR OS</div>
     <h1>Вход с телефона или ПК</h1>
-    <p>Самый быстрый способ: откройте <b>MySchool Clean</b> на телефоне или ПК → Настройки → <b>Часы Wear OS</b> → «Найти часы» и введите 4-значный PIN с экрана часов. Либо отправьте JWT-токен / ссылку редиректа через форму ниже.</p>
+    <p>Самый быстрый способ: откройте <b>MySchool Clean</b> на телефоне или ПК -> Настройки -> <b>Часы Wear OS</b> -> «Найти часы» и введите 4-значный PIN с экрана часов. Либо отправьте JWT-токен / ссылку редиректа через форму ниже.</p>
     $noticeBlock
     <form method="POST" action="/pair">
       <label for="pin">PIN с экрана часов</label>
-      <input id="pin" name="pin" type="text" inputmode="numeric" maxlength="6" placeholder="0000" required />
+      <input id="pin" name="pin" type="text" inputmode="numeric" maxlength="8" placeholder="0000" required />
 
       <label for="diary">Платформа дневника</label>
       <select id="diary" name="diary">

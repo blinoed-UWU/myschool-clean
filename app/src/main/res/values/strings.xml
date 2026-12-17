@@ -408,15 +408,15 @@
     <string name="copied_to_clipboard">Copied to clipboard</string>
     <string name="copy_error">Copy error</string>
     <string name="lesson_materials">Lesson materials</string>
-    <string name="c300_version_name">Version 3.0.0</string>
-    <string name="c300_version_shortname" translatable="false">v3.0.0</string>
-    <string name="c300_description">• All external tracking removed\n• Notifications feed, curriculum, holidays and portfolio analytics added\n• In-app OAuth and side-by-side install support</string>
-    <string name="c300_privacy_title">Complete privacy</string>
-    <string name="c300_privacy_subtitle">Zero analytics, telemetry or third-party servers</string>
-    <string name="c300_features_title">Full MySchool &amp; Gosuslugi features</string>
-    <string name="c300_features_subtitle">Notifications feed, curriculum, holidays, portfolio analytics and local events</string>
-    <string name="c300_fixes_title">Stability &amp; security</string>
-    <string name="c300_fixes_subtitle">Fixed crashes, PIN &amp; background updates, no conflicts with official app</string>
+    <string name="c300_version_name">Version 9.0.0</string>
+    <string name="c300_version_shortname" translatable="false">v9.0.0</string>
+    <string name="c300_description">• Final &amp; Year Marks matrix with period comparison and GPA dynamics sparklines\n• Upcoming Tests &amp; Control Works radar, unified Attendance &amp; Visits log\n• Configurable GPA rounding threshold, Bell Schedule presets and .ics calendar export\n• Redesigned Settings, Watch Quick Tools and new Schedule &amp; GPA home-screen widgets</string>
+    <string name="c300_privacy_title">Final Marks &amp; Analytics</string>
+    <string name="c300_privacy_subtitle">Compare all quarters/trimesters, inspect monochrome mark dynamics charts and simulate weighted grades (x1/x2/x3/x5) with your school rounding threshold</string>
+    <string name="c300_features_title">Attendance, Tests &amp; Bells</string>
+    <string name="c300_features_subtitle">Track upcoming control works, turnstile visits and missed lessons, switch bell presets (normal, early, shortened, 2nd shift) and export schedules to .ics</string>
+    <string name="c300_fixes_title">Monochrome Polish &amp; Widgets</string>
+    <string name="c300_fixes_subtitle">Pure #000000/#FFFFFF AMOLED polish, fixed Wear OS scrolling and Quick Tools launcher, plus new Schedule and GPA home-screen widgets</string>
     <string name="privacy_title">Privacy</string>
     <string name="privacy_summary">This build connects only to official educational servers (school.mosreg.ru, school.mos.ru, gosuslugi.ru). No telemetry, crash reporters, external bots or backup leaks are included.</string>
     <string name="enable_mark_notifications">Background mark updates</string>
@@ -492,13 +492,22 @@
     <string name="solar_system_subtitle_t">Planets: %1$d • Marks: %2$d</string>
     <string name="shuffle_planets">Re-orbit planets</string>
     <string name="open_subject_marks">Open in Subjects</string>
-    <string name="rating_galaxy_title">Class Rating Galaxy</string>
+    <string name="rating_galaxy_title">Class Rating</string>
     <string name="rating_gap_to_next_t">To #%2$d place: +%1$s</string>
-    <string name="rating_leader_badge">Orbit leader</string>
-    <string name="secret_star_label">Hidden star</string>
-    <string name="cosmic_orb_title">Hydro-Cosmos Resonator</string>
-    <string name="cosmic_orb_hint">Tap orb to send water waves across space</string>
-    <string name="cosmic_orb_ripples_t">Waves sent: %1$d</string>
-    <string name="next_lesson_pulse">Nearest lesson</string>
-    <string name="visits_history_title">Hydro-Pass Log</string>
+    <string name="rating_leader_badge">Class leader</string>
+    <string name="secret_star_label">Student</string>
+    <string name="cosmic_orb_title">Status</string>
+    <string name="cosmic_orb_hint">Daily summary</string>
+    <string name="cosmic_orb_ripples_t">Updates: %1$d</string>
+    <string name="next_lesson_pulse">Next lesson</string>
+    <string name="visits_history_title">Attendance &amp; Visits</string>
+    <string name="widget_schedule_name">Today\'s Schedule</string>
+    <string name="widget_schedule_desc">Shows today\'s lessons, bell times and classrooms</string>
+    <string name="widget_gpa_name">GPA &amp; Grade Radar</string>
+    <string name="widget_gpa_desc">Shows overall average, active homework count and key subjects</string>
+    <string name="attendance_title">Attendance</string>
+    <string name="upcoming_tests_title">Control works &amp; tests</string>
+    <string name="export_ics_label">Export .ics</string>
+    <string name="bell_schedule_title">Bell schedule</string>
+    <string name="gpa_threshold_title">GPA rounding threshold</string>
 </resources>

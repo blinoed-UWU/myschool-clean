@@ -97,9 +97,16 @@ import org.bxkr.octodiary.ui.cosmic.editableElement
 import org.bxkr.octodiary.ui.cosmic.pickLumMoodForContext
 import org.bxkr.octodiary.watch.WatchGradeSimulatorModal
 import org.bxkr.octodiary.watch.WatchLessonChronographModal
+import org.bxkr.octodiary.watch.WatchQuickToolsModal
 import org.bxkr.octodiary.watch.watchRotaryLazyScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import org.bxkr.octodiary.domain.AcademicInsightsEngine
+import org.bxkr.octodiary.domain.GradeRadarEngine
+import org.bxkr.octodiary.models.visits.VisitsResponse
+import org.bxkr.octodiary.screens.navsections.daybook.daySelectedLive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -161,21 +168,48 @@ fun DashboardScreen() {
     val recentMarks = remember(DataService.marksDate, dataVersion) {
         if (DataService.hasMarksDate) DataService.marksDate.payload.take(6) else emptyList()
     }
-    val avgMarkText = remember(DataService.marksSubject, dataVersion) {
-        if (!DataService.hasMarksSubject) "—" else {
-            val avgs = DataService.marksSubject.mapNotNull { it.currentPeriod?.value?.toDoubleOrNull() }
-            if (avgs.isEmpty()) "—" else String.format(Locale.US, "%.2f", avgs.average())
-        }
+    val avgNum = remember(DataService.marksSubject, dataVersion) {
+        if (!DataService.hasMarksSubject) null else GradeRadarEngine.computeOverallGpa(DataService.marksSubject)
     }
-    val gradeRadarItems = remember(DataService.marksSubject, dataVersion) {
+    val avgMarkText = remember(avgNum) {
+        avgNum?.let { String.format(Locale.US, "%.2f", it) } ?: "—"
+    }
+    val gradeRadarItems = remember(
+        DataService.marksSubject,
+        dataVersion,
+        custom.gpaFiveThreshold,
+        custom.gpaFourThreshold
+    ) {
         if (DataService.hasMarksSubject) {
-            org.bxkr.octodiary.domain.GradeRadarEngine.compute(DataService.marksSubject, limit = 4)
+            GradeRadarEngine.compute(
+                subjects = DataService.marksSubject,
+                limit = 4,
+                fiveThreshold = custom.gpaFiveThreshold,
+                fourThreshold = custom.gpaFourThreshold
+            )
         } else emptyList()
     }
+    val upcomingTests = remember(events, DataService.homeworks, date.time, dataVersion) {
+        AcademicInsightsEngine.extractUpcomingTests(
+            events = events,
+            homeworks = DataService.homeworks,
+            nowMs = date.time,
+            horizonDays = 14
+        )
+    }
+    val attendanceSummary = remember(DataService.hasVisits, events, todayKey, dataVersion) {
+        AcademicInsightsEngine.buildAttendanceSummary(
+            visits = if (DataService.hasVisits) DataService.visits else VisitsResponse(emptyList()),
+            events = events,
+            todayIso = todayKey
+        )
+    }
+    val bellsVersion by org.bxkr.octodiary.LocalNotesStore.bellsVersion.collectAsState()
 
     var lumQuip by remember { mutableStateOf<String?>(null) }
     var showWristChronograph by remember { mutableStateOf(false) }
     var showGradeSimulator by remember { mutableStateOf(false) }
+    var showWatchQuickTools by remember { mutableStateOf(false) }
     val dashListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -195,12 +229,6 @@ fun DashboardScreen() {
     ) {
         if (dashViewMode != DashboardViewMode.COMPACT) {
             item {
-                val avgNum = remember(DataService.marksSubject) {
-                    if (!DataService.hasMarksSubject) null else {
-                        val avgs = DataService.marksSubject.mapNotNull { it.currentPeriod?.value?.toDoubleOrNull() }
-                        if (avgs.isEmpty()) null else avgs.average()
-                    }
-                }
                 val dayStatus = remember(date, DataService.periodsSchedules) {
                     org.bxkr.octodiary.screens.navsections.daybook.classifyDay(date, DataService.periodsSchedules)
                 }
@@ -246,14 +274,17 @@ fun DashboardScreen() {
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val bellStatus = remember(date.time) {
-                                val cal = java.util.Calendar.getInstance().apply { time = Date() }
+                            val bellPreset = remember(bellsVersion, custom.bellPresetId) {
+                                org.bxkr.octodiary.LocalNotesStore.loadBellPreset(context)
+                            }
+                            val bellStatus = remember(date.time, bellsVersion, custom.bellPresetId) {
+                                val cal = java.util.Calendar.getInstance().apply { time = date }
                                 val mins = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
                                 org.bxkr.octodiary.computeBellCountdown(mins, org.bxkr.octodiary.LocalNotesStore.loadBells(context))
                             }
                             if (bellStatus.active) {
                                 Text(
-                                    text = bellStatus.labelRu,
+                                    text = "${bellPreset.shortLabelRu} · ${bellStatus.labelRu}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFA3A3A3)
                                 )
@@ -264,8 +295,17 @@ fun DashboardScreen() {
                                     .clip(RoundedCornerShape(8.dp)),
                                 horizontalArrangement = Arrangement.spacedBy(if (metrics.isWatch) 5.dp else 8.dp)
                             ) {
+                                if (metrics.isWatch) {
+                                    org.bxkr.octodiary.ui.cosmic.LiquidGlassPill(
+                                        selected = true,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                        onClick = { showWatchQuickTools = true }
+                                    ) {
+                                        Text("Меню", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
                                 org.bxkr.octodiary.ui.cosmic.LiquidGlassPill(
-                                    selected = true,
+                                    selected = !metrics.isWatch,
                                     contentPadding = PaddingValues(horizontal = if (metrics.isWatch) 8.dp else 10.dp, vertical = 4.dp),
                                     onClick = { showWristChronograph = true }
                                 ) {
@@ -405,6 +445,107 @@ fun DashboardScreen() {
             }
         }
 
+        // Upcoming Control Works / Tests card
+        if (custom.showUpcomingTestsCard && upcomingTests.isNotEmpty()) {
+            item {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .editableElement("dash_upcoming_tests", stringResource(R.string.upcoming_tests_title)),
+                    onClick = {
+                        upcomingTests.firstOrNull()?.dateIso?.parseFromDayOrNull()?.let { target ->
+                            daySelectedLive.value = target
+                        }
+                        navControllerLive.value?.let { navigateToNavSection(it, NavSection.Daybook) }
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.upcoming_tests_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = fontFamily),
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "${upcomingTests.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (upcomingTests.any { it.daysUntil <= 1 }) Color(0xFFE55353) else Color.White.copy(alpha = 0.55f)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    upcomingTests.take(4).forEach { testItem ->
+                        val isUrgent = testItem.daysUntil <= 1
+                        val daysLabel = when (testItem.daysUntil) {
+                            0 -> "Сегодня"
+                            1 -> "Завтра"
+                            else -> "Через ${testItem.daysUntil} дн."
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = testItem.subjectName,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(if (isUrgent) Color(0xFF2B1010) else Color(0xFF141414))
+                                            .border(
+                                                0.75.dp,
+                                                if (isUrgent) Color(0xFFE55353) else Color.White.copy(alpha = 0.24f),
+                                                RoundedCornerShape(5.dp)
+                                            )
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = testItem.kind.labelRu,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isUrgent) Color(0xFFE55353) else Color.White.copy(alpha = 0.78f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                if (testItem.title.isNotBlank() && !testItem.title.equals(testItem.kind.labelRu, ignoreCase = true)) {
+                                    Text(
+                                        text = testItem.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.56f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = daysLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isUrgent) Color(0xFFE55353) else Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Upcoming Homeworks card
         if (activeHomeworks.isNotEmpty() && dashViewMode != DashboardViewMode.COMPACT) {
             item {
@@ -442,12 +583,18 @@ fun DashboardScreen() {
                     Text("Последние оценки", style = MaterialTheme.typography.titleSmall.copy(fontFamily = fontFamily), fontWeight = FontWeight.SemiBold, color = Color.White)
                     Spacer(Modifier.height(6.dp))
                     recentMarks.take(4).forEach { m ->
+                        val isLowMark = m.value.trim() == "2" || m.value.trim() == "1"
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(m.subjectName, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(m.value, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(
+                                text = m.value,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isLowMark) Color(0xFFE55353) else Color.White
+                            )
                         }
                     }
                 }
@@ -523,49 +670,56 @@ fun DashboardScreen() {
             }
         }
 
-        // 3. Rating Galaxy + Hydro-Pass Visits side-by-side Bento row
-        item {
-            OrganicAppear(visible = true, index = 2) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (featureConfig.showModuleRating && context.mainPrefs.get<Boolean>(CommonPrefs.mainRating.prefKey) != false) {
-                        val place = if (DataService.hasRanking && DataService.hasProfile) {
-                            DataService.ranking.firstOrNull {
-                                it.personId == DataService.profile.children.getOrNull(DataService.currentProfile)?.contingentGuid
-                            }?.rank?.rankPlace
-                        } else null
-                        LiquidGlassCard(
-                            modifier = Modifier.weight(1f),
-                            sound = CosmicSound.StarChime,
-                            onClick = {
-                                modalBottomSheetContentLive.value = { RankingList() }
-                                modalBottomSheetStateLive.postValue(true)
-                            }
-                        ) {
-                            Icon(Icons.Rounded.EmojiEvents, null, tint = Color(0xFFA3A3A3), modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "#${place ?: "?"}",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = stringResource(R.string.rating),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
+        // 3. Rating + Attendance Bento row
+        val ratingPlace = if (DataService.hasRanking && DataService.hasProfile) {
+            DataService.ranking.firstOrNull {
+                it.personId == DataService.profile.children.getOrNull(DataService.currentProfile)?.contingentGuid
+            }?.rank?.rankPlace
+        } else null
+        val showRatingCard = featureConfig.showModuleRating &&
+            context.mainPrefs.get<Boolean>(CommonPrefs.mainRating.prefKey) != false &&
+            ratingPlace != null
+        val showAttendanceCard = custom.showAttendanceCard &&
+            featureConfig.showModuleVisits &&
+            (attendanceSummary.recordedDays > 0 || attendanceSummary.missedLessons.isNotEmpty() || DataService.hasVisits)
 
-                    if (featureConfig.showModuleVisits && DataService.hasVisits && DataService.visits.payload.isNotEmpty()) {
-                        val lastVisit = DataService.visits.payload
-                            .filter { day -> day.visits.isNotEmpty() && day.visits.any { it.inX != "-" } }
-                            .maxByOrNull { it.date.parseFromDayOrNull()?.time ?: 0L }
-                        val firstEntry = lastVisit?.visits?.firstOrNull()
-                        if (lastVisit != null && firstEntry != null) {
+        if (showRatingCard || showAttendanceCard) {
+            item {
+                OrganicAppear(visible = true, index = 2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (showRatingCard) {
+                            LiquidGlassCard(
+                                modifier = Modifier.weight(1f),
+                                sound = CosmicSound.StarChime,
+                                onClick = {
+                                    modalBottomSheetContentLive.value = { RankingList() }
+                                    modalBottomSheetStateLive.postValue(true)
+                                }
+                            ) {
+                                Icon(Icons.Rounded.EmojiEvents, null, tint = Color(0xFFA3A3A3), modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "#$ratingPlace",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = stringResource(R.string.rating),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+
+                        if (showAttendanceCard) {
+                            val latestTurnstile = attendanceSummary.days.firstOrNull {
+                                it.entryTime != null || it.exitTime != null
+                            }
+                            val hasMissed = attendanceSummary.missedLessons.isNotEmpty()
                             LiquidGlassCard(
                                 modifier = Modifier.weight(1f),
                                 sound = CosmicSound.WaterDrop,
@@ -574,35 +728,59 @@ fun DashboardScreen() {
                                     modalBottomSheetStateLive.postValue(true)
                                 }
                             ) {
-                                Icon(Icons.Rounded.DirectionsWalk, null, tint = Color(0xFFA3A3A3), modifier = Modifier.size(20.dp))
+                                Icon(
+                                    Icons.Rounded.DirectionsWalk,
+                                    null,
+                                    tint = if (latestTurnstile?.isWarning == true || hasMissed) Color(0xFFE55353) else Color(0xFFA3A3A3),
+                                    modifier = Modifier.size(20.dp)
+                                )
                                 Spacer(Modifier.height(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (latestTurnstile != null) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = latestTurnstile.entryTime ?: "--:--",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.ArrowForward,
+                                            null,
+                                            tint = Color(0xFFA3A3A3),
+                                            modifier = Modifier
+                                                .padding(horizontal = 4.dp)
+                                                .size(14.dp)
+                                        )
+                                        Text(
+                                            text = latestTurnstile.exitTime ?: "--:--",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                    val dateLabel = latestTurnstile.dateIso.parseFromDayOrNull()?.formatToHumanDay() ?: latestTurnstile.dateIso
                                     Text(
-                                        firstEntry.inX,
+                                        text = "$dateLabel · ${attendanceSummary.attendancePercent}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (latestTurnstile.isWarning) Color(0xFFE55353) else Color.White.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (hasMissed) "${attendanceSummary.missedLessons.size} проп." else "${attendanceSummary.attendancePercent}%",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.ArrowForward,
-                                        null,
-                                        tint = Color(0xFFA3A3A3),
-                                        modifier = Modifier
-                                            .padding(horizontal = 4.dp)
-                                            .size(14.dp)
+                                        color = if (hasMissed) Color(0xFFE55353) else Color.White
                                     )
                                     Text(
-                                        firstEntry.out,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        text = stringResource(R.string.attendance_title),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = lastVisit.date.parseFromDayOrNull()?.formatToHumanDay() ?: lastVisit.date,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.7f)
-                                )
                             }
                         }
                     }
@@ -728,6 +906,13 @@ fun DashboardScreen() {
     if (showGradeSimulator) {
         WatchGradeSimulatorModal(
             onDismiss = { showGradeSimulator = false }
+        )
+    }
+
+    if (showWatchQuickTools) {
+        WatchQuickToolsModal(
+            dayEvents = todayEvents,
+            onDismiss = { showWatchQuickTools = false }
         )
     }
     }

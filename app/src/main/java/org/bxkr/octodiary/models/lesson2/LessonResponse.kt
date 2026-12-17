@@ -22,7 +22,7 @@ data class LessonResponse(
     @SerializedName("date")
     val date: String,
     @SerializedName("details")
-    val details: Details,
+    val details: Details? = null,
     @SerializedName("disease_status_type")
     val diseaseStatusType: Any?,
     @SerializedName("end_time")
@@ -56,7 +56,7 @@ data class LessonResponse(
     @SerializedName("lesson_type_nsi")
     val lessonTypeNsi: Any?,
     @SerializedName("marks")
-    val marks: List<Mark>,
+    val marks: List<Mark>? = emptyList(),
     @SerializedName("plan_id")
     val planId: Long,
     @SerializedName("remote_lesson")
@@ -70,9 +70,15 @@ data class LessonResponse(
     @SerializedName("subject_name")
     val subjectName: String,
     @SerializedName("teacher")
-    val teacher: Teacher,
+    val teacher: Teacher? = null,
     @SerializedName("teacher_comments")
-    val teacherComments: List<Any?>,
+    val teacherComments: List<Any?>? = emptyList(),
     @SerializedName("theme_mastery")
     val themeMastery: Any?
-)
+) {
+    fun sanitized(): LessonResponse = copy(
+        lessonHomeworks = runCatching { lessonHomeworks }.getOrNull().orEmpty(),
+        marks = marks.orEmpty(),
+        teacherComments = teacherComments.orEmpty(),
+    )
+}

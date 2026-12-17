@@ -98,6 +98,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
 import org.bxkr.octodiary.CustomizationPrefs
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.FeaturePrefs
@@ -143,6 +145,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 val enabledSubjectsLive = MutableLiveData<List<Long>>(emptyList())
+private val disabledSubjectsLive = MutableLiveData<Set<Long>>(emptySet())
 
 private enum class HwStatusFilter {
     ALL, ACTIVE, DONE
@@ -154,20 +157,22 @@ fun HomeworksScreen() {
     val glow = LocalAmoledGlow.current
 
     LaunchedEffect(DataService.homeworks) {
-        val enable = { enabled: Boolean, id: Long ->
-            val current = enabledSubjectsLive.value.orEmpty()
-            if (enabled && id !in current) {
-                enabledSubjectsLive.postValue(current + id)
-            } else if (!enabled && id in current) {
-                enabledSubjectsLive.postValue(current.filter { it != id })
-            }
+        val allIds = DataService.homeworks.map { it.subjectId }.distinct()
+        val syncEnabled = { disabled: Set<Long> ->
+            disabledSubjectsLive.postValue(disabled)
+            enabledSubjectsLive.postValue(allIds.filter { it !in disabled })
         }
-        enabledSubjectsLive.postValue(DataService.homeworks.map { it.subjectId }.distinct())
+        val enable = { enabled: Boolean, id: Long ->
+            val currentDisabled = disabledSubjectsLive.value.orEmpty()
+            val nextDisabled = if (enabled) currentDisabled - id else currentDisabled + id
+            syncEnabled(nextDisabled)
+        }
+        syncEnabled(disabledSubjectsLive.value.orEmpty().intersect(allIds.toSet()))
         contentDependentActionIconLive.postValue(Icons.Rounded.FilterAlt)
         contentDependentActionLive.postValue {
-            val activeSubjects by enabledSubjectsLive.observeAsState(emptyList())
+            val disabledSubjects by disabledSubjectsLive.observeAsState(emptySet())
             DataService.homeworks.map { it.subjectId to it.subjectName.orEmpty() }.toSet().forEach { (id, name) ->
-                val checked = id in activeSubjects
+                val checked = id !in disabledSubjects
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -188,15 +193,15 @@ fun HomeworksScreen() {
         }
     }
 
-    val enabledSubjects by enabledSubjectsLive.observeAsState(emptyList())
+    val disabledSubjects by disabledSubjectsLive.observeAsState(emptySet())
     var statusFilter by remember { mutableStateOf(HwStatusFilter.ALL) }
     var constellationSeed by remember { mutableIntStateOf(1) }
     var selectedHomework by remember { mutableStateOf<Homework?>(null) }
 
     val dataVersion = DataService.dataVersion.intValue
-    val visibleHomeworks = remember(DataService.homeworks, enabledSubjects, statusFilter, dataVersion) {
+    val visibleHomeworks = remember(DataService.homeworks, disabledSubjects, statusFilter, dataVersion) {
         DataService.homeworks
-            .filter { enabledSubjects.isEmpty() || it.subjectId in enabledSubjects }
+            .filter { it.subjectId !in disabledSubjects }
             .filter {
                 when (statusFilter) {
                     HwStatusFilter.ALL -> true
@@ -326,11 +331,25 @@ fun HomeworksScreen() {
                             color = Color.White,
                             triggerKey = statusFilter
                         )
+                        if (disabledSubjects.isNotEmpty() || statusFilter != HwStatusFilter.ALL) {
+                            Spacer(Modifier.height(10.dp))
+                            LiquidGlassPill(
+                                selected = true,
+                                onClick = {
+                                    statusFilter = HwStatusFilter.ALL
+                                    disabledSubjectsLive.postValue(emptySet())
+                                    enabledSubjectsLive.postValue(DataService.homeworks.map { it.subjectId }.distinct())
+                                }
+                            ) {
+                                Text("Сбросить фильтры", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
             }
         } else if (hwViewMode != HomeworksViewMode.CONSTELLATION) {
             val activeDayList = dayGroups[safeDayIndex].second
+            val hwListState = rememberLazyListState()
             val cardShape = if (hwViewMode == HomeworksViewMode.CUSTOM) {
                 resolveCustomShape(
                     preset = custom.lessonCustomLayout.shapePreset,
@@ -365,13 +384,16 @@ fun HomeworksScreen() {
                 }
             }
             LazyColumn(
+                state = hwListState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (watchMetrics.isWatch) Modifier.watchRotaryLazyScroll(hwListState) else Modifier)
                     .padding(horizontal = if (watchMetrics.isWatch) 8.dp else 12.dp),
                 contentPadding = PaddingValues(top = 6.dp, bottom = if (watchMetrics.isWatch) 10.dp else 108.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(activeDayList, key = { it.homeworkEntryStudentId }) { hw ->
+                    val matsCount = runCatching { hw.materials.size }.getOrDefault(0)
                     LiquidGlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -387,6 +409,41 @@ fun HomeworksScreen() {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(
+                                imageVector = if (hw.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = stringResource(if (hw.isDone) R.string.hw_status_done else R.string.hw_mark_done),
+                                tint = if (hw.isDone) Color.White else Color.White.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .padding(end = 10.dp)
+                                    .size(if (watchMetrics.isWatch) 18.dp else 22.dp)
+                                    .clickable {
+                                        val next = !hw.isDone
+                                        soundPlayer.play(CosmicSound.SoftTap)
+                                        if (context.isDemo) {
+                                            DataService.homeworks = DataService.homeworks.map { item ->
+                                                if (item.homeworkEntryStudentId == hw.homeworkEntryStudentId) {
+                                                    item.copy(isDone = next)
+                                                } else item
+                                            }
+                                            DataService.dataVersion.intValue += 1
+                                        } else {
+                                            DataService.setHomeworkDoneState(
+                                                homeworkId = hw.homeworkEntryStudentId,
+                                                state = next,
+                                                onError = { err ->
+                                                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                                }
+                                            ) {
+                                                DataService.homeworks = DataService.homeworks.map { item ->
+                                                    if (item.homeworkEntryStudentId == hw.homeworkEntryStudentId) {
+                                                        item.copy(isDone = next)
+                                                    } else item
+                                                }
+                                                DataService.dataVersion.intValue += 1
+                                            }
+                                        }
+                                    }
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = hw.subjectName.orEmpty(),
@@ -394,15 +451,34 @@ fun HomeworksScreen() {
                                         fontFamily = fontFamily,
                                         fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = Color.White
+                                    color = if (hw.isDone) Color.White.copy(alpha = 0.60f) else Color.White
                                 )
                                 Text(
                                     text = hw.homework.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
-                                    color = Color.White.copy(alpha = 0.72f),
+                                    color = Color.White.copy(alpha = if (hw.isDone) 0.50f else 0.76f),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (matsCount > 0) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.MenuBook,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.62f),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "Материалы: $matsCount",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.62f)
+                                        )
+                                    }
+                                }
                             }
                             Column(
                                 horizontalAlignment = Alignment.End,
@@ -491,7 +567,6 @@ fun HomeworksScreen() {
                 )
             }
 
-            val context = LocalContext.current
             val effects = LocalAppCustomization.current.effects
             val gyroTilt = LocalGyroTilt.current
             var constellationTouch by remember { mutableStateOf<Offset?>(null) }

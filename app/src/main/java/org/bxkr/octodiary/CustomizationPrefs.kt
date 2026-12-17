@@ -217,6 +217,11 @@ data class AppCustomization(
     val showGradeRadar: Boolean = true,
     val showWatchBezelTicks: Boolean = true,
     val wristBellHapticsEnabled: Boolean = true,
+    val gpaFiveThreshold: Double = 4.65,
+    val gpaFourThreshold: Double = 3.65,
+    val bellPresetId: String = BellPreset.STANDARD_830.name,
+    val showUpcomingTestsCard: Boolean = true,
+    val showAttendanceCard: Boolean = true,
 )
 
 @Keep
@@ -427,7 +432,7 @@ object CustomizationPrefs {
             style = coalesce(rawButtons.style, defButtons.style),
             scale = rawButtons.scale.takeIf { it.isFinite() }?.coerceIn(0.75f, 1.35f) ?: defButtons.scale,
             cornerRadiusDp = rawButtons.cornerRadiusDp.takeIf { it.isFinite() }?.coerceIn(4f, 32f) ?: defButtons.cornerRadiusDp,
-            liquidGlassOverflow = rawButtons.liquidGlassOverflow.takeIf { it.isFinite() }?.coerceIn(0.8f, 1.6f) ?: defButtons.liquidGlassOverflow,
+            liquidGlassOverflow = rawButtons.liquidGlassOverflow.takeIf { it.isFinite() }?.coerceIn(0f, 1.6f) ?: defButtons.liquidGlassOverflow,
             showTopProfileBtn = rawButtons.showTopProfileBtn,
             showTopCalendarBtn = rawButtons.showTopCalendarBtn,
             showTopAddEventBtn = rawButtons.showTopAddEventBtn,
@@ -449,7 +454,7 @@ object CustomizationPrefs {
         val rawWeather = coalesce(p.weather, defWeather)
         val cleanWeather = WeatherConfig(
             type = coalesce(rawWeather.type, defWeather.type),
-            particleCount = rawWeather.particleCount.coerceIn(8, 120),
+            particleCount = rawWeather.particleCount.coerceIn(8, 140),
             speed = rawWeather.speed.takeIf { it.isFinite() }?.coerceIn(0.2f, 3.0f) ?: defWeather.speed,
             sizeScale = rawWeather.sizeScale.takeIf { it.isFinite() }?.coerceIn(0.4f, 2.2f) ?: defWeather.sizeScale,
             brightness = rawWeather.brightness.takeIf { it.isFinite() }?.coerceIn(0.15f, 1.0f) ?: defWeather.brightness,
@@ -497,6 +502,12 @@ object CustomizationPrefs {
             else NormalizedPoint(safePt.x.coerceIn(0f, 1f), safePt.y.coerceIn(0f, 1f))
         }
 
+        val rawFive = p.gpaFiveThreshold.takeIf { it.isFinite() && it > 0.0 } ?: def.gpaFiveThreshold
+        val cleanFive = rawFive.coerceIn(4.50, 4.90)
+        val rawFour = p.gpaFourThreshold.takeIf { it.isFinite() && it > 0.0 } ?: (cleanFive - 1.0)
+        val cleanFour = rawFour.coerceIn(3.50, 3.90)
+        val cleanBellPreset = BellPreset.fromId(coalesce(p.bellPresetId, def.bellPresetId)).name
+
         return AppCustomization(
             lessonsViewMode = coalesce(p.lessonsViewMode, def.lessonsViewMode),
             marksViewMode = coalesce(p.marksViewMode, def.marksViewMode),
@@ -516,7 +527,12 @@ object CustomizationPrefs {
             showMascot = p.showMascot,
             showGradeRadar = p.showGradeRadar,
             showWatchBezelTicks = p.showWatchBezelTicks,
-            wristBellHapticsEnabled = p.wristBellHapticsEnabled
+            wristBellHapticsEnabled = p.wristBellHapticsEnabled,
+            gpaFiveThreshold = cleanFive,
+            gpaFourThreshold = cleanFour,
+            bellPresetId = cleanBellPreset,
+            showUpcomingTestsCard = p.showUpcomingTestsCard,
+            showAttendanceCard = p.showAttendanceCard,
         )
     }
 

@@ -175,6 +175,7 @@ import org.bxkr.octodiary.updater.AppUpdater
 import org.bxkr.octodiary.watch.WatchBezelTicksOverlay
 import org.bxkr.octodiary.watch.WatchBottomArcDock
 import org.bxkr.octodiary.watch.WatchFullScreenModal
+import org.bxkr.octodiary.watch.WatchQuickToolsModal
 import org.bxkr.octodiary.watch.WatchTopArcHeader
 import org.bxkr.octodiary.watch.resolveDiaryParam
 import org.bxkr.octodiary.watch.watchRotaryScroll
@@ -575,6 +576,7 @@ class MainActivity : FragmentActivity() {
             navBackStackEntry?.destination?.hierarchy?.any { destination -> destination.route == section.route } == true
         }.coerceAtLeast(0)
         var watchFilterMenuExpanded by remember { mutableStateOf(false) }
+        var watchQuickToolsShown by remember { mutableStateOf(false) }
 
         Box(modifier = Modifier.fillMaxSize()) {
                 Scaffold(
@@ -1012,17 +1014,14 @@ class MainActivity : FragmentActivity() {
                                 title = "Детали",
                                 onDismiss = { modalBottomSheetStateLive.postValue(false) }
                             ) {
-                                val sheetScroll = rememberScrollState()
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .watchRotaryScroll(sheetScroll)
-                                        .verticalScroll(sheetScroll)
                                         .padding(
                                             top = rootMetrics.roundTopPadding + 6.dp,
                                             bottom = rootMetrics.roundBottomPadding,
-                                            start = 10.dp,
-                                            end = 10.dp
+                                            start = 8.dp,
+                                            end = 8.dp
                                         )
                                 ) {
                                     bottomSheetContent?.invoke()
@@ -1032,7 +1031,7 @@ class MainActivity : FragmentActivity() {
                             ModalBottomSheet(
                                 onDismissRequest = { modalBottomSheetStateLive.postValue(false) },
                                 sheetState = sheetState,
-                                containerColor = Color(0xF5080808),
+                                containerColor = Color(0xFF000000),
                                 contentColor = Color.White
                             ) {
                                 bottomSheetContent?.invoke()
@@ -1049,17 +1048,14 @@ class MainActivity : FragmentActivity() {
                                     modalDialogCloseListenerLive.value = {}
                                 }
                             ) {
-                                val dlgScroll = rememberScrollState()
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .watchRotaryScroll(dlgScroll)
-                                        .verticalScroll(dlgScroll)
                                         .padding(
                                             top = rootMetrics.roundTopPadding + 6.dp,
                                             bottom = rootMetrics.roundBottomPadding,
-                                            start = 10.dp,
-                                            end = 10.dp
+                                            start = 8.dp,
+                                            end = 8.dp
                                         )
                                 ) {
                                     dialogContent?.invoke()
@@ -1088,7 +1084,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 if (rootMetrics.isWatch && currentScreen == Screen.MainNav && localLoadedState &&
-                    !showBottomSheet && !showDialog && !settingsShown && !quickSearchShown &&
+                    !showBottomSheet && !showDialog && !settingsShown && !quickSearchShown && !watchQuickToolsShown &&
                     webViewDialog == null && authWebViewRequest == null
                 ) {
                     val filterIcon by contentDependentActionIconLive.observeAsState(Icons.Rounded.FilterAlt)
@@ -1130,6 +1126,9 @@ class MainActivity : FragmentActivity() {
                                         quickSearchShown = true
                                     }
                                 }
+                            },
+                            onTitleClick = {
+                                watchQuickToolsShown = true
                             }
                         )
                         DropdownMenu(
@@ -1157,6 +1156,23 @@ class MainActivity : FragmentActivity() {
                             runCatching { navigateToNavSection(navController, section) }
                         },
                         modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+                if (rootMetrics.isWatch && watchQuickToolsShown) {
+                    val dataVer = DataService.dataVersion.intValue
+                    val todayKey = remember(context.isDemo) {
+                        (if (context.isDemo) demoScheduleDate else java.util.Date()).formatToDay()
+                    }
+                    val watchTodayEvents = remember(DataService.eventCalendar, todayKey, dataVer) {
+                        if (DataService.hasEventCalendar) {
+                            DataService.eventCalendar.filter {
+                                it.startAt.parseLongDateOrNull()?.formatToDay() == todayKey
+                            }
+                        } else emptyList()
+                    }
+                    WatchQuickToolsModal(
+                        dayEvents = watchTodayEvents,
+                        onDismiss = { watchQuickToolsShown = false }
                     )
                 }
                 if (rootMetrics.isRound && rootCustom.showWatchBezelTicks) {

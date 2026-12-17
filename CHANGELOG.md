@@ -1,5 +1,54 @@
 # Changelog
 
+## v9.0.0 (2026-12-17)
+
+### Android Core, Domain Engines & Home-Screen Widgets
+- Bumped Android release to `9.0.0` / `9.0.0-watch` (`versionCode = 190`, `archivesName = "myschool-clean-9.0.0"`).
+- Fixed `MarkListSubjectItem.currentPeriod` end-of-day boundary bug (now inclusive through `23:59:59.999` with `resolveCurrentPeriod` fallback to the latest period containing marks).
+- Fixed `StatusWidget` tap handler (launches `MainActivity`), added manual monochrome `ОБН` refresh button (`RefreshWidgetsAction`), filtered cancelled events, deduplicated rooms (`formatWidgetRoom`), and forced white `Chronometer`/`TextClock` `RemoteViews`.
+- Fixed `CustomizationPrefs` sanitization clamps (`liquidGlassOverflow` `0f..1.6f`, `weather.particleCount` `8..140`) and added configurable `@Keep` fields: `gpaFiveThreshold` (`4.50..4.90`), `gpaFourThreshold` (`3.50..3.90`), `bellPresetId`, `showUpcomingTestsCard`, and `showAttendanceCard`.
+- Expanded `DataService` and `DiarySyncWorker` homework sync range to `-7d..+14d`, expanded schedule sync to cover current and next week (`weeksAfter = 1`), added `contractId` extraction from child or profile so attendance/visits hydrate across both MES and MySchool MO, added locale-safe `computeWeekBounds` and thread-safe `AtomicInteger` completion, and hardened `LessonResponse`/`Details` for Gson null safety.
+- Added `BellPreset` profiles (`STANDARD_830`, `EARLY_800`, `SHORTENED_35`, `SECOND_SHIFT_1330`, `CUSTOM`) and reactive `bellsVersion` in `LocalNotesStore`.
+- Extended `GradeRadarEngine` with configurable thresholds, `roundGrade`, `computeOverallGpa`, cumulative weighted `computeMarkDynamics`, and `computePeriodComparison`.
+- Added `AcademicInsightsEngine` (`extractUpcomingTests` with post-review/cancelled filtering and `buildAttendanceSummary` merging turnstile visits with missed lessons across MES & MySchool MO).
+- Added `IcsExporter` for RFC 5545 `.ics` schedule export (UTC timestamps, CRLF, 75-byte folding, escaped fields) with `FileProvider` `cache/exports/` sharing (`res/xml/file_paths.xml`).
+- Added two monochrome Jetpack Glance home-screen widgets: `ScheduleWidget` (daily schedule with rooms and active highlight) and `GpaWidget` (overall GPA, active homework count, and Quarter GPA Radar), refreshed automatically via `WidgetUpdater.updateAllWidgets` in `DiarySyncWorker`.
+- Expanded JVM unit test suite in `CoreLogicTest.kt` (51 tests passing across both `phone` and `watch` flavors).
+
+### Android Phone & Tablet UI and Settings
+- Fixed critical Wear OS nested-scroll crash in `MainActivity` (`WatchFullScreenModal` now uses bounded containers so all `LazyColumn` sheets scroll cleanly) and hooked `WatchTopArcHeader.onTitleClick` + Dashboard Watch `"Меню"` pill to `WatchQuickToolsModal`.
+- Wired `FinalsScreen` as the 3rd monochrome tab (`Итоги`, icon-only Watch tab bar) in `MarksScreen` with period GPA comparison chips, delta, Year GPA, and `Все / Итоговые / Риск` filters; restored monochrome Period Selector pills in `MarksBySubject`.
+- Added zero-dependency Canvas `MarkDynamicsSparkline` (3.0/4.0/5.0 guides, dashed threshold line, `#E55353` risk/drop segments) in `SubjectCard`, `MarkCalculator`, and `PortfolioAnalyticsSheet`, and fixed unweighted GPA calculation in portfolio analytics.
+- Fixed `MarkCalculator` bug where tapping grade pills ignored selected mark weight; added `x1/x2/x3/x5` weights, Reset action, and synced rounding thresholds from `LocalAppCustomization`.
+- Added **Контрольные и тесты** card (with `#E55353` `Сегодня`/`Завтра` badges and tap-to-jump) and upgraded **Посещаемость** Bento card on `DashboardScreen`; surfaced **Посещаемость** and **Итоговые** on `ProfileScreen2` for both MES and MySchool MO, eliminating nested `MealDialog` crashes.
+- Upgraded `LessonSheetContent` and `DropletSpreadOverlay` to surface `lessonTopic`, `theme`, `additionalMaterials`, `isMissedLesson`, `control`, inline homework Done toggles, and local notes; added `КР`, `Н`, `Отменён`, `Замена` badges across schedule views; restyled `VisitsList`, `School`, `ClassInfo`, `PersonalData`, `Documents`, `ExamResults`, `NotificationsFeed`, and `Meal` to strict `#000000`/`#FFFFFF`/`#E55353` monochrome and cleaned up legacy naming.
+- Added Phone-only `.ics` schedule share action (`shareScheduleAsIcs`) in `ScheduleScreen` and settings.
+- Reorganized `SettingsDialog` into 4 clean sections (with 1-column Watch layout), deleted 4 dead/unwired switches in `AudioAndMotion`, replaced misleading WorkManager sync intervals with honest `15 / 30 / 60 / 120` min options, gated watch-only toggles to Wear OS builds, and added **Порог округления балла** (presets + fine sliders) and **Расписание звонков** (`BellPreset` + custom slot editor) in `Common`.
+
+### Wear OS Smart Watch Edition (`ru.myschool.clean.wear`)
+- Added **Watch Quick Tools Hub (`WatchQuickToolsModal`)**: round-safe 6-node circular radial wrist launcher with rotary crown stepping, synchronized bezel tick highlight, live center hub, alert badges, and 1-tap access to Chronograph, Grade Simulator, Focus Timer, Upcoming Tests, Attendance, and Bell Schedule (`BellPreset` switcher).
+- Upgraded `WatchRoundChrome`: added pure chord geometry clamping (`192dp-260dp` round screens), `WatchTopArcHeader.onTitleClick`, backdrop tap absorption, and throttled `CLOCK_TICK` rotary crown detent haptics.
+- Upgraded `WatchLessonChronograph`: fixed `[start, finish)` active boundary and cancelled-lesson filtering, added bell-schedule fallback + non-destructive wrist bell-mode override (`Уроки / 35м / 2 см / Звонки`), tap-to-toggle countdown vs live wall clock, next-class room chip, true-black AMOLED Ambient mode with anti-burn-in pixel shift (`1.5dp/min`), and silent 2-min + boundary haptic pulses.
+- Upgraded `WatchGradeSimulator`: added `x1 / x2 / x3 / x5` weights, tap-to-cycle GPA thresholds (`4.50 / 4.60 / 4.65 / 4.70`) synced with `LocalAppCustomization`, Undo + Reset, `DataService.dataVersion` observation, and fixed fractional fallback truncation.
+- Hardened `WatchPairingServer`, `WatchLoginScreen`, `WatchCompanionClient`, and `scripts/sync-watch-login.sh`: dynamic `BuildConfig.VERSION_NAME`, `SO_REUSEADDR`, spaced PIN support, JSON responses, live pairing status + ESIA retry, custom-port parsing + transient I/O retry, and crash-safe `hasWatchWebView()` guards.
+- Added dedicated `WatchLogicTest.kt` (6 test suites; 58 total JVM unit tests passing on `watch` flavor).
+
+### Electron Desktop (`Linux / Windows / macOS`)
+- Bumped Desktop packaging (`desktop/package.json`, `desktop/arch/PKGBUILD`, `desktop/src/index.html`) to `9.0.0`.
+- Fixed critical `auth:refresh` bug for MySchool MO (`authedu.mosreg.ru/v2/token/refresh`) using `GET` instead of `POST`, and added strict proxy host validation in `net:set-proxy` preventing Chromium proxy-rule injection while preserving `ALLOWED_API_HOSTS` SSRF allowlist and `escapeHtml()`.
+- Fixed Home `kpi-avg` to use weighted `subjectMarks` GPA consistently, immediate clock refresh after saving bells, in-place manual sync, `list` view selection highlight, weather sliders, inactive-tab `solar3d.js` overhead, and on-demand live week fetching beyond the initial `-14..+21d` cache window.
+- Upgraded subject marks fetch to `family/mobile/v1/subject_marks` (with `/short` fallback) to load periods, fixed marks, year marks, and class ranking; added visits/absences fetching and enriched demo data.
+- Added **Finals (`Итоги`)** quarter comparison subtab, interactive full-width monochrome **SVG Mark Dynamics Chart** (with target threshold line and tooltips) + per-subject mini SVG sparklines, **Attendance / Visits** panel in Tab 5 (`Фокус и визиты`) + Home summary, **Upcoming Control Works / Tests** radar + `КР`/`Н`/`Замена` badges, and upgraded **Weighted Grade Calculator** (`x1/x2/x3/x5`, `+5/+4/+3/+2`, Reset, custom threshold).
+- Added 4 **Bell Schedule Presets** (`08:30 / 08:00 / 35 мин / 2-я смена`) and safe `export:save-ics` Electron dialog **`.ics` Calendar Export** (Lessons, Profile, `Ctrl+K`).
+- Added **Layout Density** (`Стандартная / Компактная`), configurable GPA threshold (`4.50 / 4.60 / 4.65 / 4.70` + custom input), Home module toggles, **Keyboard Shortcuts Modal (`?`, `R`, `[`/`]`, `T`, `Space`, `1-6`, `Ctrl+K`, `Esc`)**, and 3D Solar System asteroid belt, smooth zoom/inertia, `Pause`/`Mono` toggles, simulated date HUD, and anti-overlap planet labels.
+
+### GitHub Presentation, Documentation & CI/CD
+- Added custom monochrome Nothing dot-matrix SVG hero banner (`docs/banner.svg`) and multi-platform architecture schematic (`docs/architecture.svg`).
+- Completely reworked `README.md` with platform support matrix, v9.0.0 feature breakdown, 1-click Wear OS pairing guide, desktop shortcuts table, architecture/security overview, and build commands.
+- Added `CONTRIBUTING.md`, `SECURITY.md`, `docs/ARCHITECTURE.md`, `docs/WATCH_PAIRING.md`, `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml`, and `.github/PULL_REQUEST_TEMPLATE.md`.
+- Upgraded `.github/workflows/android-ci.yml`: expanded zero-emoji gate to cover `docs/`, `scripts/`, `CONTRIBUTING.md`, `SECURITY.md`, `.svg`, `.sh`, and `PKGBUILD`; added `desktop-check` (`npm run check`) and `aapt2` Phone/Watch APK badging integrity checks.
+- Hardened `.github/workflows/desktop-release.yml`: updated default release tag to `v9.0.0`, added per-platform `workflow_dispatch` selector (`all / linux / windows / macos`), job timeouts, artifact presence checks, and pinned `macos-build` to `macos-15` with `continue-on-error: true` to insulate releases from hosted macOS arm64 runner capacity timeouts.
+
 ## v8.1.0 (2026-12-16)
 
 ### Wear OS Smart Watch Edition (`ru.myschool.clean.wear`)
@@ -13,7 +62,7 @@
 
 ### 1-Click Phone & Desktop Watch Pairing
 - Added local LAN auto-discovery (`GET /ping` on port `8788`) and private-LAN IPv4 validation in `WatchPairingServer`, `WatchCompanionClient`, and Desktop IPC (`watch:discover` / `watch:pair`).
-- Added **«Смарт-часы Wear OS»** 1-click pairing panel in Android Phone (`Настройки → Сеть и фон`) and Desktop (`Настройки → Часы Wear OS`), plus [scripts/sync-watch-login.sh](scripts/sync-watch-login.sh) for ADB sync.
+- Added **«Смарт-часы Wear OS»** 1-click pairing panel in Android Phone (`Настройки -> Сеть и фон`) and Desktop (`Настройки -> Часы Wear OS`), plus [scripts/sync-watch-login.sh](scripts/sync-watch-login.sh) for ADB sync.
 
 ### CI & Documentation
 - Upgraded `.github/workflows/android-ci.yml` to build and test both `phone` and `watch` flavors.

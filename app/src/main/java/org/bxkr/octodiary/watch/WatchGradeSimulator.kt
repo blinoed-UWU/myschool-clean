@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bxkr.octodiary.DataService
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import java.util.Locale
 import kotlin.math.ceil
@@ -50,16 +52,49 @@ data class SimulatedGradeResult(
     val delta: Double,
     val nextTarget: Double,
     val neededFivesForTarget: Int,
+    val targetGrade: Int = if (nextTarget >= 4.0) 5 else 4,
+    val neededMarkWeight: Int = 1,
 )
 
+private val WATCH_GRADE_WEIGHTS = listOf(1, 2, 3, 5)
+private val WATCH_TARGET_THRESHOLDS = listOf(4.50, 4.60, 4.65, 4.70)
+
 /**
- * Pure weighted grade calculator for Wear OS & Phone:
- * [existingMarks] contains (markValue, weight) pairs; [hypotheticalMarks] assumes weight 1.
+ * Backward-compatible pure weighted grade calculator for Wear OS & Phone:
+ * [existingMarks] contains (markValue, weight) pairs; [hypotheticalMarks] assumes weight 1
+ * with classic 3.50 / 4.50 rounding boundaries.
  */
 fun simulateWeightedAverage(
     existingMarks: List<Pair<Int, Int>>,
     hypotheticalMarks: List<Int>,
 ): SimulatedGradeResult {
+    return simulateWeightedAverageWeighted(
+        existingMarks = existingMarks,
+        hypotheticalWeightedMarks = hypotheticalMarks.map { it to 1 },
+        fiveThreshold = 4.50,
+        fourThreshold = 3.50,
+        neededMarkWeight = 1,
+        fallbackAverage = null,
+    )
+}
+
+/**
+ * Upgraded weighted grade simulator supporting mark weights (`x1 / x2 / x3 / x5`),
+ * customizable GPA rounding thresholds (`fiveThreshold` e.g. 4.50/4.60/4.65/4.70, `fourThreshold`),
+ * and exact fractional [fallbackAverage] when a subject period only exposes an average string.
+ */
+fun simulateWeightedAverageWeighted(
+    existingMarks: List<Pair<Int, Int>>,
+    hypotheticalWeightedMarks: List<Pair<Int, Int>>,
+    fiveThreshold: Double = 4.65,
+    fourThreshold: Double = 3.65,
+    neededMarkWeight: Int = 1,
+    fallbackAverage: Double? = null,
+): SimulatedGradeResult {
+    val safeFive = fiveThreshold.coerceIn(4.50, 4.95)
+    val safeFour = fourThreshold.coerceIn(3.50, 3.95)
+    val safeWeight = neededMarkWeight.coerceIn(1, 10)
+
     var baseSum = 0.0
     var baseWeight = 0.0
     existingMarks.forEach { (v, w) ->
@@ -68,30 +103,39 @@ fun simulateWeightedAverage(
             baseWeight += w
         }
     }
+    if (baseWeight <= 0.0 && fallbackAverage != null && fallbackAverage.isFinite() && fallbackAverage in 1.0..5.0) {
+        baseSum = fallbackAverage
+        baseWeight = 1.0
+    }
     val currentAvg = if (baseWeight > 0.0) baseSum / baseWeight else 0.0
 
     var simSum = baseSum
     var simWeight = baseWeight
-    hypotheticalMarks.forEach { v ->
-        if (v in 1..5) {
-            simSum += v
-            simWeight += 1.0
+    hypotheticalWeightedMarks.forEach { (v, w) ->
+        if (v in 1..5 && w > 0) {
+            simSum += v * w
+            simWeight += w
         }
     }
     val projectedAvg = if (simWeight > 0.0) simSum / simWeight else 0.0
     val delta = projectedAvg - currentAvg
 
-    val nextTarget = when {
-        projectedAvg < 3.5 -> 3.5
-        projectedAvg < 4.5 -> 4.5
-        else -> 5.0
+    val eps = 1e-9
+    val (targetGrade, nextTarget) = when {
+        projectedAvg + eps < safeFour -> 4 to safeFour
+        projectedAvg + eps < safeFive -> 5 to safeFive
+        else -> 5 to 5.0
     }
-    val needed = if (simWeight <= 0.0 || projectedAvg >= nextTarget || nextTarget >= 5.0) {
+
+    val needed = if (simWeight <= 0.0 || projectedAvg + eps >= nextTarget || nextTarget >= 5.0) {
         0
     } else {
-        // (simSum + 5*n) / (simWeight + n) >= nextTarget => n >= (nextTarget * simWeight - simSum) / (5 - nextTarget)
-        val raw = (nextTarget * simWeight - simSum) / (5.0 - nextTarget)
-        ceil(raw).toInt().coerceAtLeast(1)
+        // (simSum + 5*w*n) / (simWeight + w*n) >= nextTarget
+        val denom = safeWeight.toDouble() * (5.0 - nextTarget)
+        if (denom <= 1e-9) 0 else {
+            val raw = (nextTarget * simWeight - simSum) / denom
+            ceil(raw - eps).toInt().coerceAtLeast(1)
+        }
     }
 
     return SimulatedGradeResult(
@@ -100,6 +144,8 @@ fun simulateWeightedAverage(
         delta = delta,
         nextTarget = nextTarget,
         neededFivesForTarget = needed,
+        targetGrade = targetGrade,
+        neededMarkWeight = safeWeight,
     )
 }
 
@@ -107,9 +153,15 @@ fun simulateWeightedAverage(
 fun WatchGradeSimulatorModal(
     initialSubjectId: Long? = null,
     onDismiss: () -> Unit,
+    defaultFiveThreshold: Double? = null,
+    defaultFourThreshold: Double? = null,
 ) {
     val metrics = LocalAdaptiveMetrics.current
-    val subjects = remember(DataService.marksSubject) {
+    val custom = LocalAppCustomization.current
+    val resolvedDefaultFive = (defaultFiveThreshold ?: custom.gpaFiveThreshold).coerceIn(4.50, 4.90)
+    val resolvedDefaultFour = (defaultFourThreshold ?: custom.gpaFourThreshold).coerceIn(3.50, 3.90)
+    val dataVersion = DataService.dataVersion.intValue
+    val subjects = remember(DataService.marksSubject, dataVersion) {
         if (DataService.hasMarksSubject) {
             DataService.marksSubject.filter { it.currentPeriod != null }
         } else emptyList()
@@ -119,24 +171,39 @@ fun WatchGradeSimulatorModal(
         else subjects.indexOfFirst { it.subjectId == initialSubjectId }.coerceAtLeast(0)
     }
     var subjectIdx by remember(subjects.size) { mutableIntStateOf(initialIdx) }
-    val addedMarks = remember { mutableStateListOf<Int>() }
+    var selectedWeight by remember { mutableIntStateOf(1) }
+    var fiveThreshold by remember(resolvedDefaultFive) {
+        mutableDoubleStateOf(resolvedDefaultFive)
+    }
+    val fourThreshold = remember(fiveThreshold, resolvedDefaultFive, resolvedDefaultFour) {
+        val deltaFromDefault = fiveThreshold - resolvedDefaultFive
+        (resolvedDefaultFour + deltaFromDefault).coerceIn(3.50, 3.90)
+    }
+    val addedMarks = remember { mutableStateListOf<Pair<Int, Int>>() }
     val scrollState = rememberScrollState()
 
-    val activeSubject = subjects.getOrNull(subjectIdx)
-    val existingPairs = remember(activeSubject) {
+    val safeSubjectIdx = subjectIdx.coerceIn(0, (subjects.size - 1).coerceAtLeast(0))
+    val activeSubject = subjects.getOrNull(safeSubjectIdx)
+    val existingPairs = remember(activeSubject, dataVersion) {
         val marks = activeSubject?.currentPeriod?.marks.orEmpty()
-        val parsed = marks.mapNotNull { m ->
-            val v = m.value.toIntOrNull() ?: return@mapNotNull null
+        marks.mapNotNull { m ->
+            val v = m.value.trim().toIntOrNull() ?: return@mapNotNull null
             val w = m.weight.coerceAtLeast(1)
             v to w
         }
-        if (parsed.isNotEmpty()) parsed else {
-            val avg = activeSubject?.currentPeriod?.value?.toDoubleOrNull()
-            if (avg != null) listOf(avg.toInt().coerceIn(2, 5) to 1) else emptyList()
-        }
     }
-    val result = remember(existingPairs, addedMarks.toList()) {
-        simulateWeightedAverage(existingPairs, addedMarks.toList())
+    val fallbackAverage = remember(activeSubject, dataVersion) {
+        activeSubject?.currentPeriod?.value?.trim()?.replace(',', '.')?.toDoubleOrNull()
+    }
+    val result = remember(existingPairs, fallbackAverage, addedMarks.toList(), selectedWeight, fiveThreshold, fourThreshold) {
+        simulateWeightedAverageWeighted(
+            existingMarks = existingPairs,
+            hypotheticalWeightedMarks = addedMarks.toList(),
+            fiveThreshold = fiveThreshold,
+            fourThreshold = fourThreshold,
+            neededMarkWeight = selectedWeight,
+            fallbackAverage = fallbackAverage,
+        )
     }
 
     WatchFullScreenModal(
@@ -152,12 +219,12 @@ fun WatchGradeSimulatorModal(
                     PaddingValues(
                         top = metrics.roundTopPadding + 4.dp,
                         bottom = metrics.roundBottomPadding,
-                        start = 14.dp,
-                        end = 14.dp
+                        start = 15.dp,
+                        end = 15.dp
                     )
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (subjects.isEmpty()) {
                 Spacer(Modifier.height(20.dp))
@@ -181,7 +248,7 @@ fun WatchGradeSimulatorModal(
                             .background(Color(0xFF141414))
                             .border(0.75.dp, Color(0xFF2E2E2E), CircleShape)
                             .clickable {
-                                subjectIdx = if (subjectIdx == 0) subjects.lastIndex else subjectIdx - 1
+                                subjectIdx = if (safeSubjectIdx == 0) subjects.lastIndex else safeSubjectIdx - 1
                                 addedMarks.clear()
                             },
                         contentAlignment = Alignment.Center
@@ -214,7 +281,7 @@ fun WatchGradeSimulatorModal(
                             .background(Color(0xFF141414))
                             .border(0.75.dp, Color(0xFF2E2E2E), CircleShape)
                             .clickable {
-                                subjectIdx = (subjectIdx + 1) % subjects.size
+                                subjectIdx = (safeSubjectIdx + 1) % subjects.size
                                 addedMarks.clear()
                             },
                         contentAlignment = Alignment.Center
@@ -228,25 +295,41 @@ fun WatchGradeSimulatorModal(
                     }
                 }
 
-                // Live simulated average box
+                // Live simulated average card
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF0E0E0E))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
-                        .padding(vertical = 8.dp, horizontal = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .border(
+                            0.75.dp,
+                            if (result.projectedAvg > 0.0 && result.projectedAvg < fourThreshold) {
+                                Color(0xFFE55353).copy(alpha = 0.65f)
+                            } else {
+                                Color.White.copy(alpha = 0.22f)
+                            },
+                            RoundedCornerShape(16.dp)
+                        )
+                        .padding(vertical = 7.dp, horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     val deltaSign = if (result.delta >= 0) "+" else ""
                     Text(
                         text = String.format(Locale.US, "%.2f", result.projectedAvg),
-                        color = Color.White,
-                        fontSize = 24.sp,
+                        color = if (result.projectedAvg > 0.0 && result.projectedAvg < fourThreshold) {
+                            Color(0xFFE55353)
+                        } else {
+                            Color.White
+                        },
+                        fontSize = 23.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
                     if (addedMarks.isNotEmpty()) {
+                        val addedPreview = addedMarks.joinToString(",") { (v, w) ->
+                            if (w > 1) "${v}x$w" else "$v"
+                        }
                         Text(
                             text = String.format(
                                 Locale.US,
@@ -254,53 +337,111 @@ fun WatchGradeSimulatorModal(
                                 result.currentAvg,
                                 deltaSign,
                                 result.delta,
-                                addedMarks.joinToString(",")
+                                addedPreview
                             ),
                             color = if (result.delta < 0) Color(0xFFE55353) else Color.White.copy(alpha = 0.72f),
-                            fontSize = 9.sp,
+                            fontSize = 8.5.sp,
                             fontFamily = FontFamily.Monospace,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    // Tap target pill to cycle rounding threshold (4.50 / 4.60 / 4.65 / 4.70)
                     val targetHint = if (result.neededFivesForTarget > 0) {
+                        val weightSuffix = if (selectedWeight > 1) " (x$selectedWeight)" else ""
                         String.format(
                             Locale.US,
-                            "До %.2f: нужно %d пят.",
+                            "До %.2f: +%d пят.%s",
                             result.nextTarget,
-                            result.neededFivesForTarget
+                            result.neededFivesForTarget,
+                            weightSuffix
                         )
                     } else {
-                        "Цель 4.50+ достигнута"
+                        String.format(Locale.US, "Цель %.2f+ достигнута", fiveThreshold)
                     }
-                    Text(
-                        text = targetHint,
-                        color = Color.White.copy(alpha = 0.62f),
-                        fontSize = 9.sp,
-                        textAlign = TextAlign.Center
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF161616))
+                            .clickable {
+                                val nextIdx = (WATCH_TARGET_THRESHOLDS.indexOfFirst {
+                                    kotlin.math.abs(it - fiveThreshold) < 0.01
+                                } + 1) % WATCH_TARGET_THRESHOLDS.size
+                                fiveThreshold = WATCH_TARGET_THRESHOLDS[nextIdx]
+                            }
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = targetHint,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 8.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
+                    }
                 }
 
-                // +5 / +4 / +3 / +2 tactile pills
+                // Weight selector pills: x1 / x2 / x3 / x5
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    WATCH_GRADE_WEIGHTS.forEach { weight ->
+                        val active = weight == selectedWeight
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) Color.White else Color(0xFF121212))
+                                .border(
+                                    0.75.dp,
+                                    if (active) Color.White else Color.White.copy(alpha = 0.24f),
+                                    RoundedCornerShape(50)
+                                )
+                                .clickable { selectedWeight = weight }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "x$weight",
+                                color = if (active) Color.Black else Color.White.copy(alpha = 0.80f),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+
+                // +5 / +4 / +3 / +2 tactile circular pills
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf(5, 4, 3, 2).forEach { mark ->
+                        val isLow = mark == 2
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(33.dp)
                                 .clip(CircleShape)
                                 .background(if (mark == 5) Color.White else Color(0xFF141414))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                .border(
+                                    0.75.dp,
+                                    if (isLow) Color(0xFFE55353).copy(alpha = 0.65f) else Color.White.copy(alpha = 0.35f),
+                                    CircleShape
+                                )
                                 .clickable {
-                                    if (addedMarks.size < 12) addedMarks.add(mark)
+                                    if (addedMarks.size < 12) addedMarks.add(mark to selectedWeight)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "+$mark",
-                                color = if (mark == 5) Color.Black else Color.White,
+                                color = when {
+                                    mark == 5 -> Color.Black
+                                    isLow -> Color(0xFFE55353)
+                                    else -> Color.White
+                                },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
@@ -310,20 +451,42 @@ fun WatchGradeSimulatorModal(
                 }
 
                 if (addedMarks.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF141414))
-                            .border(0.75.dp, Color(0xFF323232), RoundedCornerShape(50))
-                            .clickable { addedMarks.clear() }
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Сброс",
-                            color = Color.White.copy(alpha = 0.80f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF141414))
+                                .border(0.75.dp, Color(0xFF323232), RoundedCornerShape(50))
+                                .clickable {
+                                    if (addedMarks.isNotEmpty()) addedMarks.removeAt(addedMarks.lastIndex)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Назад",
+                                color = Color.White.copy(alpha = 0.80f),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF141414))
+                                .border(0.75.dp, Color(0xFF323232), RoundedCornerShape(50))
+                                .clickable { addedMarks.clear() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "Сброс",
+                                color = Color.White.copy(alpha = 0.80f),
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }

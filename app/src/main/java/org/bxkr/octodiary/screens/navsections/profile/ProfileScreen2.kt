@@ -2,18 +2,10 @@ package org.bxkr.octodiary.screens.navsections.profile
 
 import android.annotation.SuppressLint
 import android.net.Uri
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.MenuBook
@@ -51,18 +44,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,10 +67,12 @@ import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.Diary
+import org.bxkr.octodiary.FeaturePrefs
 import org.bxkr.octodiary.NavSection
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.baseEnqueueOrNull
+import org.bxkr.octodiary.domain.GradeRadarEngine
 import org.bxkr.octodiary.fullName
 import org.bxkr.octodiary.launchPickerLive
 import org.bxkr.octodiary.launchUrlLive
@@ -84,9 +82,13 @@ import org.bxkr.octodiary.modalDialogContentLive
 import org.bxkr.octodiary.modalDialogStateLive
 import org.bxkr.octodiary.models.profile.Children
 import org.bxkr.octodiary.navControllerLive
+import org.bxkr.octodiary.navigateToNavSection
 import org.bxkr.octodiary.network.NetworkService
 import org.bxkr.octodiary.screens.navsections.dashboard.RankingList
+import org.bxkr.octodiary.screens.navsections.dashboard.VisitsList
+import org.bxkr.octodiary.screens.navsections.marks.FinalsScreen
 import org.bxkr.octodiary.screens.navsections.profile.meal.MealDialog
+import org.bxkr.octodiary.showFilterLive
 import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.KineticLetterText
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
@@ -107,6 +109,8 @@ fun ProfileScreen2() {
         ?: return
     val watchMetrics = LocalAdaptiveMetrics.current
     val scrollState = rememberScrollState()
+    var showMealOverlay by remember { mutableStateOf(false) }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -118,8 +122,18 @@ fun ProfileScreen2() {
             )
     ) {
         ShortProfileInfo(child)
-        QuickCosmicStatsRow(child)
-        Cards()
+        QuickProfileStatsRow(child)
+        Cards(onOpenMeal = {
+            if (DataService.subsystem == Diary.MES) {
+                showMealOverlay = true
+            } else {
+                launchUrlLive.postValue(Uri.parse(NetworkService.MySchoolAPIConfig.FOOD_URI))
+            }
+        })
+    }
+
+    if (showMealOverlay) {
+        MealDialog(onDismiss = { showMealOverlay = false })
     }
 }
 
@@ -129,6 +143,8 @@ fun ProfileScreen2() {
 private fun ShortProfileInfo(child: Children) {
     val trigger = avatarTriggerLive.observeAsState()
     val glow = LocalAmoledGlow.current
+    val metrics = LocalAdaptiveMetrics.current
+    val isWatch = metrics.isWatch
 
     val onAvatarClick = {
         avatarLoadingLive.value = false
@@ -150,7 +166,7 @@ private fun ShortProfileInfo(child: Children) {
                         Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        CircularProgressIndicator(color = glow.waterSurface)
+                        CircularProgressIndicator(color = Color.White)
                     }
                 }
                 AnimatedVisibility(!loading) {
@@ -201,7 +217,7 @@ private fun ShortProfileInfo(child: Children) {
                                     }
                                 }
                             ) {
-                                Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                                Text(stringResource(R.string.delete), color = Color(0xFFE55353))
                             }
                         }
                     }
@@ -226,27 +242,33 @@ private fun ShortProfileInfo(child: Children) {
     LiquidGlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = if (isWatch) 10.dp else 14.dp, vertical = if (isWatch) 4.dp else 8.dp),
         accentGlow = glow.waterSurface,
-        contentPadding = PaddingValues(16.dp)
+        contentPadding = PaddingValues(if (isWatch) 10.dp else 16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .padding(end = 16.dp)
-                    .size(76.dp),
+                    .padding(end = if (isWatch) 10.dp else 16.dp)
+                    .size(if (isWatch) 46.dp else 76.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(Modifier.fillMaxSize()) {
                     if (size.minDimension <= 1f) return@Canvas
                     drawCircle(
                         brush = Brush.sweepGradient(
-                            listOf(glow.waterSurface.copy(alpha = 0.45f), Color.White.copy(alpha = 0.65f), glow.tertiaryGlow.copy(alpha = 0.35f), glow.waterSurface.copy(alpha = 0.45f))
+                            listOf(
+                                Color.White.copy(alpha = 0.25f),
+                                Color.White.copy(alpha = 0.65f),
+                                Color.White.copy(alpha = 0.20f),
+                                Color.White.copy(alpha = 0.25f)
+                            )
                         ),
                         radius = size.minDimension * 0.48f,
-                        style = Stroke(width = 2.0f)
+                        style = Stroke(width = 1.8f)
                     )
                 }
+                val imgSize = if (isWatch) 38.dp else 64.dp
                 AnimatedContent(trigger.value, label = "avatar_anim") {
                     val avatars = if (DataService.hasAvatars) DataService.avatars else emptyList()
                     if (avatars.isNotEmpty()) {
@@ -255,8 +277,8 @@ private fun ShortProfileInfo(child: Children) {
                             stringResource(R.string.avatar),
                             Modifier
                                 .clip(CircleShape)
-                                .clickable { onAvatarClick() }
-                                .size(64.dp),
+                                .clickable(enabled = !isWatch) { onAvatarClick() }
+                                .size(imgSize),
                             contentScale = ContentScale.Crop
                         )
                     } else {
@@ -264,9 +286,9 @@ private fun ShortProfileInfo(child: Children) {
                             painter = painterResource(R.drawable.ic_app_crest_round),
                             contentDescription = stringResource(R.string.app_name),
                             modifier = Modifier
-                                .size(64.dp)
+                                .size(imgSize)
                                 .clip(CircleShape)
-                                .clickable { onAvatarClick() },
+                                .clickable(enabled = !isWatch) { onAvatarClick() },
                             contentScale = ContentScale.Crop
                         )
                     }
@@ -274,25 +296,25 @@ private fun ShortProfileInfo(child: Children) {
             }
             Column(Modifier.weight(1f)) {
                 KineticLetterText(
-                    text = fullName(child.lastName, child.firstName, child.middleName),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = if (isWatch) "${child.firstName} ${child.lastName}" else fullName(child.lastName, child.firstName, child.middleName),
+                    style = if (isWatch) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     triggerKey = child.contingentGuid
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = child.school.shortName,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 2,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = if (isWatch) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
                 LiquidGlassPill(
                     selected = true,
                     accentGlow = glow.primaryGlow,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp),
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
                     onClick = { openBottomSheet { ClassInfo() } }
                 ) {
                     Text(
@@ -306,162 +328,261 @@ private fun ShortProfileInfo(child: Children) {
 }
 
 @Composable
-private fun QuickCosmicStatsRow(child: Children) {
-    val glow = LocalAmoledGlow.current
-    val gpa = remember(DataService.hasMarksSubject, DataService.marksSubject) {
+private fun QuickProfileStatsRow(child: Children) {
+    val metrics = LocalAdaptiveMetrics.current
+    val dataVersion = DataService.dataVersion.intValue
+    val gpa = remember(DataService.hasMarksSubject, DataService.marksSubject, dataVersion) {
         if (!DataService.hasMarksSubject) null
-        else {
-            val avgs = DataService.marksSubject.mapNotNull {
-                (it.currentPeriod?.value ?: it.average).toFloatOrNull()?.takeIf { v -> v > 0f }
-            }
-            if (avgs.isEmpty()) null else String.format(Locale.US, "%.2f", avgs.average().toFloat())
+        else GradeRadarEngine.computeOverallGpa(DataService.marksSubject)?.let {
+            String.format(Locale.US, "%.2f", it)
         }
     }
-    val rank = remember(DataService.hasRanking, DataService.ranking, child.contingentGuid) {
+    val rank = remember(DataService.hasRanking, DataService.ranking, child.contingentGuid, dataVersion) {
         if (DataService.hasRanking) {
             DataService.ranking.firstOrNull { it.personId == child.contingentGuid }?.rank?.rankPlace
         } else null
     }
-    val activeHw = remember(DataService.hasHomeworks, DataService.homeworks) {
+    val activeHw = remember(DataService.hasHomeworks, DataService.homeworks, dataVersion) {
         if (DataService.hasHomeworks) DataService.homeworks.count { !it.isDone } else 0
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = if (metrics.isWatch) 10.dp else 14.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (metrics.isWatch) 5.dp else 8.dp)
     ) {
         LiquidGlassCard(
             modifier = Modifier.weight(1f),
-            accentGlow = glow.waterSurface,
             sound = CosmicSound.CosmicChime,
-            contentPadding = PaddingValues(10.dp),
+            contentPadding = PaddingValues(if (metrics.isWatch) 7.dp else 10.dp),
             onClick = { openBottomSheet { PortfolioAnalyticsSheet() } }
         ) {
-            Text(gpa ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = glow.waterSurface)
-            Text(stringResource(R.string.overall_gpa), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+            Text(
+                gpa ?: "—",
+                style = (if (metrics.isWatch) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium).copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+            Text(
+                stringResource(R.string.overall_gpa),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (rank != null) {
+            LiquidGlassCard(
+                modifier = Modifier.weight(1f),
+                sound = CosmicSound.StarChime,
+                contentPadding = PaddingValues(if (metrics.isWatch) 7.dp else 10.dp),
+                onClick = { openBottomSheet { RankingList() } }
+            ) {
+                Text(
+                    "#$rank",
+                    style = (if (metrics.isWatch) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium).copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+                Text(
+                    stringResource(R.string.rating),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         LiquidGlassCard(
             modifier = Modifier.weight(1f),
-            accentGlow = Color.White,
             sound = CosmicSound.StarChime,
-            contentPadding = PaddingValues(10.dp),
-            onClick = { openBottomSheet { RankingList() } }
+            contentPadding = PaddingValues(if (metrics.isWatch) 7.dp else 10.dp),
+            onClick = {
+                showFilterLive.postValue(true)
+                navControllerLive.value?.let { navigateToNavSection(it, NavSection.Homeworks) }
+            }
         ) {
-            Text("#${rank ?: "?"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
-            Text(stringResource(R.string.rating), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
-        }
-        LiquidGlassCard(
-            modifier = Modifier.weight(1f),
-            accentGlow = glow.tertiaryGlow,
-            sound = CosmicSound.StarChime,
-            contentPadding = PaddingValues(10.dp),
-            onClick = { navControllerLive.value?.navigate(NavSection.Homeworks.route) }
-        ) {
-            Text(activeHw.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = glow.tertiaryGlow)
-            Text(stringResource(R.string.hw_status_active), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f))
+            Text(
+                activeHw.toString(),
+                style = (if (metrics.isWatch) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium).copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+            Text(
+                stringResource(R.string.hw_status_active),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 private data class BentoProfileItem(
     val titleRes: Int,
+    val subtitle: String? = null,
     val icon: ImageVector,
-    val accent: Color,
     val onClick: () -> Unit,
 )
 
 @Composable
-private fun Cards() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val featureConfig by org.bxkr.octodiary.FeaturePrefs.state(context).collectAsState()
-    val is77 = remember { DataService.subsystem == Diary.MES }
+private fun Cards(onOpenMeal: () -> Unit) {
+    val context = LocalContext.current
+    val featureConfig by FeaturePrefs.state(context).collectAsState()
+    val metrics = LocalAdaptiveMetrics.current
+    val dataVersion = DataService.dataVersion.intValue
+    val is77 = remember(DataService.subsystem) { DataService.subsystem == Diary.MES }
 
-    val items = buildList {
-        add(BentoProfileItem(R.string.personal_data, Icons.Rounded.Person, Color.White) { openBottomSheet { PersonalData() } })
-        add(BentoProfileItem(R.string.class_label, Icons.Rounded.Group, Color.White) { openBottomSheet { ClassInfo() } })
-        add(BentoProfileItem(R.string.school_and_teachers, Icons.Rounded.School, Color.White) { openBottomSheet { School() } })
-        add(BentoProfileItem(R.string.portfolio_and_analytics, Icons.Rounded.BarChart, Color.White) { openBottomSheet { PortfolioAnalyticsSheet() } })
-        add(BentoProfileItem(R.string.curriculum_title, Icons.Rounded.MenuBook, Color.White) { openBottomSheet { CurriculumSheet() } })
-        if (featureConfig.showModuleHolidays) {
-            add(BentoProfileItem(R.string.periods_and_holidays, Icons.Rounded.CalendarMonth, Color.White) { openBottomSheet { PeriodsAndHolidaysSheet() } })
-        }
-        if (featureConfig.showModuleExams && isExamsNotEmpty()) {
-            add(BentoProfileItem(R.string.exam_results, Icons.Rounded.Grade, Color.White) { openBottomSheet { ExamResults() } })
-        }
-        if (featureConfig.showModuleMeals && is77) {
-            add(BentoProfileItem(R.string.wallet, Icons.Rounded.Wallet, Color.White) { openBottomSheet { Wallet() } })
-        }
-        if (featureConfig.showModuleMeals) {
-            add(BentoProfileItem(R.string.meal, Icons.Rounded.Restaurant, Color.White, ::mealOnClick))
-        }
-        add(BentoProfileItem(R.string.documents, Icons.Rounded.Description, Color.White) { openBottomSheet { Documents() } })
+    val balanceSubtitle = remember(DataService.hasMealBalance, DataService.mealBalance, dataVersion, is77) {
+        if (is77 && DataService.hasMealBalance) {
+            val kopeks = DataService.mealBalance.balance.toLong()
+            if (kopeks % 100L == 0L) "${kopeks / 100L} ₽"
+            else String.format(Locale.US, "%.2f ₽", kopeks / 100.0)
+        } else null
     }
 
+    val items = buildList<BentoProfileItem> {
+        add(BentoProfileItem(R.string.personal_data, null, Icons.Rounded.Person) { openBottomSheet { PersonalData() } })
+        add(BentoProfileItem(R.string.class_label, null, Icons.Rounded.Group) { openBottomSheet { ClassInfo() } })
+        add(BentoProfileItem(R.string.school_and_teachers, null, Icons.Rounded.School) { openBottomSheet { School() } })
+        add(BentoProfileItem(R.string.portfolio_and_analytics, null, Icons.Rounded.BarChart) { openBottomSheet { PortfolioAnalyticsSheet() } })
+        if (featureConfig.showModuleVisits) {
+            add(BentoProfileItem(R.string.attendance_title, null, Icons.Rounded.DirectionsWalk) { openBottomSheet { VisitsList() } })
+        }
+        add(BentoProfileItem(R.string.finals, null, Icons.Rounded.FactCheck) { openBottomSheet { FinalsScreen() } })
+        add(BentoProfileItem(R.string.curriculum_title, null, Icons.Rounded.MenuBook) { openBottomSheet { CurriculumSheet() } })
+        if (featureConfig.showModuleHolidays) {
+            add(BentoProfileItem(R.string.periods_and_holidays, null, Icons.Rounded.CalendarMonth) { openBottomSheet { PeriodsAndHolidaysSheet() } })
+        }
+        if (featureConfig.showModuleExams && isExamsNotEmpty()) {
+            add(BentoProfileItem(R.string.exam_results, null, Icons.Rounded.Grade) { openBottomSheet { ExamResults() } })
+        }
+        if (featureConfig.showModuleMeals && is77) {
+            add(BentoProfileItem(R.string.wallet, balanceSubtitle, Icons.Rounded.Wallet) { openBottomSheet { Wallet() } })
+        }
+        if (featureConfig.showModuleMeals) {
+            add(BentoProfileItem(R.string.meal, balanceSubtitle, Icons.Rounded.Restaurant, onOpenMeal))
+        }
+        add(BentoProfileItem(R.string.documents, null, Icons.Rounded.Description) { openBottomSheet { Documents() } })
+    }
+
+    val columns = if (metrics.isWatch) 1 else 2
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = if (metrics.isWatch) 10.dp else 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (metrics.isWatch) 7.dp else 10.dp)
     ) {
-        items.chunked(2).forEachIndexed { rowIdx, pair ->
+        items.chunked(columns).forEachIndexed { rowIdx, group ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                pair.forEachIndexed { colIdx, item ->
+                group.forEachIndexed { colIdx, item ->
                     OrganicAppear(
                         visible = true,
-                        index = rowIdx * 2 + colIdx,
+                        index = (rowIdx * columns + colIdx).coerceAtMost(8),
                         modifier = Modifier.weight(1f)
                     ) {
-                        LiquidGlassCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(98.dp),
-                            shape = RoundedCornerShape(22.dp),
-                            accentGlow = item.accent,
-                            sound = CosmicSound.WaterDrop,
-                            contentPadding = PaddingValues(14.dp),
-                            onClick = item.onClick
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.SpaceBetween
+                        if (metrics.isWatch) {
+                            LiquidGlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                sound = CosmicSound.WaterDrop,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                onClick = item.onClick
                             ) {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = stringResource(item.titleRes),
-                                    tint = item.accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = stringResource(item.titleRes),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = stringResource(item.titleRes),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(item.titleRes),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (!item.subtitle.isNullOrBlank()) {
+                                        Text(
+                                            text = item.subtitle,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = Color.White.copy(alpha = 0.72f)
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            LiquidGlassCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(98.dp),
+                                shape = RoundedCornerShape(20.dp),
+                                sound = CosmicSound.WaterDrop,
+                                contentPadding = PaddingValues(14.dp),
+                                onClick = item.onClick
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = item.icon,
+                                            contentDescription = stringResource(item.titleRes),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        if (!item.subtitle.isNullOrBlank()) {
+                                            Text(
+                                                text = item.subtitle,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                                color = Color.White.copy(alpha = 0.72f)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(item.titleRes),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                if (pair.size == 1) {
+                if (columns == 2 && group.size == 1) {
                     Spacer(Modifier.weight(1f))
                 }
             }
         }
-    }
-}
-
-private fun mealOnClick() {
-    if (DataService.subsystem == Diary.MES) {
-        modalDialogContentLive.value = { MealDialog() }
-        modalDialogStateLive.postValue(true)
-    } else {
-        launchUrlLive.postValue(Uri.parse(NetworkService.MySchoolAPIConfig.FOOD_URI))
     }
 }
 

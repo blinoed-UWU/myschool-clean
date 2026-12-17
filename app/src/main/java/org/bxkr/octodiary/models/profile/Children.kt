@@ -14,6 +14,8 @@ data class Children(
     val classUnitId: Long,
     @SerializedName("contingent_guid")
     val contingentGuid: String,
+    @SerializedName("contract_id")
+    val contractId: Any? = null,
     @SerializedName("email")
     val email: Any?,
     @SerializedName("enrollment_date")

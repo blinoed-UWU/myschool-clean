@@ -1,4 +1,6 @@
 (function () {
+  const TEST_KEYWORDS_RE = /(контрольн|проверочн|самостоятельн|диктант|зач[её]т|тест(?:ирован|\b)|лабораторн|сочинен|изложен|мцко\b|диагностик|впр\b|огэ\b|егэ\b|экзамен|итогов(?:ая|ый|ое)\s+работ|срез\s+знаний)/i;
+
   function isoDay(d) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -6,25 +8,47 @@
     return `${y}-${m}-${day}`;
   }
 
+  function shiftDays(base, delta) {
+    return new Date(base.getTime() + delta * 86400000);
+  }
+
+  function parseNumericMark(val) {
+    const n = Number(String(val == null ? '' : val).replace(',', '.'));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+
+  function weightedAvg(marks) {
+    let sum = 0;
+    let wSum = 0;
+    for (const m of (marks || [])) {
+      const v = parseNumericMark(m.value);
+      if (v == null) continue;
+      const w = Math.max(1, Number(m.weight) || 1);
+      sum += v * w;
+      wSum += w;
+    }
+    return wSum > 0 ? sum / wSum : 0;
+  }
+
   function buildDemoData() {
     const today = new Date();
     const lessons = [];
     const dow = (today.getDay() + 6) % 7;
-    const monday = new Date(today.getTime() - dow * 86400000);
+    const monday = shiftDays(today, -dow);
 
     const templates = [
       [
-        { subj: 'Алгебра', s: '08:30', f: '09:15', room: '304', teacher: 'Иванова Е.В.', mark: '5', hw: 'Номера 412, 415' },
-        { subj: 'Русский язык', s: '09:25', f: '10:10', room: '211', teacher: 'Смирнова О.А.', mark: null, hw: 'Упражнение 88' },
-        { subj: 'Физика', s: '10:30', f: '11:15', room: '402', teacher: 'Петров А.С.', mark: '5', hw: 'Параграф 19, задачи 1-3' },
-        { subj: 'История', s: '11:35', f: '12:20', room: '115', teacher: 'Козлова Н.И.', mark: '4', hw: 'Конспект главы 6' },
-        { subj: 'Информатика', s: '12:30', f: '13:15', room: '205', teacher: 'Волков Д.М.', mark: null, hw: 'Решить 2 задачи на графы' }
+        { subj: 'Алгебра', s: '08:30', f: '09:15', room: '304', teacher: 'Иванова Е.В.', theme: 'Квадратные неравенства и метод интервалов', mark: '5', hw: 'Номера 412, 415', isControl: false },
+        { subj: 'Русский язык', s: '09:25', f: '10:10', room: '211', teacher: 'Смирнова О.А.', theme: 'Сложноподчинённые предложения', mark: null, hw: 'Упражнение 88', isControl: false },
+        { subj: 'Физика', s: '10:30', f: '11:15', room: '402', teacher: 'Петров А.С.', theme: 'Контрольная работа: Законы постоянного тока', mark: '5', hw: 'Параграф 19, задачи 1-3', isControl: true, controlLabel: 'Контрольная работа' },
+        { subj: 'История', s: '11:35', f: '12:20', room: '115', teacher: 'Козлова Н.И.', theme: 'Реформы второй половины XIX века', mark: '4', hw: 'Конспект главы 6', isControl: false },
+        { subj: 'Информатика', s: '12:30', f: '13:15', room: '205', teacher: 'Волков Д.М.', theme: 'Алгоритмы поиска в ширину на графах', mark: null, hw: 'Решить 2 задачи на графы', isControl: false }
       ],
       [
-        { subj: 'Геометрия', s: '08:30', f: '09:15', room: '304', teacher: 'Иванова Е.В.', mark: null, hw: 'Теорема косинусов, № 1025' },
-        { subj: 'Английский язык', s: '09:25', f: '10:10', room: '108', teacher: 'Белова М.К.', mark: '5', hw: 'Essay: Space exploration' },
-        { subj: 'Литература', s: '10:30', f: '11:15', room: '211', teacher: 'Смирнова О.А.', mark: null, hw: 'Прочитать главы 3-4' },
-        { subj: 'Химия', s: '11:35', f: '12:20', room: '318', teacher: 'Соколов И.П.', mark: '4', hw: 'Уравнения реакций' }
+        { subj: 'Геометрия', s: '08:30', f: '09:15', room: '304', teacher: 'Иванова Е.В.', theme: 'Теорема косинусов и решение треугольников', mark: null, hw: 'Теорема косинусов, № 1025', isControl: false },
+        { subj: 'Английский язык', s: '09:25', f: '10:10', room: '108', teacher: 'Белова М.К.', theme: 'Проверочная работа: Conditionals & Essay', mark: '5', hw: 'Essay: Space exploration', isControl: true, controlLabel: 'Проверочная работа' },
+        { subj: 'Литература', s: '10:30', f: '11:15', room: '211', teacher: 'Смирнова О.А.', theme: 'Композиция и лирические отступления', mark: null, hw: 'Прочитать главы 3-4', isControl: false },
+        { subj: 'Химия', s: '11:35', f: '12:20', room: '318', teacher: 'Соколов И.П.', theme: 'Окислительно-восстановительные реакции', mark: '4', hw: 'Уравнения реакций', isControl: false }
       ]
     ];
 
@@ -40,11 +64,19 @@
       'Химия': 9
     };
 
-    for (let d = 0; d < 5; d++) {
-      const dateObj = new Date(monday.getTime() + d * 86400000);
+    for (let d = 0; d < 12; d++) {
+      // Two weeks: Mon-Fri this week (0..4) + Mon-Fri next week (7..11)
+      if (d === 5 || d === 6) continue;
+      const dateObj = shiftDays(monday, d);
       const dayKey = isoDay(dateObj);
       const list = templates[d % templates.length];
       list.forEach((item, idx) => {
+        const isNextWeekControl = d === 8 && idx === 0;
+        const isLateWeekTest = d === 4 && idx === 2;
+        const isControl = Boolean(item.isControl || isNextWeekControl || isLateWeekTest);
+        const controlLabel = isNextWeekControl
+          ? 'Итоговая контрольная работа'
+          : (isLateWeekTest ? 'Лабораторная работа' : (item.controlLabel || (isControl ? 'Контрольная работа' : '')));
         lessons.push({
           id: (d + 1) * 100 + idx,
           subjectId: subjectIds[item.subj] || (10 + idx),
@@ -53,49 +85,299 @@
           finish: `${dayKey}T${item.f}:00`,
           room: item.room,
           teacher: item.teacher,
+          lessonTheme: isNextWeekControl ? 'Итоговая контрольная работа по теме «Неравенства»' : item.theme,
           mark: d === dow ? item.mark : null,
-          hw: item.hw
+          hw: item.hw,
+          isControl,
+          controlLabel,
+          isMissed: d === 0 && idx === 4,
+          cancelled: false,
+          replaced: d === dow && idx === 3
         });
       });
     }
 
     const todayStr = isoDay(today);
-    const yesterdayStr = isoDay(new Date(today.getTime() - 86400000));
-    const tomorrowStr = isoDay(new Date(today.getTime() + 86400000));
+    const yesterdayStr = isoDay(shiftDays(today, -1));
+    const tomorrowStr = isoDay(shiftDays(today, 1));
+    const in3DaysStr = isoDay(shiftDays(today, 3));
+    const in5DaysStr = isoDay(shiftDays(today, 5));
+
     const homeworks = [
-      { id: 201, subjectName: 'Алгебра', homework: 'Номера 412, 415 — квадратные уравнения', date: todayStr, isDone: false },
+      { id: 201, subjectName: 'Алгебра', homework: 'Номера 412, 415 — подготовка к контрольной работе', date: todayStr, isDone: false },
       { id: 202, subjectName: 'Русский язык', homework: 'Упражнение 88, синтаксический разбор', date: todayStr, isDone: true },
       { id: 203, subjectName: 'Физика', homework: 'Параграф 19, задачи 1-3 на закон Ома', date: yesterdayStr, isDone: false },
-      { id: 204, subjectName: 'История', homework: 'Конспект главы 6', date: tomorrowStr, isDone: false },
+      { id: 204, subjectName: 'История', homework: 'Конспект главы 6 и подготовка к проверочной работе', date: tomorrowStr, isDone: false },
       { id: 205, subjectName: 'Информатика', homework: 'Решить 2 задачи на обход графа (BFS)', date: tomorrowStr, isDone: false },
-      { id: 206, subjectName: 'Английский язык', homework: 'Написать эссе 180 слов', date: todayStr, isDone: true }
+      { id: 206, subjectName: 'Английский язык', homework: 'Написать эссе 180 слов', date: todayStr, isDone: true },
+      { id: 207, subjectName: 'Химия', homework: 'Повторить таблицу растворимости к самостоятельной работе', date: in3DaysStr, isDone: false },
+      { id: 208, subjectName: 'Геометрия', homework: 'Зачёт по теореме синусов и косинусов', date: in5DaysStr, isDone: false }
     ];
 
     const marks = [
       { id: 301, subjectId: 1, subjectName: 'Алгебра', value: '5', weight: 2, date: todayStr, comment: 'Контрольная работа' },
-      { id: 302, subjectId: 3, subjectName: 'Физика', value: '5', weight: 1, date: todayStr, comment: 'Лабораторная работа' },
-      { id: 303, subjectId: 4, subjectName: 'История', value: '4', weight: 1, date: todayStr, comment: 'Устный ответ' },
-      { id: 304, subjectId: 6, subjectName: 'Английский язык', value: '5', weight: 1, date: todayStr, comment: 'Эссе' },
-      { id: 305, subjectId: 1, subjectName: 'Алгебра', value: '4', weight: 1, date: todayStr, comment: 'Самостоятельная' },
-      { id: 306, subjectId: 2, subjectName: 'Русский язык', value: '5', weight: 1, date: todayStr, comment: 'Диктант' }
+      { id: 302, subjectId: 3, subjectName: 'Физика', value: '5', weight: 3, date: isoDay(shiftDays(today, -1)), comment: 'Лабораторная работа' },
+      { id: 303, subjectId: 4, subjectName: 'История', value: '4', weight: 1, date: isoDay(shiftDays(today, -2)), comment: 'Устный ответ' },
+      { id: 304, subjectId: 6, subjectName: 'Английский язык', value: '5', weight: 1, date: isoDay(shiftDays(today, -3)), comment: 'Эссе' },
+      { id: 305, subjectId: 1, subjectName: 'Алгебра', value: '4', weight: 2, date: isoDay(shiftDays(today, -5)), comment: 'Самостоятельная работа' },
+      { id: 306, subjectId: 2, subjectName: 'Русский язык', value: '5', weight: 2, date: isoDay(shiftDays(today, -6)), comment: 'Диктант' },
+      { id: 307, subjectId: 3, subjectName: 'Физика', value: '4', weight: 2, date: isoDay(shiftDays(today, -8)), comment: 'Решение задач' },
+      { id: 308, subjectId: 4, subjectName: 'История', value: '3', weight: 1, date: isoDay(shiftDays(today, -14)), comment: 'Тест по датам' },
+      { id: 309, subjectId: 5, subjectName: 'Информатика', value: '5', weight: 2, date: isoDay(shiftDays(today, -11)), comment: 'Практическая работа' },
+      { id: 310, subjectId: 1, subjectName: 'Алгебра', value: '5', weight: 1, date: isoDay(shiftDays(today, -9)), comment: 'Работа у доски' },
+      { id: 311, subjectId: 2, subjectName: 'Русский язык', value: '5', weight: 1, date: isoDay(shiftDays(today, -12)), comment: 'Упражнение' },
+      { id: 312, subjectId: 6, subjectName: 'Английский язык', value: '4', weight: 1, date: isoDay(shiftDays(today, -18)), comment: 'Аудирование' }
     ];
 
     const subjectMarks = [
-      { subjectId: 1, subjectName: 'Алгебра', avg: 4.50, marks: [{ value: 5, weight: 2 }, { value: 4, weight: 2 }] },
-      { subjectId: 2, subjectName: 'Русский язык', avg: 5.00, marks: [{ value: 5, weight: 1 }] },
-      { subjectId: 3, subjectName: 'Физика', avg: 4.60, marks: [{ value: 5, weight: 3 }, { value: 4, weight: 2 }] },
-      { subjectId: 4, subjectName: 'История', avg: 3.50, marks: [{ value: 4, weight: 1 }, { value: 3, weight: 1 }] },
-      { subjectId: 6, subjectName: 'Английский язык', avg: 5.00, marks: [{ value: 5, weight: 1 }] }
+      {
+        subjectId: 1,
+        subjectName: 'Алгебра',
+        avg: 4.60,
+        dynamic: 'UP',
+        yearMark: '5',
+        marks: [
+          { value: 5, weight: 1, date: isoDay(shiftDays(today, -14)) },
+          { value: 4, weight: 2, date: isoDay(shiftDays(today, -5)) },
+          { value: 5, weight: 2, date: todayStr }
+        ],
+        periods: [
+          { title: '1 четверть', avg: 4.40, fixedValue: '4', isCurrent: false },
+          { title: '2 четверть', avg: 4.60, fixedValue: null, isCurrent: true }
+        ]
+      },
+      {
+        subjectId: 2,
+        subjectName: 'Русский язык',
+        avg: 5.00,
+        dynamic: 'STABLE',
+        yearMark: '5',
+        marks: [
+          { value: 5, weight: 1, date: isoDay(shiftDays(today, -16)) },
+          { value: 5, weight: 2, date: isoDay(shiftDays(today, -6)) }
+        ],
+        periods: [
+          { title: '1 четверть', avg: 4.85, fixedValue: '5', isCurrent: false },
+          { title: '2 четверть', avg: 5.00, fixedValue: null, isCurrent: true }
+        ]
+      },
+      {
+        subjectId: 3,
+        subjectName: 'Физика',
+        avg: 4.60,
+        dynamic: 'UP',
+        yearMark: '5',
+        marks: [
+          { value: 4, weight: 2, date: isoDay(shiftDays(today, -8)) },
+          { value: 5, weight: 3, date: isoDay(shiftDays(today, -1)) }
+        ],
+        periods: [
+          { title: '1 четверть', avg: 4.35, fixedValue: '4', isCurrent: false },
+          { title: '2 четверть', avg: 4.60, fixedValue: null, isCurrent: true }
+        ]
+      },
+      {
+        subjectId: 4,
+        subjectName: 'История',
+        avg: 3.50,
+        dynamic: 'DOWN',
+        yearMark: '4',
+        marks: [
+          { value: 3, weight: 1, date: isoDay(shiftDays(today, -10)) },
+          { value: 4, weight: 1, date: isoDay(shiftDays(today, -2)) }
+        ],
+        periods: [
+          { title: '1 четверть', avg: 4.10, fixedValue: '4', isCurrent: false },
+          { title: '2 четверть', avg: 3.50, fixedValue: null, isCurrent: true }
+        ]
+      },
+      {
+        subjectId: 5,
+        subjectName: 'Информатика',
+        avg: 5.00,
+        dynamic: 'STABLE',
+        yearMark: '5',
+        marks: [
+          { value: 5, weight: 2, date: isoDay(shiftDays(today, -12)) }
+        ],
+        periods: [
+          { title: '1 четверть', avg: 5.00, fixedValue: '5', isCurrent: false },
+          { title: '2 четверть', avg: 5.00, fixedValue: null, isCurrent: true }
+        ]
+      },
+      {
+        subjectId: 6,
+        subjectName: 'Английский язык',
+        avg: 5.00,
+        dynamic: 'UP',
+        yearMark: '5',
+        marks: [
+          { value: 5, weight: 2, date: isoDay(shiftDays(today, -18)) },
+          { value: 5, weight: 1, date: isoDay(shiftDays(today, -3)) }
+        ],
+        periods: [
+          { title: '1 четверть', avg: 4.75, fixedValue: '5', isCurrent: false },
+          { title: '2 четверть', avg: 5.00, fixedValue: null, isCurrent: true }
+        ]
+      }
     ];
 
-    const futureHoliday = new Date(today.getTime() + 18 * 86400000);
+    const visits = [
+      { date: todayStr, inTime: '08:16', outTime: '13:24', duration: '5 ч 08 м', building: 'Главный корпус', isWarning: false, note: 'Вовремя' },
+      { date: yesterdayStr, inTime: '08:34', outTime: '14:15', duration: '5 ч 41 м', building: 'Главный корпус', isWarning: true, note: 'Опоздание 4 мин' },
+      { date: isoDay(shiftDays(today, -2)), inTime: '08:19', outTime: '13:20', duration: '5 ч 01 м', building: 'Главный корпус', isWarning: false, note: 'Вовремя' },
+      { date: isoDay(shiftDays(today, -3)), inTime: '08:12', outTime: '14:12', duration: '6 ч 00 м', building: 'Главный корпус', isWarning: false, note: 'Вовремя' },
+      { date: isoDay(shiftDays(today, -4)), inTime: '08:22', outTime: '13:18', duration: '4 ч 56 м', building: 'Корпус 2', isWarning: false, note: 'Вовремя' }
+    ];
+
+    const futureHoliday = shiftDays(today, 18);
     return {
       profile: { name: 'Демо-ученик', className: '9А', school: 'Лицей (Демо-режим)' },
       lessons,
       homeworks,
       marks,
       subjectMarks,
+      visits,
+      ranking: { place: 3, total: 28, avg: 4.68 },
+      mealBalance: { balanceRub: 640 },
+      loadedRange: { from: isoDay(monday), to: isoDay(shiftDays(monday, 13)) },
       holidays: [{ title: 'Зимние каникулы', date: isoDay(futureHoliday) }]
+    };
+  }
+
+  function extractUpcomingTests(lessons, homeworks, refDate) {
+    const todayKey = isoDay(refDate || new Date());
+    const seen = new Map();
+
+    const addItem = (item) => {
+      if (!item.date || item.date < todayKey) return;
+      const key = `${item.date}::${String(item.subjectName || '').toLowerCase()}`;
+      if (!seen.has(key) || (item.source === 'lesson' && seen.get(key).source !== 'lesson')) {
+        seen.set(key, item);
+      }
+    };
+
+    for (const l of (lessons || [])) {
+      const date = String(l.start || '').slice(0, 10);
+      if (!date || date < todayKey) continue;
+      const theme = String(l.lessonTheme || '');
+      const hw = String(l.hw || '');
+      const ctrl = String(l.controlLabel || '');
+      const isMatch = Boolean(l.isControl) || TEST_KEYWORDS_RE.test(ctrl) || TEST_KEYWORDS_RE.test(theme) || TEST_KEYWORDS_RE.test(hw);
+      if (!isMatch) continue;
+      const matchedText = ctrl || (TEST_KEYWORDS_RE.test(theme) ? theme : hw) || 'Контрольная работа';
+      addItem({
+        date,
+        subjectName: l.subjectName || 'Предмет',
+        title: matchedText.slice(0, 72),
+        time: String(l.start || '').slice(11, 16),
+        source: 'lesson'
+      });
+    }
+
+    for (const h of (homeworks || [])) {
+      if (h.isDone) continue;
+      const date = String(h.date || '').slice(0, 10);
+      if (!date || date < todayKey) continue;
+      const text = String(h.homework || '');
+      if (!TEST_KEYWORDS_RE.test(text)) continue;
+      addItem({
+        date,
+        subjectName: h.subjectName || 'Предмет',
+        title: text.slice(0, 72),
+        time: '',
+        source: 'homework'
+      });
+    }
+
+    const todayUtc = Date.parse(`${todayKey}T00:00:00Z`);
+    const out = Array.from(seen.values()).map((it) => {
+      const targetUtc = Date.parse(`${it.date}T00:00:00Z`);
+      const daysUntil = Number.isFinite(targetUtc) && Number.isFinite(todayUtc)
+        ? Math.max(0, Math.round((targetUtc - todayUtc) / 86400000))
+        : 0;
+      return Object.assign({}, it, { daysUntil });
+    });
+
+    out.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+    return out;
+  }
+
+  function escapeIcsText(str) {
+    return String(str == null ? '' : str)
+      .replace(/\\/g, '\\\\')
+      .replace(/\r?\n/g, '\\n')
+      .replace(/,/g, '\\,')
+      .replace(/;/g, '\\;');
+  }
+
+  function toIcsLocalStamp(isoStr) {
+    const s = String(isoStr || '').trim();
+    if (!s) return null;
+    if (/(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
+      const d = new Date(s);
+      if (!Number.isNaN(d.getTime())) {
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+      }
+    }
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    return `${m[1]}${m[2]}${m[3]}T${m[4]}${m[5]}${m[6] || '00'}`;
+  }
+
+  function buildWeekIcs(lessons, anchorDate) {
+    const ref = anchorDate instanceof Date && !Number.isNaN(anchorDate.getTime()) ? anchorDate : new Date();
+    const dow = (ref.getDay() + 6) % 7;
+    const monday = shiftDays(ref, -dow);
+    const sunday = shiftDays(monday, 6);
+    const startKey = isoDay(monday);
+    const endKey = isoDay(sunday);
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const dtStamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+
+    const weekLessons = (lessons || []).filter((l) => {
+      const dk = String(l.start || '').slice(0, 10);
+      return dk >= startKey && dk <= endKey;
+    }).sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//MySchool Clean//Desktop 9.0.0//RU',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      `X-WR-CALNAME:MySchool Clean ${startKey}`
+    ];
+
+    weekLessons.forEach((l, idx) => {
+      const dtStart = toIcsLocalStamp(l.start);
+      const dtEnd = toIcsLocalStamp(l.finish) || dtStart;
+      if (!dtStart) return;
+      const descParts = [];
+      if (l.lessonTheme) descParts.push(`Тема: ${l.lessonTheme}`);
+      if (l.hw) descParts.push(`ДЗ: ${l.hw}`);
+      if (l.teacher) descParts.push(`Преподаватель: ${l.teacher}`);
+      lines.push('BEGIN:VEVENT');
+      lines.push(`UID:myschool-${l.id || idx}-${dtStart}@myschool.clean`);
+      lines.push(`DTSTAMP:${dtStamp}`);
+      lines.push(`DTSTART:${dtStart}`);
+      lines.push(`DTEND:${dtEnd}`);
+      lines.push(`SUMMARY:${escapeIcsText(l.subjectName || 'Урок')}`);
+      if (l.room) lines.push(`LOCATION:${escapeIcsText(`Кабинет ${l.room}`)}`);
+      if (descParts.length) lines.push(`DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`);
+      lines.push('END:VEVENT');
+    });
+
+    lines.push('END:VCALENDAR');
+    return {
+      filename: `myschool-week-${startKey}.ics`,
+      count: weekLessons.length,
+      startKey,
+      endKey,
+      content: lines.join('\r\n') + '\r\n'
     };
   }
 
@@ -119,6 +401,73 @@
       }
     })();
     return refreshInFlight;
+  }
+
+  function normalizePeriodMarks(rawMarks) {
+    return (rawMarks || [])
+      .map((m) => ({
+        value: parseNumericMark(m.value),
+        weight: Math.max(1, Number(m.weight || 1)),
+        date: String(m.date || m.lesson_date || '').slice(0, 10),
+        comment: m.control_form_name || m.comment || ''
+      }))
+      .filter((x) => x.value != null);
+  }
+
+  function normalizeSubjectMarksPayload(rawList) {
+    if (!Array.isArray(rawList)) return null;
+    const todayStr = isoDay(new Date());
+    return rawList.map((s) => {
+      const periodsRaw = Array.isArray(s.periods) ? s.periods : [];
+      const periods = periodsRaw.map((p) => {
+        const startIso = String(p.start_iso || '').slice(0, 10);
+        const endIso = String(p.end_iso || '').slice(0, 10);
+        const isCurrent = Boolean(startIso && endIso && startIso <= todayStr && endIso >= todayStr);
+        const pMarks = normalizePeriodMarks(p.marks);
+        const rawVal = p.value != null ? Number(String(p.value).replace(',', '.')) : NaN;
+        const avg = Number.isFinite(rawVal) && rawVal > 0 ? rawVal : weightedAvg(pMarks);
+        return {
+          title: p.title || 'Период',
+          startIso,
+          endIso,
+          avg: Number.isFinite(avg) ? avg : 0,
+          fixedValue: p.fixed_value ? String(p.fixed_value) : null,
+          dynamic: p.dynamic || '',
+          marks: pMarks,
+          isCurrent
+        };
+      });
+
+      const currentPeriod = periods.find((p) => p.isCurrent)
+        || periods.slice().reverse().find((p) => p.marks.length > 0 || p.avg > 0)
+        || null;
+
+      const cp = s.current_period || {};
+      const mList = currentPeriod && currentPeriod.marks.length
+        ? currentPeriod.marks
+        : normalizePeriodMarks(s.marks || cp.marks || []);
+
+      const rawAvg = currentPeriod && currentPeriod.avg > 0
+        ? currentPeriod.avg
+        : (s.average !== undefined && s.average !== null ? s.average : cp.value);
+      const parsedAvg = Number(String(rawAvg || 0).replace(',', '.'));
+      const finalAvg = Number.isFinite(parsedAvg) && parsedAvg > 0 ? parsedAvg : weightedAvg(mList);
+
+      return {
+        subjectId: s.subject_id || 0,
+        subjectName: s.subject_name || 'Предмет',
+        avg: Number.isFinite(finalAvg) ? finalAvg : 0,
+        dynamic: String(s.dynamic || (currentPeriod && currentPeriod.dynamic) || '').toUpperCase(),
+        yearMark: s.year_mark ? String(s.year_mark) : null,
+        marks: mList,
+        periods: periods.map((p) => ({
+          title: p.title,
+          avg: p.avg,
+          fixedValue: p.fixedValue,
+          isCurrent: p.isCurrent
+        }))
+      };
+    });
   }
 
   async function fetchLiveData(sessionAuth, prevCache) {
@@ -173,54 +522,149 @@
     const mesRole = (profType.includes('parent') || profType.includes('representative')) ? 'parent' : 'student';
 
     const now = new Date();
-    const from = new Date(now.getTime() - 14 * 86400000);
-    const to = new Date(now.getTime() + 21 * 86400000);
+    const fromEv = shiftDays(now, -14);
+    const toEv = shiftDays(now, 21);
+    const fromMarks = shiftDays(now, -45);
+    const fromVisits = shiftDays(now, -30);
 
-    const [evRes, hwRes, mkRes, subjRes, perRes] = await Promise.all([
+    const reqs = [
       window.myschool.apiRequest({
-        url: `${secBase}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(personId)}&begin_date=${isoDay(from)}&end_date=${isoDay(to)}&expand=homework,marks`,
+        url: `${secBase}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(personId)}&begin_date=${isoDay(fromEv)}&end_date=${isoDay(toEv)}&expand=homework,marks`,
         headers: Object.assign({}, headers, { 'X-Mes-Role': mesRole })
       }),
       window.myschool.apiRequest({
-        url: `${apiBase}family/mobile/v1/homeworks?student_id=${studentId}&from=${isoDay(from)}&to=${isoDay(to)}`,
+        url: `${apiBase}family/mobile/v1/homeworks?student_id=${studentId}&from=${isoDay(fromEv)}&to=${isoDay(toEv)}`,
         headers
       }),
       window.myschool.apiRequest({
-        url: `${apiBase}family/mobile/v1/marks?student_id=${studentId}&from=${isoDay(from)}&to=${isoDay(now)}`,
+        url: `${apiBase}family/mobile/v1/marks?student_id=${studentId}&from=${isoDay(fromMarks)}&to=${isoDay(now)}`,
         headers
       }),
       window.myschool.apiRequest({
-        url: `${apiBase}family/mobile/v1/subject_marks/short?student_id=${studentId}`,
+        url: `${apiBase}family/mobile/v1/subject_marks?student_id=${studentId}`,
         headers
       }),
       window.myschool.apiRequest({
-        url: `${apiBase}family/mobile/v1/periods_schedules?student_id=${studentId}&from=${isoDay(now)}&to=${isoDay(new Date(now.getTime() + 90 * 86400000))}`,
+        url: `${apiBase}family/mobile/v1/periods_schedules?student_id=${studentId}&from=${isoDay(now)}&to=${isoDay(shiftDays(now, 90))}`,
         headers: Object.assign({}, headers, { 'profile-id': String(profileId) })
       })
-    ]);
+    ];
+
+    const [evRes, hwRes, mkRes, subjFullRes, perRes] = await Promise.all(reqs);
+
+    let subjRes = subjFullRes;
+    if (!subjRes || !subjRes.ok || !subjRes.json) {
+      subjRes = await window.myschool.apiRequest({
+        url: `${apiBase}family/mobile/v1/subject_marks/short?student_id=${studentId}`,
+        headers
+      }).catch(() => ({ ok: false }));
+    }
+
+    // Best-effort Visits / Meal Balance / Class Ranking (never breaks main sync)
+    let visits = null;
+    let mealBalance = null;
+    let ranking = null;
+    try {
+      let contractId = (profRes.json.profile && profRes.json.profile.contract_id)
+        || child.contract_id
+        || null;
+      if (!isMosreg) {
+        const mealRes = await window.myschool.apiRequest({
+          url: `${apiBase}meals/v2/clients?personId=${encodeURIComponent(personId)}`,
+          headers
+        });
+        if (mealRes && mealRes.ok && mealRes.json) {
+          const cidObj = mealRes.json.clientId || mealRes.json.client_id || {};
+          if (!contractId) contractId = cidObj.contractId || cidObj.contract_id || null;
+          if (typeof mealRes.json.balance === 'number') {
+            mealBalance = { balanceRub: Math.round(mealRes.json.balance / 100) };
+          }
+        }
+      }
+      if (contractId) {
+        const vRes = await window.myschool.apiRequest({
+          url: `${apiBase}family/mobile/v1/visits?contract_id=${encodeURIComponent(contractId)}&from=${isoDay(fromVisits)}&to=${isoDay(now)}`,
+          headers
+        });
+        if (vRes && vRes.ok && vRes.json && Array.isArray(vRes.json.payload)) {
+          const flat = [];
+          for (const dayEntry of vRes.json.payload) {
+            const dStr = String(dayEntry.date || '').slice(0, 10);
+            const list = Array.isArray(dayEntry.visits) ? dayEntry.visits : [];
+            for (const v of list) {
+              flat.push({
+                date: dStr,
+                inTime: String(v.in || '').slice(0, 5) || '—',
+                outTime: String(v.out || '').slice(0, 5) || '—',
+                duration: String(v.duration || '').trim() || '—',
+                building: v.short_name || v.address || 'Школа',
+                isWarning: Boolean(v.is_warning),
+                note: v.is_warning ? 'Внимание' : (v.type || 'Вход/выход')
+              });
+            }
+          }
+          flat.sort((a, b) => b.date.localeCompare(a.date));
+          visits = flat;
+        }
+      }
+    } catch {}
+
+    try {
+      const rankRes = await window.myschool.apiRequest({
+        url: `${secBase}api/ej/rating/v1/rank/class?personId=${encodeURIComponent(personId)}&date=${isoDay(now)}`,
+        headers
+      });
+      if (rankRes && rankRes.ok && Array.isArray(rankRes.json) && rankRes.json.length > 0) {
+        const me = rankRes.json.find((r) => String(r.personId || r.person_id || '') === String(personId));
+        if (me && me.rank && me.rank.rankPlace) {
+          ranking = {
+            place: Number(me.rank.rankPlace),
+            total: rankRes.json.length,
+            avg: Number(me.rank.averageMarkFive || 0)
+          };
+        }
+      }
+    } catch {}
 
     const prev = prevCache && prevCache.data ? prevCache.data : {};
 
+    function mapRawEvent(a, i) {
+      const hwDescs = (a.homework && Array.isArray(a.homework.descriptions) && a.homework.descriptions.length)
+        ? a.homework.descriptions
+        : (a.homework && Array.isArray(a.homework.entries)
+          ? a.homework.entries.map((e) => e.description || e.homework).filter(Boolean)
+          : []);
+      const hwText = hwDescs.join('; ');
+      const themeText = a.lesson_theme || a.lesson_name || a.description || '';
+      const marksList = Array.isArray(a.marks) ? a.marks : [];
+      const controlMark = marksList.find((m) => m && (m.is_exam || Number(m.weight || 1) >= 2 || TEST_KEYWORDS_RE.test(m.control_form_name || '')));
+      const hasControlObj = Boolean(a.control && (typeof a.control === 'string' ? a.control.trim() : true));
+      const isControl = Boolean(hasControlObj || controlMark || TEST_KEYWORDS_RE.test(themeText) || TEST_KEYWORDS_RE.test(hwText));
+      const controlLabel = (controlMark && controlMark.control_form_name)
+        || (typeof a.control === 'string' ? a.control : '')
+        || (isControl ? 'Контрольная работа' : '');
+      return {
+        id: a.id || i + 1,
+        subjectId: a.subject_id || 0,
+        subjectName: a.subject_name || a.title || 'Урок',
+        start: a.start_at || a.begin_utc || '',
+        finish: a.finish_at || a.end_utc || '',
+        room: a.room_number || a.room_name || a.place || '',
+        teacher: typeof a.author_name === 'string' ? a.author_name : '',
+        lessonTheme: themeText,
+        mark: marksList.length ? marksList.map((m) => m.value).filter(Boolean).join(', ') : null,
+        hw: hwText,
+        isControl,
+        controlLabel,
+        isMissed: Boolean(a.is_missed_lesson || a.absence_reason_id || a.nonattendance_reason_id),
+        cancelled: Boolean(a.cancelled),
+        replaced: Boolean(a.replaced)
+      };
+    }
+
     const rawEvents = evRes.ok ? ((evRes.json && (evRes.json.response || evRes.json.events || evRes.json)) || []) : null;
     const lessons = Array.isArray(rawEvents)
-      ? rawEvents.map((a, i) => {
-          const hwDescs = (a.homework && Array.isArray(a.homework.descriptions) && a.homework.descriptions.length)
-            ? a.homework.descriptions
-            : (a.homework && Array.isArray(a.homework.entries)
-              ? a.homework.entries.map((e) => e.description || e.homework).filter(Boolean)
-              : []);
-          return {
-            id: a.id || i + 1,
-            subjectId: a.subject_id || 0,
-            subjectName: a.subject_name || a.title || 'Урок',
-            start: a.start_at || a.begin_utc || '',
-            finish: a.finish_at || a.end_utc || '',
-            room: a.room_number || a.place || '',
-            teacher: '',
-            mark: (a.marks && a.marks[0] && a.marks[0].value) || null,
-            hw: hwDescs.join('; ')
-          };
-        })
+      ? rawEvents.map(mapRawEvent)
       : (prev.lessons || []);
 
     const homeworks = (hwRes.ok && hwRes.json && Array.isArray(hwRes.json.payload))
@@ -239,29 +683,16 @@
           subjectId: m.subject_id || 0,
           subjectName: m.subject_name || 'Предмет',
           value: String(m.value || ''),
-          weight: Number(m.weight || 1),
-          date: m.date || m.lesson_date || isoDay(now),
-          comment: m.control_form_name || ''
+          weight: Math.max(1, Number(m.weight || 1)),
+          date: String(m.date || m.lesson_date || isoDay(now)).slice(0, 10),
+          comment: [m.control_form_name, m.comment].filter(Boolean).join(' · ')
         }))
       : (prev.marks || []);
 
-    const subjRaw = subjRes.ok
+    const subjRaw = subjRes && subjRes.ok
       ? (Array.isArray(subjRes.json) ? subjRes.json : (subjRes.json && subjRes.json.payload) || [])
       : null;
-    const subjectMarks = Array.isArray(subjRaw)
-      ? subjRaw.map((s) => {
-          const cp = s.current_period || {};
-          const rawMarks = s.marks || cp.marks || [];
-          const mList = rawMarks.map((m) => ({ value: Number(m.value), weight: Number(m.weight || 1) })).filter((x) => !Number.isNaN(x.value));
-          const rawAvg = s.average !== undefined && s.average !== null ? s.average : cp.value;
-          return {
-            subjectId: s.subject_id || 0,
-            subjectName: s.subject_name || 'Предмет',
-            avg: Number(String(rawAvg || 0).replace(',', '.')) || 0,
-            marks: mList
-          };
-        })
-      : (prev.subjectMarks || []);
+    const subjectMarks = normalizeSubjectMarksPayload(subjRaw) || (prev.subjectMarks || []);
 
     const holidays = (perRes.ok && Array.isArray(perRes.json))
       ? perRes.json.filter((p) => p.type === 'HOLIDAY' || (p.title && p.title.toLowerCase().includes('каникул'))).map((p) => ({
@@ -274,18 +705,86 @@
       profile: {
         name: [child.last_name, child.first_name].filter(Boolean).join(' ') || 'Ученик',
         className: child.class_name || '',
-        school: (child.school && child.school.short_name) || ''
+        school: (child.school && child.school.short_name) || '',
+        personId,
+        mesRole
       },
       lessons,
       homeworks,
       marks,
       subjectMarks,
+      visits: visits !== null ? visits : (prev.visits || []),
+      ranking: ranking !== null ? ranking : (prev.ranking || null),
+      mealBalance: mealBalance !== null ? mealBalance : (prev.mealBalance || null),
+      loadedRange: { from: isoDay(fromEv), to: isoDay(toEv) },
       holidays
+    };
+  }
+
+  async function fetchWeekEvents(sessionAuth, profile, anchorDate) {
+    if (!sessionAuth || sessionAuth.demo || !profile || !profile.personId) return null;
+    const isMosreg = sessionAuth.diary === 'mosreg';
+    const secBase = isMosreg ? 'https://authedu.mosreg.ru/' : 'https://school.mos.ru/';
+    const ref = anchorDate instanceof Date ? anchorDate : new Date();
+    const dow = (ref.getDay() + 6) % 7;
+    const mon = shiftDays(ref, -dow);
+    const sun = shiftDays(mon, 6);
+    const res = await window.myschool.apiRequest({
+      url: `${secBase}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(profile.personId)}&begin_date=${isoDay(mon)}&end_date=${isoDay(sun)}&expand=homework,marks`,
+      headers: {
+        'Authorization': `Bearer ${sessionAuth.token}`,
+        'auth-token': sessionAuth.token,
+        'X-Mes-Subsystem': 'familymp',
+        'Client-Type': 'diary-mobile',
+        'X-Mes-Role': profile.mesRole || 'student',
+        'Accept': 'application/json'
+      }
+    });
+    if (!res || !res.ok || !res.json) return null;
+    const rawEvents = res.json.response || res.json.events || res.json;
+    if (!Array.isArray(rawEvents)) return null;
+    return {
+      from: isoDay(mon),
+      to: isoDay(sun),
+      lessons: rawEvents.map((a, i) => {
+        const hwDescs = (a.homework && Array.isArray(a.homework.descriptions) && a.homework.descriptions.length)
+          ? a.homework.descriptions
+          : (a.homework && Array.isArray(a.homework.entries)
+            ? a.homework.entries.map((e) => e.description || e.homework).filter(Boolean)
+            : []);
+        const hwText = hwDescs.join('; ');
+        const themeText = a.lesson_theme || a.lesson_name || a.description || '';
+        const marksList = Array.isArray(a.marks) ? a.marks : [];
+        const controlMark = marksList.find((m) => m && (m.is_exam || Number(m.weight || 1) >= 2 || TEST_KEYWORDS_RE.test(m.control_form_name || '')));
+        const hasControlObj = Boolean(a.control && (typeof a.control === 'string' ? a.control.trim() : true));
+        const isControl = Boolean(hasControlObj || controlMark || TEST_KEYWORDS_RE.test(themeText) || TEST_KEYWORDS_RE.test(hwText));
+        const controlLabel = (controlMark && controlMark.control_form_name)
+          || (typeof a.control === 'string' ? a.control : '')
+          || (isControl ? 'Контрольная работа' : '');
+        return {
+          id: a.id || (Date.parse(a.start_at || '') || i + 1),
+          subjectId: a.subject_id || 0,
+          subjectName: a.subject_name || a.title || 'Урок',
+          start: a.start_at || a.begin_utc || '',
+          finish: a.finish_at || a.end_utc || '',
+          room: a.room_number || a.room_name || a.place || '',
+          teacher: typeof a.author_name === 'string' ? a.author_name : '',
+          lessonTheme: themeText,
+          mark: marksList.length ? marksList.map((m) => m.value).filter(Boolean).join(', ') : null,
+          hw: hwText,
+          isControl,
+          controlLabel,
+          isMissed: Boolean(a.is_missed_lesson || a.absence_reason_id || a.nonattendance_reason_id),
+          cancelled: Boolean(a.cancelled),
+          replaced: Boolean(a.replaced)
+        };
+      })
     };
   }
 
   async function toggleHomeworkDone(sessionAuth, homeworkId, makeDone) {
     if (!sessionAuth || sessionAuth.demo) return true;
+    if (!Number.isInteger(Number(homeworkId)) || Number(homeworkId) <= 0) return false;
     const isMosreg = sessionAuth.diary === 'mosreg';
     const apiBase = isMosreg ? 'https://authedu.mosreg.ru/api/' : 'https://school.mos.ru/api/';
     const res = await window.myschool.apiRequest({
@@ -301,5 +800,14 @@
     return res.ok;
   }
 
-  window.MySchoolAPI = { isoDay, buildDemoData, fetchLiveData, toggleHomeworkDone };
+  window.MySchoolAPI = {
+    isoDay,
+    buildDemoData,
+    fetchLiveData,
+    fetchWeekEvents,
+    toggleHomeworkDone,
+    extractUpcomingTests,
+    buildWeekIcs,
+    TEST_KEYWORDS_RE
+  };
 })();

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, Tray, Menu, Notification, nativeImage, screen, net, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, session, Tray, Menu, Notification, nativeImage, screen, net, safeStorage, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -180,9 +180,9 @@ function createWindow() {
       app.exit(1);
     }, 25000);
 
-    mainWindow.webContents.on('console-message', (ev, level, msg) => {
-      const lvl = typeof level === 'number' ? level : (ev && typeof ev.level === 'number' ? ev.level : 0);
-      const text = typeof msg === 'string' ? msg : (ev && ev.message ? ev.message : '');
+    mainWindow.webContents.on('console-message', (ev) => {
+      const lvl = ev && typeof ev.level === 'number' ? ev.level : 0;
+      const text = ev && typeof ev.message === 'string' ? ev.message : '';
       if (lvl >= 3) errors.push(text);
     });
     mainWindow.webContents.on('render-process-gone', () => {
@@ -196,6 +196,7 @@ function createWindow() {
         if (shotDir) fs.mkdirSync(shotDir, { recursive: true });
         const snap = async (name) => {
           if (!shotDir) return;
+          await mainWindow.webContents.executeJavaScript('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60))))');
           const img = await mainWindow.webContents.capturePage();
           fs.writeFileSync(path.join(shotDir, `${name}.png`), img.toPNG());
         };
@@ -206,12 +207,16 @@ function createWindow() {
         const res1 = await mainWindow.webContents.executeJavaScript(`
           (async () => {
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            const verText = (document.querySelector('.brand-ver') && document.querySelector('.brand-ver').textContent) || '';
             document.getElementById('login-demo').click();
             await wait(550);
             const mainActive = document.getElementById('view-main').classList.contains('active');
             const kpiLessons = document.getElementById('kpi-lessons').textContent;
+            const kpiAvg = document.getElementById('kpi-avg').textContent;
             const radarRows = document.querySelectorAll('#home-radar-list .radar-row').length;
-            return { mainActive, kpiLessons, radarRows };
+            const testRows = document.querySelectorAll('#home-tests-list .test-row').length;
+            const hasHomeAttendance = document.querySelectorAll('#home-attendance-summary .visit-stat-pill').length === 3;
+            return { verText, mainActive, kpiLessons, kpiAvg, radarRows, testRows, hasHomeAttendance };
           })();
         `);
         await snap('02_dashboard');
@@ -226,10 +231,15 @@ function createWindow() {
             if (firstBubble) firstBubble.click();
             await wait(120);
             const inspectorTitle = document.getElementById('inspector-title').textContent;
-            return { bubbles, inspectorTitle };
+            const icsRes = window.MySchoolAPI.buildWeekIcs(window.MySchoolAPI.buildDemoData().lessons, new Date());
+            const icsOk = Boolean(icsRes && icsRes.count >= 4 && icsRes.content.includes('BEGIN:VCALENDAR') && icsRes.content.includes('BEGIN:VEVENT') && icsRes.content.includes('END:VCALENDAR'));
+            return { bubbles, inspectorTitle, icsOk };
           })();
         `);
         await snap('03_lessons');
+        await mainWindow.webContents.executeJavaScript(`
+          document.getElementById('btn-export-ics').click();
+        `);
 
         const res2b = await mainWindow.webContents.executeJavaScript(`
           (async () => {
@@ -277,21 +287,41 @@ function createWindow() {
           (async () => {
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             document.querySelector('.marks-subtab[data-sub="subjects"]').click();
-            await wait(180);
+            await wait(200);
             const subjCards = document.querySelectorAll('#marks-subjects-list .subj-card').length;
-            const hasWeight3 = document.querySelectorAll('#marks-subjects-list [data-w="3"]').length > 0;
-            return { subjCards, hasWeight3 };
+            const hasWeight5 = document.querySelectorAll('#marks-subjects-list [data-w="5"]').length > 0;
+            const hasGoal460 = document.querySelectorAll('#marks-subjects-list [data-goal="4.60"]').length > 0;
+            const hasDynamicsSvg = document.querySelectorAll('#marks-dynamics-svg svg.dynamics-svg path').length >= 2;
+            const hasSparklines = document.querySelectorAll('#marks-subjects-list svg.subj-spark').length >= 1;
+            return { subjCards, hasWeight5, hasGoal460, hasDynamicsSvg, hasSparklines };
           })();
         `);
         await snap('06_marks_subjects');
+
+        const res5c = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            document.querySelector('.marks-subtab[data-sub="finals"]').click();
+            await wait(160);
+            const finalsRows = document.querySelectorAll('#marks-finals-table tbody tr').length;
+            return { finalsRows };
+          })();
+        `);
+        await snap('06c_marks_finals');
 
         const res5b = await mainWindow.webContents.executeJavaScript(`
           (async () => {
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             document.querySelector('.nav-item[data-tab="focus"]').click();
-            await wait(160);
+            await wait(180);
             const hasFocus60 = Boolean(document.querySelector('.focus-preset[data-min="60"]')) && Boolean(document.getElementById('focus-stat-sessions'));
-            return { hasFocus60 };
+            const visitRows = document.querySelectorAll('#visits-list .visit-row').length;
+            document.querySelector('.bell-preset-btn[data-preset="SHORTENED_35"]').click();
+            await wait(80);
+            const firstEndShort = (document.querySelector('#bells-editor .bell-end') && document.querySelector('#bells-editor .bell-end').value) || '';
+            document.querySelector('.bell-preset-btn[data-preset="STANDARD_830"]').click();
+            await wait(80);
+            return { hasFocus60, visitRows, bellPresetOk: firstEndShort === '09:05' };
           })();
         `);
         await snap('06b_focus');
@@ -303,6 +333,7 @@ function createWindow() {
             await wait(150);
             const settingsPanes = document.querySelectorAll('#settings-nav .settings-nav-btn').length;
             const blocked = await window.myschool.apiRequest({ url: 'http://127.0.0.1:1/secret' });
+            const badProxy = await window.myschool.setProxy({ routeMode: 'CUSTOM_PROXY', proxyHost: 'evil.com;http://inject', proxyPort: 8080 });
             document.querySelector('.settings-nav-btn[data-cat="configs"]').click();
             await wait(80);
             const ta = document.getElementById('c-json');
@@ -313,22 +344,75 @@ function createWindow() {
             document.querySelector('.settings-nav-btn[data-cat="network"]').click();
             await wait(80);
             const xssClean = !window.__xss && document.querySelectorAll('#settings-detail img').length === 0;
-            return { settingsPanes, blockedStatus: blocked && blocked.status, xssClean };
+            // Cleanly reset config & test density + custom threshold before clean settings screenshot
+            document.querySelector('.settings-nav-btn[data-cat="configs"]').click();
+            await wait(60);
+            document.getElementById('c-reset').click();
+            await wait(60);
+            document.querySelector('.settings-nav-btn[data-cat="appearance"]').click();
+            await wait(80);
+            document.querySelector('[data-th="4.60"]').click();
+            await wait(60);
+            const thresholdUpdated = document.getElementById('s-gpa-custom').value === '4.60';
+            document.querySelector('[data-th="4.65"]').click();
+            await wait(60);
+            return { settingsPanes, blockedStatus: blocked && blocked.status, proxyBlocked: badProxy && !badProxy.ok, xssClean, thresholdUpdated };
           })();
         `);
         await snap('07_settings');
 
+        const res7 = await mainWindow.webContents.executeJavaScript(`
+          (async () => {
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            document.getElementById('btn-shortcuts').click();
+            await wait(120);
+            const shortcutsCount = document.querySelectorAll('#modal-body .shortcut-row').length;
+            return { shortcutsCount };
+          })();
+        `);
+        await snap('08_shortcuts_modal');
+
         await mainWindow.webContents.executeJavaScript(`
           (async () => {
+            document.getElementById('modal-close').click();
             document.getElementById('btn-cmd-palette').click();
           })();
         `);
         await mainWindow.webContents.executeJavaScript(`new Promise(r => setTimeout(r, 140))`);
-        await snap('08_command_palette');
+        await snap('09_command_palette');
 
-        const summary = Object.assign({}, res1, res2, res2b, res3, res4, res5, res5b, res6);
+        const summary = Object.assign({}, res1, res2, res2b, res3, res4, res5, res5c, res5b, res6, res7);
         clearTimeout(timer);
-        if (!summary.mainActive || summary.radarRows < 1 || summary.bubbles < 4 || summary.cableItems < 4 || summary.hwCards < 1 || summary.urgencyBadges < 1 || summary.solarW < 100 || !summary.timeMachineOk || summary.subjCards < 1 || !summary.hasWeight3 || !summary.hasFocus60 || summary.settingsPanes < 4 || summary.blockedStatus !== 403 || !summary.xssClean || errors.length > 0) {
+        if (
+          summary.verText !== 'v9.0.0' ||
+          !summary.mainActive ||
+          summary.radarRows < 1 ||
+          summary.testRows < 1 ||
+          !summary.hasHomeAttendance ||
+          summary.bubbles < 4 ||
+          !summary.icsOk ||
+          summary.cableItems < 4 ||
+          summary.hwCards < 1 ||
+          summary.urgencyBadges < 1 ||
+          summary.solarW < 100 ||
+          !summary.timeMachineOk ||
+          summary.subjCards < 1 ||
+          !summary.hasWeight5 ||
+          !summary.hasGoal460 ||
+          !summary.hasDynamicsSvg ||
+          !summary.hasSparklines ||
+          summary.finalsRows < 4 ||
+          !summary.hasFocus60 ||
+          summary.visitRows < 4 ||
+          !summary.bellPresetOk ||
+          summary.settingsPanes < 6 ||
+          summary.blockedStatus !== 403 ||
+          !summary.proxyBlocked ||
+          !summary.xssClean ||
+          !summary.thresholdUpdated ||
+          summary.shortcutsCount < 6 ||
+          errors.length > 0
+        ) {
           console.error('SMOKE_ASSERT_FAIL', JSON.stringify(summary), errors);
           app.exit(1);
           return;
@@ -410,11 +494,48 @@ ipcMain.handle('net:set-proxy', async (_, cfg) => {
       await session.defaultSession.setProxy({ mode: 'direct' });
       return { ok: true, mode: 'direct' };
     }
+    const cleanHost = String(cfg.proxyHost).trim();
+    if (!/^[a-zA-Z0-9._:\[\]-]{1,255}$/.test(cleanHost)) {
+      await session.defaultSession.setProxy({ mode: 'direct' });
+      return { ok: false, error: 'Некорректный формат хоста прокси' };
+    }
     const scheme = cfg.proxyIsSocks ? 'socks5' : 'http';
-    const port = Number(cfg.proxyPort) || 8080;
-    const proxyRules = `${scheme}://${cfg.proxyHost.trim()}:${port}`;
+    const port = Math.max(1, Math.min(65535, Number(cfg.proxyPort) || 8080));
+    const proxyRules = `${scheme}://${cleanHost}:${port}`;
     await session.defaultSession.setProxy({ proxyRules });
     return { ok: true, mode: proxyRules };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+});
+
+ipcMain.handle('export:save-ics', async (_, opts) => {
+  try {
+    const content = String((opts && opts.content) || '');
+    if (!content.includes('BEGIN:VCALENDAR') || content.length > 2 * 1024 * 1024) {
+      return { ok: false, error: 'Некорректное содержимое файла календаря' };
+    }
+    const rawName = path.basename(String((opts && opts.filename) || 'myschool-schedule.ics'));
+    const safeBase = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '') || 'myschool-schedule';
+    const safeName = safeBase.endsWith('.ics') ? safeBase : `${safeBase}.ics`;
+
+    if (IS_SMOKE) {
+      const target = path.join(app.getPath('userData'), safeName);
+      fs.writeFileSync(target, content, 'utf8');
+      return { ok: true, path: target };
+    }
+
+    const defaultDir = app.getPath('downloads') || app.getPath('documents') || os.homedir();
+    const res = await dialog.showSaveDialog(mainWindow || undefined, {
+      title: 'Экспорт расписания (.ics)',
+      defaultPath: path.join(defaultDir, safeName),
+      filters: [{ name: 'Календарь iCalendar (*.ics)', extensions: ['ics'] }]
+    });
+    if (res.canceled || !res.filePath) {
+      return { ok: false, cancelled: true };
+    }
+    fs.writeFileSync(res.filePath, content, 'utf8');
+    return { ok: true, path: res.filePath };
   } catch (err) {
     return { ok: false, error: String(err) };
   }
@@ -679,7 +800,7 @@ ipcMain.handle('auth:refresh', async (_, sessionAuth) => {
     if (!sessionAuth || !sessionAuth.token) return { ok: false };
     if (sessionAuth.diary === 'mosreg') {
       const res = await net.fetch('https://authedu.mosreg.ru/v2/token/refresh', {
-        method: 'POST',
+        method: 'GET',
         headers: { 'Authorization': `Bearer ${sessionAuth.token}` }
       });
       const raw = (await res.text()).trim().replace(/^"|"$/g, '');

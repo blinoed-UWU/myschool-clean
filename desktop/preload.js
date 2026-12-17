@@ -12,5 +12,6 @@ contextBridge.exposeInMainWorld('myschool', {
   setProxy: (cfg) => ipcRenderer.invoke('net:set-proxy', cfg),
   notify: (title, body) => ipcRenderer.invoke('notify:show', { title, body }),
   discoverWatch: (opts) => ipcRenderer.invoke('watch:discover', opts),
-  pairWatch: (opts) => ipcRenderer.invoke('watch:pair', opts)
+  pairWatch: (opts) => ipcRenderer.invoke('watch:pair', opts),
+  saveIcs: (opts) => ipcRenderer.invoke('export:save-ics', opts)
 });

@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -197,7 +200,14 @@ fun RankingList() {
             }
         }
 
-        LazyColumn(Modifier.fillMaxWidth()) {
+        val rankingListState = rememberLazyListState()
+        val rankingMetrics = LocalAdaptiveMetrics.current
+        LazyColumn(
+            state = rankingListState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (rankingMetrics.isWatch) Modifier.watchRotaryLazyScroll(rankingListState) else Modifier)
+        ) {
             itemsIndexed(sorted) { idx, rankingMember ->
                 val memberName = remember(rankingMember.personId) { resolveName(rankingMember) }
                 OrganicAppear(visible = true, index = idx.coerceAtMost(8)) {

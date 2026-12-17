@@ -22,11 +22,20 @@ data class MarkListSubjectItem(
     val yearMark: String?,
 ) {
     val currentPeriod: Period?
-        get() =
-            periods?.firstOrNull {
-                val start = it.startIso.parseFromDayOrNull() ?: return@firstOrNull false
-                val end = it.endIso.parseFromDayOrNull() ?: return@firstOrNull false
-                val currentDate = Date()
-                (start < currentDate) && (end > currentDate)
-            }
+        get() = resolveCurrentPeriod(Date().time)
+
+    fun resolveCurrentPeriod(nowMs: Long = Date().time): Period? {
+        val list = periods.orEmpty()
+        if (list.isEmpty()) return null
+        val active = list.firstOrNull { period ->
+            val start = period.startIso.parseFromDayOrNull()?.time ?: return@firstOrNull false
+            val endDayStart = period.endIso.parseFromDayOrNull()?.time ?: return@firstOrNull false
+            val endInclusive = endDayStart + 86_399_999L
+            nowMs in start..endInclusive
+        }
+        if (active != null) return active
+        return list.lastOrNull { period ->
+            runCatching { period.marks }.getOrNull().orEmpty().isNotEmpty()
+        } ?: list.lastOrNull()
+    }
 }

@@ -126,11 +126,14 @@ fun ScreenViewsSettings() {
             ToggleRow("Радар четверти на главной", custom.showGradeRadar) { v ->
                 CustomizationPrefs.update(activity) { it.copy(showGradeRadar = v) }
             }
-            ToggleRow("Деления безеля часов", custom.showWatchBezelTicks) { v ->
-                CustomizationPrefs.update(activity) { it.copy(showWatchBezelTicks = v) }
-            }
-            ToggleRow("Тихий вибро-звонок за 2 мин до конца", custom.wristBellHapticsEnabled) { v ->
-                CustomizationPrefs.update(activity) { it.copy(wristBellHapticsEnabled = v) }
+            val viewMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+            if (viewMetrics.isWatch || org.bxkr.octodiary.BuildConfig.IS_WATCH_BUILD) {
+                ToggleRow("Деления безеля часов", custom.showWatchBezelTicks) { v ->
+                    CustomizationPrefs.update(activity) { it.copy(showWatchBezelTicks = v) }
+                }
+                ToggleRow("Тихий вибро-звонок за 2 мин до конца", custom.wristBellHapticsEnabled) { v ->
+                    CustomizationPrefs.update(activity) { it.copy(wristBellHapticsEnabled = v) }
+                }
             }
         }
 
@@ -384,7 +387,7 @@ fun ElementEditorSettings() {
             SliderRow("Скругление кнопок", "${b.cornerRadiusDp.roundToInt()} dp", b.cornerRadiusDp, 4f..32f) { v ->
                 CustomizationPrefs.update(activity) { it.copy(buttons = it.buttons.copy(cornerRadiusDp = v)) }
             }
-            SliderRow("Выход Liquid Glass за рамку", String.format("%.2f×", b.liquidGlassOverflow), b.liquidGlassOverflow, 0f..1.5f) { v ->
+            SliderRow("Выход Liquid Glass за рамку", String.format("%.2f×", b.liquidGlassOverflow), b.liquidGlassOverflow, 0f..1.6f) { v ->
                 CustomizationPrefs.update(activity) { it.copy(buttons = it.buttons.copy(liquidGlassOverflow = v)) }
             }
             ToggleRow("Кнопка выбора профиля сверху", b.showTopProfileBtn) { v ->
@@ -538,7 +541,7 @@ fun WeatherSettings() {
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            SliderRow("Количество частиц", "${weather.particleCount}", weather.particleCount.toFloat(), 12f..140f) { v ->
+            SliderRow("Количество частиц", "${weather.particleCount}", weather.particleCount.toFloat(), 8f..140f) { v ->
                 CustomizationPrefs.update(activity) { it.copy(weather = it.weather.copy(particleCount = v.roundToInt())) }
             }
             SliderRow("Скорость", String.format("%.1f×", weather.speed), weather.speed, 0.3f..2.5f) { v ->
@@ -738,7 +741,7 @@ fun NetworkAndSyncSettings() {
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(2, 5, 10, 15, 30).forEach { mins ->
+                listOf(15, 30, 60, 120).forEach { mins ->
                     LiquidGlassPill(
                         selected = net.bgSyncIntervalMinutes == mins,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
@@ -753,7 +756,7 @@ fun NetworkAndSyncSettings() {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "При отключении интернета или сбое портала приложение автоматически открывает последние сохранённые оценки, расписание и ДЗ из кэша.",
+                text = "Минимальный интервал Android WorkManager — 15 минут. При сбое сети приложение автоматически открывает сохранённый офлайн-кэш.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.65f)
             )

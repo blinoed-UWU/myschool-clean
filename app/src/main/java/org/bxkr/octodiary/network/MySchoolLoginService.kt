@@ -20,8 +20,7 @@ import org.bxkr.octodiary.saveSync
 import org.bxkr.octodiary.screenLive
 import org.bxkr.octodiary.screens.CallbackType
 import org.bxkr.octodiary.security.SecureTokenStore
-import org.bxkr.octodiary.widget.StatusWidget.Companion.setUpdateFor
-import java.util.Date
+import org.bxkr.octodiary.widget.WidgetUpdater
 import java.util.UUID
 
 object MySchoolLoginService {
@@ -93,7 +92,7 @@ object MySchoolLoginService {
                     "first_launch" to false,
                     "demo" to false
                 )
-                runCatching { context.setUpdateFor(Date()) }
+                runCatching { WidgetUpdater.requestImmediateRefresh(context) }
                 hasToken.value = true
             }
         }
@@ -120,7 +119,7 @@ object MySchoolLoginService {
             "first_launch" to false,
             "demo" to false
         )
-        runCatching { context.setUpdateFor(Date()) }
+        runCatching { WidgetUpdater.requestImmediateRefresh(context) }
         screenLive.value = Screen.MainNav
     }
 

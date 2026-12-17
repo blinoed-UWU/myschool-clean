@@ -1,29 +1,31 @@
 package org.bxkr.octodiary.screens.navsections.profile
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Weekend
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,7 +35,12 @@ import org.bxkr.octodiary.formatToLongHumanDateNoTime
 import org.bxkr.octodiary.models.periods.PeriodScheduleItem
 import org.bxkr.octodiary.parseFromDayOrNull
 import org.bxkr.octodiary.parseLongDateOrNull
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
 import java.util.Date
+
+private val NothingRed = Color(0xFFE55353)
 
 fun PeriodScheduleItem.isHolidayEvent(): Boolean {
     val combined = "${type.orEmpty()} ${title.orEmpty()} ${description.orEmpty()}".lowercase()
@@ -60,10 +67,12 @@ fun findUpcomingHoliday(
 
 @Composable
 fun PeriodsAndHolidaysSheet() {
-    val schedules = remember {
+    val metrics = LocalAdaptiveMetrics.current
+    val listState = rememberLazyListState()
+    val schedules = remember(DataService.periodsSchedules) {
         DataService.periodsSchedules.sortedBy { it.parsedDate()?.time ?: Long.MAX_VALUE }
     }
-    val markPeriods = remember {
+    val markPeriods = remember(DataService.marksSubject, DataService.hasMarksSubject) {
         if (!DataService.hasMarksSubject) emptyList()
         else DataService.marksSubject
             .flatMap { it.periods.orEmpty() }
@@ -71,67 +80,73 @@ fun PeriodsAndHolidaysSheet() {
             .sortedBy { it.startIso.parseFromDayOrNull()?.time ?: Long.MAX_VALUE }
     }
 
-    Column(
-        Modifier
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp)
+            .then(if (metrics.isWatch) Modifier.watchRotaryLazyScroll(listState) else Modifier),
+        contentPadding = PaddingValues(
+            start = if (metrics.isWatch) 10.dp else 16.dp,
+            end = if (metrics.isWatch) 10.dp else 16.dp,
+            top = if (metrics.isWatch) metrics.roundTopPadding + 4.dp else 16.dp,
+            bottom = if (metrics.isWatch) metrics.roundBottomPadding + 8.dp else 28.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            stringResource(R.string.periods_and_holidays),
-            style = MaterialTheme.typography.titleLarge
-        )
-        Spacer(Modifier.height(12.dp))
+        item {
+            Text(
+                text = stringResource(R.string.periods_and_holidays),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
 
         when {
             schedules.isNotEmpty() -> {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(schedules) { item ->
-                        val isHoliday = item.isHolidayEvent()
-                        OutlinedCard(
-                            Modifier.fillMaxWidth(),
-                            colors = CardDefaults.outlinedCardColors(
-                                containerColor = if (isHoliday) {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                }
-                            )
+                items(schedules) { item ->
+                    val isHoliday = item.isHolidayEvent()
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Icon(
+                                imageVector = if (isHoliday) Icons.Rounded.Weekend else Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = if (isHoliday) NothingRed else Color.White,
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .size(20.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (isHoliday) Icons.Rounded.Weekend else Icons.Rounded.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .padding(end = 12.dp)
-                                        .size(22.dp)
+                                Text(
+                                    text = item.title ?: item.type ?: "—",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isHoliday) NothingRed else Color.White
                                 )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val dateText = item.parsedDate()?.formatToLongHumanDateNoTime() ?: item.date
+                                if (!dateText.isNullOrBlank()) {
                                     Text(
-                                        item.title ?: item.type ?: "—",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = dateText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.72f)
                                     )
-                                    val dateText = item.parsedDate()?.formatToLongHumanDateNoTime() ?: item.date
-                                    if (!dateText.isNullOrBlank()) {
-                                        Text(
-                                            dateText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    if (!item.description.isNullOrBlank()) {
-                                        Text(
-                                            item.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.alpha(0.75f)
-                                        )
-                                    }
+                                }
+                                if (!item.description.isNullOrBlank()) {
+                                    Text(
+                                        text = item.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.62f)
+                                    )
                                 }
                             }
                         }
@@ -141,45 +156,48 @@ fun PeriodsAndHolidaysSheet() {
 
             markPeriods.isNotEmpty() -> {
                 val now = Date()
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(markPeriods) { period ->
-                        val start = period.startIso.parseFromDayOrNull()
-                        val end = period.endIso.parseFromDayOrNull()
-                        val isCurrent = start != null && end != null && now.after(start) && now.before(end)
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
+                items(markPeriods) { period ->
+                    val start = period.startIso.parseFromDayOrNull()
+                    val end = period.endIso.parseFromDayOrNull()
+                    val isCurrent = start != null && end != null && now.after(start) && now.before(end)
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = period.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                val startStr = start?.formatToLongHumanDateNoTime() ?: period.start
+                                val endStr = end?.formatToLongHumanDateNoTime() ?: period.end
+                                Text(
+                                    text = "$startStr — $endStr",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.68f)
+                                )
+                            }
+                            if (isCurrent) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.White)
+                                        .border(0.75.dp, Color.White, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
                                     Text(
-                                        period.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = stringResource(R.string.current_period_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.Black
                                     )
-                                    val startStr = start?.formatToLongHumanDateNoTime() ?: period.start
-                                    val endStr = end?.formatToLongHumanDateNoTime() ?: period.end
-                                    Text(
-                                        "$startStr — $endStr",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.alpha(0.75f)
-                                    )
-                                }
-                                if (isCurrent) {
-                                    Surface(
-                                        shape = MaterialTheme.shapes.small,
-                                        color = MaterialTheme.colorScheme.primaryContainer
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.current_period_badge),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -188,13 +206,18 @@ fun PeriodsAndHolidaysSheet() {
             }
 
             else -> {
-                Text(
-                    stringResource(R.string.periods_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .padding(vertical = 24.dp)
-                        .alpha(0.7f)
-                )
+                item {
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(16.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.periods_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.68f)
+                        )
+                    }
+                }
             }
         }
     }

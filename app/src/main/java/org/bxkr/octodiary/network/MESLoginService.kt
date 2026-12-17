@@ -28,8 +28,7 @@ import org.bxkr.octodiary.save
 import org.bxkr.octodiary.saveSync
 import org.bxkr.octodiary.screens.CallbackType
 import org.bxkr.octodiary.security.SecureTokenStore
-import org.bxkr.octodiary.widget.StatusWidget.Companion.setUpdateFor
-import java.util.Date
+import org.bxkr.octodiary.widget.WidgetUpdater
 
 object MESLoginService {
     fun logInWithMosRu(context: Context, onError: ((String) -> Unit)? = null) {
@@ -162,7 +161,7 @@ object MESLoginService {
             )
             hasToken.value = true
             onSet()
-            runCatching { context.setUpdateFor(Date()) }
+            runCatching { WidgetUpdater.requestImmediateRefresh(context) }
         }
     }
 

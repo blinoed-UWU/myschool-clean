@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
@@ -755,6 +756,37 @@ internal fun DropletSpreadOverlay(
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
+                    val watchMissed = event.isMissedLesson == true || event.nonattendanceReasonId != null || event.absenceReasonId != null
+                    val watchControl = isControlPresent(event.control)
+                    if (watchMissed || watchControl || event.cancelled == true || event.replaced == true) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (watchMissed) {
+                                Text("Пропуск урока", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE55353), fontWeight = FontWeight.SemiBold)
+                            }
+                            if (watchControl) {
+                                Text("Контрольная", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE55353), fontWeight = FontWeight.SemiBold)
+                            }
+                            if (event.cancelled == true) {
+                                Text("Отменён", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE55353))
+                            }
+                            if (event.replaced == true) {
+                                Text("Замена", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+                            }
+                        }
+                    }
+                    val watchTopic = lessonInfo?.details?.lessonTopic?.trim()?.takeIf { it.isNotBlank() }
+                        ?: (lessonInfo?.details?.theme?.title as? String)?.trim()?.takeIf { it.isNotBlank() }
+                        ?: event.lessonTheme?.trim()?.takeIf { it.isNotBlank() }
+                    if (!watchTopic.isNullOrBlank()) {
+                        Text(
+                            text = "Тема: $watchTopic",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.82f)
+                        )
+                    }
                     if (!cabinet.isNullOrBlank()) {
                         Text(
                             text = "Кабинет: $cabinet${building?.let { " · $it" }.orEmpty()}",
@@ -913,6 +945,81 @@ internal fun DropletSpreadOverlay(
                         }
                     }
 
+                    // Status badges: missed lesson, control work, cancelled, replaced
+                    val isMissedLesson = event.isMissedLesson == true || event.nonattendanceReasonId != null || event.absenceReasonId != null
+                    val isControlWork = isControlPresent(event.control)
+                    val isCancelled = event.cancelled == true
+                    val isReplaced = event.replaced == true
+                    if (isMissedLesson || isControlWork || isCancelled || isReplaced) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (isMissedLesson) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF2B1010))
+                                        .border(1.dp, Color(0xFFE55353), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "Пропуск урока",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFE55353)
+                                    )
+                                }
+                            }
+                            if (isControlWork) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF2B1010))
+                                        .border(1.dp, Color(0xFFE55353), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "Контрольная работа",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFE55353)
+                                    )
+                                }
+                            }
+                            if (isCancelled) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF2B1010))
+                                        .border(1.dp, Color(0xFFE55353), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "Урок отменён",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFE55353)
+                                    )
+                                }
+                            }
+                            if (isReplaced) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF141414))
+                                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "Замена",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Live progress bar inside spread puddle
                     if (event.isAllDay != true) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -996,9 +1103,27 @@ internal fun DropletSpreadOverlay(
                                             .padding(vertical = 8.dp)
                                     )
                                 }
-                                val themeText = (lessonInfo?.details?.theme?.title as? String)?.takeIf { it.isNotBlank() }
-                                    ?: event.lessonTheme?.takeIf { it.isNotBlank() }
-                                if (!themeText.isNullOrBlank()) {
+                                val lessonTopic = lessonInfo?.details?.lessonTopic?.trim()?.takeIf { it.isNotBlank() }
+                                val themeText = (lessonInfo?.details?.theme?.title as? String)?.trim()?.takeIf { it.isNotBlank() }
+                                    ?: event.lessonTheme?.trim()?.takeIf { it.isNotBlank() }
+                                if (!lessonTopic.isNullOrBlank()) {
+                                    Row(verticalAlignment = Alignment.Top) {
+                                        Icon(
+                                            Icons.Rounded.School,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.78f),
+                                            modifier = Modifier
+                                                .padding(end = 10.dp, top = 2.dp)
+                                                .size(18.dp)
+                                        )
+                                        Text(
+                                            text = "${stringResource(R.string.lesson_topic)}: $lessonTopic",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.90f)
+                                        )
+                                    }
+                                }
+                                if (!themeText.isNullOrBlank() && themeText != lessonTopic) {
                                     Row(verticalAlignment = Alignment.Top) {
                                         Icon(
                                             Icons.Rounded.School,
@@ -1011,8 +1136,58 @@ internal fun DropletSpreadOverlay(
                                         Text(
                                             text = themeText,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color.White.copy(alpha = 0.85f)
+                                            color = Color.White.copy(alpha = 0.78f)
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Lesson additional materials from lessonInfo.details
+                    val lessonAdditionalMaterials = lessonInfo?.details?.additionalMaterials.orEmpty()
+                    if (lessonAdditionalMaterials.isNotEmpty()) {
+                        OrganicAppear(visible = true, index = 2) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = stringResource(R.string.lesson_materials),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White.copy(alpha = 0.80f)
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    lessonAdditionalMaterials.forEach { mat ->
+                                        val matTitle = (mat.title as? String)?.takeIf { it.isNotBlank() }
+                                            ?: mat.typeName.ifBlank { stringResource(R.string.lesson_materials) }
+                                        LiquidGlassPill(
+                                            selected = false,
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                            onClick = {
+                                                val directUrl = mat.urls.firstNotNullOfOrNull { raw ->
+                                                    when (raw) {
+                                                        is String -> raw.takeIf { it.startsWith("http") }
+                                                        is Map<*, *> -> raw["url"]?.toString()?.takeIf { it.startsWith("http") }
+                                                        else -> null
+                                                    }
+                                                }
+                                                if (!directUrl.isNullOrBlank()) {
+                                                    context.openUri(directUrl)
+                                                } else {
+                                                    Toast.makeText(context, matTitle, Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(14.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = matTitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }

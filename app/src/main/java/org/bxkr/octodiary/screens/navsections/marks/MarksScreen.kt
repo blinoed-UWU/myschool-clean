@@ -83,7 +83,7 @@ fun MarksScreen() {
                 },
                 modifier = if (watchMetrics.isWatch) {
                     Modifier
-                        .widthIn(max = 152.dp)
+                        .widthIn(max = 156.dp)
                         .fillMaxWidth()
                         .padding(vertical = 2.dp)
                 } else {
@@ -95,22 +95,32 @@ fun MarksScreen() {
                 cornerRadius = if (watchMetrics.isWatch) 15.dp else 22.dp
             ) { idx, isSelected, _ ->
                 val tab = tabs[idx]
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = if (watchMetrics.isWatch) 2.dp else 4.dp)
+                ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = stringResource(tab.title),
                         tint = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
-                        modifier = Modifier.size(if (watchMetrics.isWatch) 12.dp else 16.dp)
+                        modifier = Modifier.size(if (watchMetrics.isWatch) 13.dp else 16.dp)
                     )
-                    Spacer(Modifier.width(if (watchMetrics.isWatch) 3.dp else 6.dp))
-                    Text(
-                        text = stringResource(id = tab.title),
-                        style = if (watchMetrics.isWatch) MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
-                        else MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.58f),
-                        maxLines = 1
-                    )
+                    if (!watchMetrics.isWatch) {
+                        Spacer(Modifier.width(5.dp))
+                        val tabLabel = when (tab) {
+                            MarksScreenTab.ByDate -> "Обзор"
+                            MarksScreenTab.BySubject -> stringResource(id = tab.title)
+                            MarksScreenTab.Finals -> stringResource(id = tab.title)
+                        }
+                        Text(
+                            text = tabLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.58f),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -135,6 +145,12 @@ fun MarksScreen() {
                     }
                 }
                 MarksScreenTab.BySubject -> MarksBySubject(scrollToSubjectId)
+                MarksScreenTab.Finals -> FinalsScreen(
+                    onOpenSubject = { subjectId ->
+                        scrollToSubjectIdLive.value = subjectId
+                        currentTab = MarksScreenTab.BySubject
+                    }
+                )
             }
         }
     }

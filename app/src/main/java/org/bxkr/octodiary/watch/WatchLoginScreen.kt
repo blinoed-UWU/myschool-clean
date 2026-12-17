@@ -31,11 +31,11 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,10 +46,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +92,7 @@ fun WatchLoginScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .watchRotaryScroll(scrollState)
+                .watchRotaryScroll(scrollState, enabled = !showPairing)
                 .verticalScroll(scrollState)
                 .padding(
                     top = metrics.roundTopPadding,
@@ -104,13 +106,13 @@ fun WatchLoginScreen(
             if (showMascot) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF0D0D0D))
                         .border(1.dp, Color(0xFF282828), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    MascotLum(mood = LumMood.IDLE, size = 34.dp)
+                    MascotLum(mood = LumMood.IDLE, size = 32.dp)
                 }
             }
 
@@ -157,7 +159,7 @@ fun WatchLoginScreen(
             // Primary recommended action on Xiaomi Watch 2: LAN Wi-Fi pairing
             WatchActionPill(
                 label = "Вход по Wi-Fi",
-                sublabel = "С телефона или ПК",
+                sublabel = "С телефона или ПК в 1 клик",
                 icon = Icons.Rounded.Wifi,
                 primary = true,
                 onClick = { showPairing = true }
@@ -176,25 +178,34 @@ fun WatchLoginScreen(
 
             WatchActionPill(
                 label = "Браузер часов",
-                sublabel = if (hasWebView) "Госуслуги на часах" else "WebView недоступен",
+                sublabel = if (hasWebView) "Госуслуги на часах" else "WebView отсутствует",
                 icon = Icons.Rounded.Language,
                 primary = false,
+                dimmed = !hasWebView,
                 onClick = {
                     if (!hasWebView) {
                         Toast.makeText(
                             context,
-                            "На часах нет WebView. Используйте вход по Wi-Fi.",
+                            "На часах нет WebView. Используйте «Вход по Wi-Fi».",
                             Toast.LENGTH_LONG
                         ).show()
                     } else {
-                        selectedDiary.primaryLogInFunction(context)
+                        runCatching {
+                            selectedDiary.primaryLogInFunction(context)
+                        }.onFailure {
+                            Toast.makeText(
+                                context,
+                                "Не удалось открыть браузер на часах. Используйте «Вход по Wi-Fi».",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }
             )
 
             WatchActionPill(
                 label = stringResource(R.string.demo_mode),
-                sublabel = "Тестовые данные",
+                sublabel = "Тестовые данные без входа",
                 icon = Icons.Rounded.PlayArrow,
                 primary = false,
                 onClick = {
@@ -222,10 +233,11 @@ private fun WatchActionPill(
     sublabel: String,
     icon: ImageVector,
     primary: Boolean,
+    dimmed: Boolean = false,
     onClick: () -> Unit,
 ) {
     val bg = if (primary) Color.White else Color(0xFF101010)
-    val fg = if (primary) Color.Black else Color.White
+    val fg = if (primary) Color.Black else Color.White.copy(alpha = if (dimmed) 0.45f else 1f)
     val border = if (primary) Color.White else Color(0xFF2A2A2A)
 
     Row(
@@ -251,13 +263,15 @@ private fun WatchActionPill(
                 color = fg,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = sublabel,
                 color = fg.copy(alpha = 0.65f),
                 fontSize = 9.sp,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -269,19 +283,76 @@ fun WatchPairingDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val scrollState = rememberScrollState()
     val metrics = LocalAdaptiveMetrics.current
 
-    var restartKey by remember { mutableStateOf(0) }
+    var restartKey by remember { mutableIntStateOf(0) }
     var serverIp by remember { mutableStateOf<String?>(null) }
-    var serverPort by remember { mutableStateOf(8788) }
+    var serverPort by remember { mutableIntStateOf(8788) }
+    var isListening by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("Запуск локального сервера...") }
+    var clientNote by remember { mutableStateOf<String?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var isExchanging by remember { mutableStateOf(false) }
+    var retryableAuthCode by remember { mutableStateOf<WatchPairingSubmission.AuthCode?>(null) }
 
     val server = remember(restartKey) { WatchPairingServer() }
+
+    // Keep Xiaomi Watch 2 screen awake during Wi-Fi pairing so the radio stays online
+    DisposableEffect(view) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose {
+            view.keepScreenOn = previous
+        }
+    }
+
+    fun exchangeAuthCode(submission: WatchPairingSubmission.AuthCode) {
+        isExchanging = true
+        errorText = null
+        retryableAuthCode = submission
+        statusText = "Обмен кода Госуслуг..."
+        val stateToUse = submission.state ?: server.stateGuid
+        NetworkService.secondaryApi(SecondaryAPI.getBaseUrl(submission.diary))
+            .esiaExchangeToken(code = submission.code, state = stateToUse)
+            .baseEnqueue(
+                errorFunction = { body, code, _ ->
+                    val detail = runCatching { body.string() }.getOrDefault("")
+                    mainHandler.post {
+                        isExchanging = false
+                        errorText = "Ошибка обмена (HTTP $code) ${detail.take(64)}".trim()
+                        statusText = "Нажмите Повторить или отправьте токен снова"
+                    }
+                },
+                noConnectionFunction = { t, _ ->
+                    mainHandler.post {
+                        isExchanging = false
+                        errorText = t.message ?: "Нет подключения к сети"
+                        statusText = "Проверьте интернет и нажмите Повторить"
+                    }
+                }
+            ) { exchange ->
+                val jwt = sanitizeHttpHeaderToken(exchange.token)
+                mainHandler.post {
+                    isExchanging = false
+                    if (jwt.isBlank()) {
+                        errorText = "Сервер вернул пустой токен"
+                    } else {
+                        retryableAuthCode = null
+                        server.stop()
+                        MySchoolLoginService.saveDirectTokenAndOpen(
+                            context = context,
+                            token = jwt,
+                            diary = submission.diary
+                        )
+                        onDismiss()
+                    }
+                }
+            }
+    }
 
     BackHandler {
         server.stop()
@@ -296,9 +367,10 @@ fun WatchPairingDialog(
                 mainHandler.post {
                     serverIp = ip
                     serverPort = port
+                    isListening = ip != null
                     errorText = null
                     statusText = if (ip != null) {
-                        "Откройте адрес в браузере телефона"
+                        "Ожидание телефона или ПК в Wi-Fi"
                     } else {
                         "Включите Wi-Fi на часах и нажмите Обновить"
                     }
@@ -306,14 +378,16 @@ fun WatchPairingDialog(
             },
             onError = { err ->
                 mainHandler.post {
+                    isListening = false
                     errorText = err
-                    statusText = "Сервер не запущен"
+                    statusText = "Локальный сервер не запущен"
                 }
             },
             onPaired = { submission ->
                 mainHandler.post {
                     when (submission) {
                         is WatchPairingSubmission.DirectToken -> {
+                            retryableAuthCode = null
                             server.stop()
                             MySchoolLoginService.saveDirectTokenAndOpen(
                                 context = context,
@@ -323,50 +397,17 @@ fun WatchPairingDialog(
                             onDismiss()
                         }
                         is WatchPairingSubmission.AuthCode -> {
-                            isExchanging = true
-                            errorText = null
-                            statusText = "Обмен кода Госуслуг..."
-                            val stateToUse = submission.state ?: server.stateGuid
-                            NetworkService.secondaryApi(SecondaryAPI.getBaseUrl(submission.diary))
-                                .esiaExchangeToken(code = submission.code, state = stateToUse)
-                                .baseEnqueue(
-                                    errorFunction = { body, code, _ ->
-                                        val detail = runCatching { body.string() }.getOrDefault("")
-                                        mainHandler.post {
-                                            isExchanging = false
-                                            errorText = "Ошибка обмена (HTTP $code) ${detail.take(80)}"
-                                            statusText = "Попробуйте отправить токен еще раз"
-                                        }
-                                    },
-                                    noConnectionFunction = { t, _ ->
-                                        mainHandler.post {
-                                            isExchanging = false
-                                            errorText = t.message ?: "Нет сети"
-                                            statusText = "Проверьте интернет на часах"
-                                        }
-                                    }
-                                ) { exchange ->
-                                    val jwt = sanitizeHttpHeaderToken(exchange.token)
-                                    mainHandler.post {
-                                        isExchanging = false
-                                        if (jwt.isBlank()) {
-                                            errorText = "Сервер вернул пустой токен"
-                                        } else {
-                                            server.stop()
-                                            MySchoolLoginService.saveDirectTokenAndOpen(
-                                                context = context,
-                                                token = jwt,
-                                                diary = submission.diary
-                                            )
-                                            onDismiss()
-                                        }
-                                    }
-                                }
+                            exchangeAuthCode(submission)
                         }
                         is WatchPairingSubmission.Invalid -> {
                             errorText = submission.message
                         }
                     }
+                }
+            },
+            onClientEvent = { note ->
+                mainHandler.post {
+                    clientNote = note
                 }
             }
         )
@@ -377,6 +418,7 @@ fun WatchPairingDialog(
 
     WatchFullScreenModal(
         title = "Wi-Fi вход",
+        showBezelTicks = true,
         onDismiss = {
             server.stop()
             onDismiss()
@@ -396,20 +438,44 @@ fun WatchPairingDialog(
                     )
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Text(
-                text = "PIN",
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace
-            )
+            // Live status indicator row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                val dotColor = when {
+                    errorText != null || !isListening -> Color(0xFFE55353)
+                    else -> Color.White
+                }
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Text(
+                    text = when {
+                        isExchanging -> "ОБМЕН ТОКЕНА"
+                        errorText != null -> "ОШИБКА"
+                        isListening -> "WIFI ГОТОВ · PIN"
+                        else -> "НЕТ WIFI"
+                    },
+                    color = if (errorText != null || !isListening) Color(0xFFE55353) else Color.White.copy(alpha = 0.70f),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.8.sp
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFF101010))
                     .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(horizontal = 18.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -428,8 +494,18 @@ fun WatchPairingDialog(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (serverPort != 8788) {
+                    Text(
+                        text = "Укажите порт :$serverPort вручную",
+                        color = Color.White.copy(alpha = 0.56f),
+                        fontSize = 9.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             if (isExchanging) {
@@ -441,7 +517,7 @@ fun WatchPairingDialog(
             }
 
             Text(
-                text = statusText,
+                text = clientNote ?: statusText,
                 color = Color.White.copy(alpha = 0.72f),
                 fontSize = 10.sp,
                 textAlign = TextAlign.Center,
@@ -458,6 +534,24 @@ fun WatchPairingDialog(
                 )
             }
 
+            val pendingRetry = retryableAuthCode
+            if (pendingRetry != null && !isExchanging) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .clickable { exchangeAuthCode(pendingRetry) }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Повторить обмен",
+                        color = Color.Black,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             Spacer(Modifier.height(2.dp))
 
             Row(
@@ -466,6 +560,9 @@ fun WatchPairingDialog(
                     .background(Color(0xFF141414))
                     .border(1.dp, Color(0xFF303030), RoundedCornerShape(50))
                     .clickable {
+                        clientNote = null
+                        errorText = null
+                        retryableAuthCode = null
                         scope.launch {
                             withContext(Dispatchers.IO) { server.stop() }
                             restartKey += 1
@@ -482,7 +579,7 @@ fun WatchPairingDialog(
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "Обновить IP",
+                    text = if (serverIp == null) "Повторить" else "Обновить IP",
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium

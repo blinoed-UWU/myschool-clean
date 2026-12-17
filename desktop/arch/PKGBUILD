@@ -1,6 +1,6 @@
 # Maintainer: blinoed-UWU
 pkgname=myschool-clean
-pkgver=8.1.0
+pkgver=9.0.0
 pkgrel=1
 pkgdesc="Монохромный клиент МЭШ и Моей школы МО"
 arch=('any')

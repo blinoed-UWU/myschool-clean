@@ -43,11 +43,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.MutableLiveData
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import org.bxkr.octodiary.BuildConfig
 import org.bxkr.octodiary.CustomizationPrefs
 import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.LessonsViewMode
 import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.R
+import org.bxkr.octodiary.domain.IcsExporter
 import org.bxkr.octodiary.areBreaksShown
 import org.bxkr.octodiary.components.ErrorMessage
 import org.bxkr.octodiary.components.settings.CommonPrefs
@@ -149,6 +155,44 @@ private fun normalizeNoon(date: Date): Long {
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
     }.timeInMillis
+}
+
+fun shareScheduleAsIcs(context: Context, events: List<Event>) {
+    if (BuildConfig.IS_WATCH_BUILD) return
+    if (events.isEmpty()) {
+        Toast.makeText(context, "Нет уроков для экспорта", Toast.LENGTH_SHORT).show()
+        return
+    }
+    runCatching {
+        val file = IcsExporter.writeScheduleIcsFile(context, events)
+            ?: error("Не удалось создать файл .ics")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${BuildConfig.APPLICATION_ID}.fileprovider",
+            file
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/calendar"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "MySchool Clean — расписание")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(
+            shareIntent,
+            context.getString(R.string.export_ics_label)
+        ).apply {
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(chooser)
+    }.onFailure { err ->
+        Toast.makeText(
+            context,
+            err.localizedMessage ?: "Ошибка экспорта .ics",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 }
 
 @Composable
@@ -338,16 +382,29 @@ fun WeekPager(
                     triggerKey = dayKey
                 )
                 if (dayEvents.isNotEmpty() && !watchMetrics.isWatch) {
-                    LiquidGlassPill(
-                        selected = false,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        onClick = {
-                            val text = org.bxkr.octodiary.domain.formatDaySchedulePlainText(dateHeader, dayEvents)
-                            clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(text))
-                            android.widget.Toast.makeText(context, "Расписание скопировано", android.widget.Toast.LENGTH_SHORT).show()
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!BuildConfig.IS_WATCH_BUILD) {
+                            LiquidGlassPill(
+                                selected = false,
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                                onClick = {
+                                    shareScheduleAsIcs(context, weekEvents.ifEmpty { dayEvents })
+                                }
+                            ) {
+                                Text(".ics", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
-                    ) {
-                        Text("Копировать", style = MaterialTheme.typography.labelSmall)
+                        LiquidGlassPill(
+                            selected = false,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            onClick = {
+                                val text = org.bxkr.octodiary.domain.formatDaySchedulePlainText(dateHeader, dayEvents)
+                                clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(text))
+                                Toast.makeText(context, "Расписание скопировано", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Text("Копировать", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }

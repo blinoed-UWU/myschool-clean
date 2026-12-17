@@ -558,11 +558,13 @@ fun LiquidHoseSchedule(
 
                     // Crisp circular grade badge on top-right rim of the lesson circle
                     if (!firstMark.isNullOrBlank()) {
-                        val markColor = when (firstMark.trim()) {
+                        val trimmedMark = firstMark.trim()
+                        val markColor = when (trimmedMark) {
                             "5" -> Color.White
                             "4" -> Color(0xFFD4D4D4)
                             "3" -> Color(0xFFA3A3A3)
-                            else -> Color(0xFF737373)
+                            "2", "1" -> Color(0xFFE55353)
+                            else -> Color(0xFFA3A3A3)
                         }
                         Box(
                             modifier = Modifier

@@ -56,11 +56,14 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.bxkr.octodiary.CloverShape
 import org.bxkr.octodiary.DataService
+import org.bxkr.octodiary.LocalAppCustomization
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.audio.CosmicSound
 import org.bxkr.octodiary.components.MarkComp
 import org.bxkr.octodiary.components.MarkConfig
+import org.bxkr.octodiary.components.MarkDynamicsSparkline
 import org.bxkr.octodiary.components.settings.CommonPrefs
+import org.bxkr.octodiary.domain.GradeRadarEngine
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.modalBottomSheetContentLive
@@ -68,10 +71,15 @@ import org.bxkr.octodiary.modalBottomSheetStateLive
 import org.bxkr.octodiary.models.events.Mark
 import org.bxkr.octodiary.models.marklistsubject.Period
 import org.bxkr.octodiary.pxToDp
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassIconButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassPill
 import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import kotlin.math.roundToInt
 
 enum class DragValue { Start, Center, End }
@@ -205,6 +213,14 @@ private fun CardContent(
     markConfig: MarkConfig,
 ) {
     val glow = LocalAmoledGlow.current
+    val custom = LocalAppCustomization.current
+    val metrics = LocalAdaptiveMetrics.current
+    val avgNumeric = remember(period.value) { period.value.replace(',', '.').toDoubleOrNull() }
+    val isAtRisk = avgNumeric != null && avgNumeric < custom.gpaFourThreshold
+    val dynamics = remember(period.marks) {
+        GradeRadarEngine.computeMarkDynamics(period.marks)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             Modifier.fillMaxWidth(),
@@ -226,42 +242,66 @@ private fun CardContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                LiquidGlassPill(
-                    selected = true,
-                    accentGlow = if (period.dynamic == "UP") glow.waterSurface else glow.tertiaryGlow,
-                    sound = CosmicSound.SoftTap,
-                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
-                    onClick = {
-                        modalBottomSheetContentLive.value =
-                            { MarkCalculator(period, subjectId, subjectName, markConfig) }
-                        modalBottomSheetStateLive.postValue(true)
-                    }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isAtRisk) Color(0xFF2B1010) else Color.White)
+                        .border(
+                            1.dp,
+                            if (isAtRisk) Color(0xFFE55353) else Color.White,
+                            RoundedCornerShape(50)
+                        )
+                        .clickable {
+                            modalBottomSheetContentLive.value =
+                                { MarkCalculator(period, subjectId, subjectName, markConfig) }
+                            modalBottomSheetStateLive.postValue(true)
+                        }
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = if (period.dynamic == "UP") Icons.Rounded.ArrowDropUp else Icons.Rounded.ArrowDropDown,
                         contentDescription = period.dynamic,
+                        tint = if (isAtRisk) Color(0xFFE55353) else Color.Black,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = period.value,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = if (isAtRisk) Color(0xFFE55353) else Color.Black
                     )
                 }
                 if (period.fixedValue != null) {
-                    LiquidGlassPill(
-                        selected = true,
-                        accentGlow = Color.White,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                        onClick = null
+                    val isLowFixed = period.fixedValue.trim() == "2" || period.fixedValue.trim() == "1"
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isLowFixed) Color(0xFF2B1010) else Color(0xFF141414))
+                            .border(
+                                1.dp,
+                                if (isLowFixed) Color(0xFFE55353) else Color.White.copy(alpha = 0.65f),
+                                RoundedCornerShape(50)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             Icons.Rounded.Done,
                             contentDescription = stringResource(R.string.final_mark),
+                            tint = if (isLowFixed) Color(0xFFE55353) else Color.White,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(Modifier.width(3.dp))
-                        Text(period.fixedValue, style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            period.fixedValue,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                            fontWeight = FontWeight.Bold,
+                            color = if (isLowFixed) Color(0xFFE55353) else Color.White
+                        )
                     }
                 }
                 if ((LocalContext.current.mainPrefs.get<Boolean>(CommonPrefs.subjectRating.prefKey) != false) && showRating) {
@@ -281,7 +321,7 @@ private fun CardContent(
                                 text = "#${rankItem.rank.rankPlace}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = glow.secondaryGlow
+                                color = Color.White
                             )
                         }
                     }
@@ -290,7 +330,7 @@ private fun CardContent(
         }
         LazyRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             items(period.marks) {
                 MarkComp(
@@ -300,70 +340,88 @@ private fun CardContent(
                 )
             }
         }
+        if (dynamics.size >= 2 && !metrics.isWatch) {
+            MarkDynamicsSparkline(
+                points = dynamics,
+                targetThreshold = custom.gpaFiveThreshold,
+                chartHeight = 28.dp,
+                compact = true,
+                title = "Динамика"
+            )
+        }
     }
 }
 
 @Composable
 fun AverageChip(value: String, dynamic: String, showArrow: Boolean = true, onClick: () -> Unit) {
-    FilterChip(
-        onClick = onClick,
-        label = {
-            AnimatedContent(value, label = "average_anim") { newValue ->
-                Text(
-                    newValue,
-                    color = when (dynamic) {
-                        "UP" -> MaterialTheme.colorScheme.onPrimaryContainer
-                        else -> MaterialTheme.colorScheme.onTertiaryContainer
-                    }
-                )
-            }
-        },
-        selected = true,
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = if (dynamic == "UP") {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.tertiaryContainer
-            }
-        ),
-        leadingIcon = {
-            if (showArrow) {
-                if (dynamic == "UP") {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDropUp,
-                        contentDescription = dynamic,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDropDown,
-                        contentDescription = dynamic,
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
-                }
-            }
-        },
-        modifier = Modifier.padding(start = 16.dp)
-    )
+    val numVal = value.replace(',', '.').toDoubleOrNull()
+    val custom = LocalAppCustomization.current
+    val isRisk = numVal != null && numVal < custom.gpaFourThreshold
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (isRisk) Color(0xFF2B1010) else Color.White)
+            .border(1.dp, if (isRisk) Color(0xFFE55353) else Color.White, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showArrow) {
+            Icon(
+                imageVector = if (dynamic == "UP") Icons.Rounded.ArrowDropUp else Icons.Rounded.ArrowDropDown,
+                contentDescription = dynamic,
+                tint = if (isRisk) Color(0xFFE55353) else Color.Black,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        AnimatedContent(value, label = "average_anim") { newValue ->
+            Text(
+                text = newValue,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (isRisk) Color(0xFFE55353) else Color.Black
+            )
+        }
+    }
 }
 
 @Composable
 fun FinalChip(fixedValue: String) {
-    FilterChip(
-        selected = true,
-        onClick = {},
-        label = {
-            AnimatedContent(fixedValue, label = "fixed_anim") { newValue ->
-                Text(newValue)
-            }
-        },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Rounded.Done,
-                contentDescription = stringResource(id = R.string.final_mark),
-                modifier = Modifier.size(FilterChipDefaults.IconSize)
+    val isLow = fixedValue.trim() == "2" || fixedValue.trim() == "1"
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (isLow) Color(0xFF2B1010) else Color(0xFF121212))
+            .border(
+                1.dp,
+                if (isLow) Color(0xFFE55353) else Color.White.copy(alpha = 0.65f),
+                RoundedCornerShape(50)
             )
-        },
-        modifier = Modifier.padding(start = 16.dp)
-    )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Done,
+            contentDescription = stringResource(id = R.string.final_mark),
+            tint = if (isLow) Color(0xFFE55353) else Color.White,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        AnimatedContent(fixedValue, label = "fixed_anim") { newValue ->
+            Text(
+                text = newValue,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (isLow) Color(0xFFE55353) else Color.White
+            )
+        }
+    }
 }

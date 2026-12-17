@@ -191,7 +191,7 @@ object DataService {
                 ::hasRanking,
                 ::hasClassMembers,
                 ::hasProfile,
-                ::hasVisits.takeIf { subsystem == Diary.MES },
+                ::hasVisits,
                 ::hasMarksDate,
                 ::hasMarksSubject,
                 ::hasHomeworks,
@@ -219,7 +219,7 @@ object DataService {
                 ::ranking,
                 ::classMembers,
                 ::profile,
-                ::visits.takeIf { subsystem == Diary.MES },
+                ::visits,
                 ::marksDate,
                 ::marksSubject,
                 ::homeworks,
@@ -411,9 +411,48 @@ object DataService {
         onUpdated()
     }
 
-    fun updateEventCalendar(
+    internal fun parseContractId(raw: Any?): Long? {
+        val candidate = when (raw) {
+            is Long -> raw
+            is Number -> raw.toLong()
+            is String -> raw.trim().toLongOrNull()
+            else -> null
+        }
+        return candidate?.takeIf { it > 0L }
+    }
+
+    internal fun computeWeekBounds(
+        anchor: Date,
         weeksBefore: Int = 0,
         weeksAfter: Int = 0,
+        weekStartsAlwaysMonday: Boolean = false,
+    ): Pair<Date, Date> {
+        val cal = Calendar.getInstance().apply { time = anchor }
+        val firstDow = if (weekStartsAlwaysMonday) Calendar.MONDAY else cal.firstDayOfWeek
+        val currentDow = cal.get(Calendar.DAY_OF_WEEK)
+        val diffToStart = (currentDow - firstDow + 7) % 7
+
+        val startCal = (cal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, -diffToStart - (weeksBefore.coerceAtLeast(0) * 7))
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val totalSpanDays = 6 + ((weeksBefore.coerceAtLeast(0) + weeksAfter.coerceAtLeast(0)) * 7)
+        val endCal = (startCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, totalSpanDays)
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        return startCal.time to endCal.time
+    }
+
+    fun updateEventCalendar(
+        weeksBefore: Int = 0,
+        weeksAfter: Int = 1,
         weekStartsAlwaysMonday: Boolean = false,
         onUpdated: () -> Unit
     ) {
@@ -424,28 +463,23 @@ object DataService {
             return
         }
 
-        val cal = Calendar.getInstance()
-        cal.firstDayOfWeek = if (weekStartsAlwaysMonday) Calendar.MONDAY else cal.firstDayOfWeek
-        cal.minimalDaysInFirstWeek = 4
-
-        val startDate = cal.clone() as Calendar
-        startDate.add(Calendar.WEEK_OF_YEAR, -weeksBefore)
-        startDate.set(Calendar.DAY_OF_WEEK, cal.firstDayOfWeek)
-
-        val endDate = cal.clone() as Calendar
-        endDate.add(Calendar.WEEK_OF_YEAR, weeksAfter)
-        endDate.set(Calendar.DAY_OF_WEEK, ((cal.firstDayOfWeek + 6 - 1) % 7 + 1))
+        val (startDate, endDate) = computeWeekBounds(
+            anchor = Date(),
+            weeksBefore = weeksBefore,
+            weeksAfter = weeksAfter,
+            weekStartsAlwaysMonday = weekStartsAlwaysMonday
+        )
 
         secondaryApi.events(
             authHeader = "Bearer $token",
             personIds = child.contingentGuid,
-            beginDate = startDate.time.formatToDay(),
-            endDate = endDate.time.formatToDay(),
+            beginDate = startDate.formatToDay(),
+            endDate = endDate.formatToDay(),
             expandFields = "homework,marks",
             mesRole = currentRoleHeader()
         ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) { body ->
             eventCalendar = body.response.orEmpty()
-            eventsRange = listOf(startDate.time.time, endDate.time.time)
+            eventsRange = listOf(startDate.time, endDate.time)
             hasEventCalendar = true
             notifyDataChanged()
             onUpdated()
@@ -464,20 +498,18 @@ object DataService {
             return
         }
 
-        val cal = Calendar.getInstance().apply { time = date }
-        cal.firstDayOfWeek = if (weekStartsAlwaysMonday) Calendar.MONDAY else cal.firstDayOfWeek
-        cal.minimalDaysInFirstWeek = 4
-
-        val startDate = cal.clone() as Calendar
-        startDate.set(Calendar.DAY_OF_WEEK, cal.firstDayOfWeek)
-        val endDate = cal.clone() as Calendar
-        endDate.set(Calendar.DAY_OF_WEEK, (cal.firstDayOfWeek + 6 - 1) % 7 + 1)
+        val (startDate, endDate) = computeWeekBounds(
+            anchor = date,
+            weeksBefore = 0,
+            weeksAfter = 0,
+            weekStartsAlwaysMonday = weekStartsAlwaysMonday
+        )
 
         secondaryApi.events(
             authHeader = "Bearer $token",
             personIds = child.contingentGuid,
-            beginDate = startDate.time.formatToDay(),
-            endDate = endDate.time.formatToDay(),
+            beginDate = startDate.formatToDay(),
+            endDate = endDate.formatToDay(),
             expandFields = "homework,marks",
             mesRole = currentRoleHeader()
         ).baseEnqueue(
@@ -496,7 +528,7 @@ object DataService {
                 }
             }
         ) { body ->
-            listener(body.response.orEmpty(), listOf(startDate.time.time, endDate.time.time))
+            listener(body.response.orEmpty(), listOf(startDate.time, endDate.time))
         }
     }
 
@@ -526,8 +558,12 @@ object DataService {
             return
         }
 
-        var rankingFinished = false
-        var classMembersFinished = false
+        val remaining = java.util.concurrent.atomic.AtomicInteger(2)
+        val onPartDone = {
+            if (remaining.decrementAndGet() == 0) {
+                onUpdated()
+            }
+        }
 
         secondaryApi.classRanking(
             token,
@@ -536,18 +572,15 @@ object DataService {
         ).baseEnqueue({ _, _, _ ->
             ranking = emptyList()
             hasRanking = true
-            rankingFinished = true
-            if (classMembersFinished) onUpdated()
+            onPartDone()
         }, { _, _ ->
             ranking = emptyList()
             hasRanking = true
-            rankingFinished = true
-            if (classMembersFinished) onUpdated()
+            onPartDone()
         }) {
             ranking = it
             hasRanking = true
-            rankingFinished = true
-            if (classMembersFinished) onUpdated()
+            onPartDone()
         }
 
         dSchoolApi.classMembers(
@@ -556,16 +589,13 @@ object DataService {
             classUnitId = child.classUnitId
         ).baseEnqueue({ _, _, _ ->
             classMembers = emptyList()
-            classMembersFinished = true
-            if (rankingFinished) onUpdated()
+            onPartDone()
         }, { _, _ ->
             classMembers = emptyList()
-            classMembersFinished = true
-            if (rankingFinished) onUpdated()
+            onPartDone()
         }) {
             classMembers = it
-            classMembersFinished = true
-            if (rankingFinished) onUpdated()
+            onPartDone()
         }
     }
 
@@ -642,12 +672,15 @@ object DataService {
 
     fun updateVisits(onUpdated: () -> Unit) {
         val localContractId = contractId
+            ?: parseContractId(currentChildOrNull()?.contractId)
+            ?: if (hasProfile) parseContractId(runCatching { profile.profile.contractId }.getOrNull()) else null
         if (token.isBlank() || !hasProfile || localContractId == null) {
             visits = VisitsResponse(emptyList())
             hasVisits = true
             onUpdated()
             return
         }
+        contractId = localContractId
 
         mainSchoolApi.visits(
             token,
@@ -666,12 +699,13 @@ object DataService {
             hasVisits = true
             onUpdated()
         }) { visitsResponse ->
-            visits = VisitsResponse(
-                payload = visitsResponse.payload.sortedByDescending {
+            val sortedPayload = runCatching { visitsResponse.payload }.getOrNull().orEmpty()
+                .sortedByDescending {
                     it.date.parseFromDay().toInstant().toEpochMilli()
                 }
-            )
+            visits = VisitsResponse(payload = sortedPayload)
             hasVisits = true
+            notifyDataChanged()
             onUpdated()
         }
     }
@@ -733,9 +767,12 @@ object DataService {
         mainSchoolApi.homeworks(
             token,
             studentId = child.studentId,
-            fromDate = Date().formatToDay(),
+            fromDate = Calendar.getInstance().run {
+                add(Calendar.DAY_OF_YEAR, -7)
+                time
+            }.formatToDay(),
             toDate = Calendar.getInstance().run {
-                add(Calendar.WEEK_OF_YEAR, 1)
+                add(Calendar.DAY_OF_YEAR, 14)
                 time
             }.formatToDay()
         ).baseEnqueue(::baseErrorFunction, ::baseInternalExceptionFunction) {
@@ -856,6 +893,7 @@ object DataService {
         }) {
             daysBalanceInfo = it
             daysBalanceInfoCompleted = true
+            notifyDataChanged()
         }
     }
 
@@ -980,8 +1018,12 @@ object DataService {
             return
         }
 
-        var subjectsDone = false
-        var parallelDone = false
+        val remaining = java.util.concurrent.atomic.AtomicInteger(2)
+        val onPartDone = {
+            if (remaining.decrementAndGet() == 0) {
+                onUpdated()
+            }
+        }
 
         mainSchoolApi.subjectsList(
             accessToken = token,
@@ -990,18 +1032,15 @@ object DataService {
         ).baseEnqueue({ _, _, _ ->
             subjectsList = emptyList()
             hasSubjectsList = true
-            subjectsDone = true
-            if (parallelDone) onUpdated()
+            onPartDone()
         }, { _, _ ->
             subjectsList = emptyList()
             hasSubjectsList = true
-            subjectsDone = true
-            if (parallelDone) onUpdated()
+            onPartDone()
         }) { resp ->
             subjectsList = resp.payload.orEmpty()
             hasSubjectsList = true
-            subjectsDone = true
-            if (parallelDone) onUpdated()
+            onPartDone()
         }
 
         if (child.parallelCurriculumId > 0) {
@@ -1013,24 +1052,20 @@ object DataService {
             ).baseEnqueue({ _, _, _ ->
                 parallelCurriculum = null
                 hasParallelCurriculum = true
-                parallelDone = true
-                if (subjectsDone) onUpdated()
+                onPartDone()
             }, { _, _ ->
                 parallelCurriculum = null
                 hasParallelCurriculum = true
-                parallelDone = true
-                if (subjectsDone) onUpdated()
+                onPartDone()
             }) { list ->
                 parallelCurriculum = list.firstOrNull()
                 hasParallelCurriculum = true
-                parallelDone = true
-                if (subjectsDone) onUpdated()
+                onPartDone()
             }
         } else {
             parallelCurriculum = null
             hasParallelCurriculum = true
-            parallelDone = true
-            if (subjectsDone) onUpdated()
+            onPartDone()
         }
     }
 
@@ -1161,7 +1196,7 @@ object DataService {
             errorFunction = errorListenerForMessage(errorListener),
             noConnectionFunction = { t, _ -> errorListener(t.localizedMessage ?: "Ошибка сети") }
         ) {
-            listener(it)
+            listener(it.sanitized())
         }
     }
 
@@ -1296,9 +1331,9 @@ object DataService {
             add("classMembers")
             add("govExams")
             add("subjectRanking")
+            add("visits")
             if (subsystem == Diary.MES) {
                 add("mealBalance")
-                add("visits")
                 add("daysBalanceInfo")
                 add("mealsMenuComplexes")
             }
@@ -1365,6 +1400,8 @@ object DataService {
                                 }
                                 updateDaysBalanceInfo { onSingleItemLoad("daysBalanceInfo") }
                                 updateMealsMenuComplexes { onSingleItemLoad("mealsMenuComplexes") }
+                            } else {
+                                updateVisits { onSingleItemLoad("visits") }
                             }
                             updateSchoolInfo { onSingleItemLoad("schoolInfo") }
                             updateAvatars { onSingleItemLoad("avatars") }

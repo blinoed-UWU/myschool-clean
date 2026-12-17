@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.watch.watchRotaryScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material3.Icon
@@ -49,7 +53,14 @@ import java.util.Date
 
 @Composable
 fun TokenLogin() {
-    Column(Modifier.padding(20.dp)) {
+    val metrics = LocalAdaptiveMetrics.current
+    val scroll = rememberScrollState()
+    Column(
+        Modifier
+            .then(if (metrics.isWatch) Modifier.watchRotaryScroll(scroll) else Modifier)
+            .verticalScroll(scroll)
+            .padding(20.dp)
+    ) {
         KineticLetterText(
             text = stringResource(id = R.string.log_in_by_token),
             modifier = Modifier.padding(bottom = 4.dp),

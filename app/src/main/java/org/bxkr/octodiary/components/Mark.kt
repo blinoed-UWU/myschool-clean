@@ -1,6 +1,7 @@
 package org.bxkr.octodiary.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -11,7 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
+import org.bxkr.octodiary.navigateToNavSection
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.watch.watchRotaryScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,62 +98,93 @@ fun MarkComp(
     showPlus: Boolean = false,
     onClick: (Mark, Long) -> Unit = ::defaultMarkClick,
 ) {
-    val color = MaterialTheme.colorScheme.run {
-        if (markConfig.markHighlighting) {
-            when (mark.value) {
-                "3" -> tertiaryContainer
-                "2" -> errorContainer
-                else -> secondaryContainer
-            }
-        } else secondaryContainer
+    val trimmed = mark.value.trim()
+    val isLow = markConfig.markHighlighting && (trimmed == "2" || trimmed == "1")
+    val isThree = markConfig.markHighlighting && trimmed == "3"
+    val isFive = trimmed == "5"
+    val bgColor = when {
+        isLow -> Color(0xFF1F0909)
+        isFive -> Color(0xFF161616)
+        else -> Color(0xFF0C0C0C)
     }
+    val borderColor = when {
+        isLow -> Color(0xFFE55353)
+        isThree -> Color.White.copy(alpha = 0.22f)
+        isFive -> Color.White.copy(alpha = 0.65f)
+        else -> Color.White.copy(alpha = 0.34f)
+    }
+    val textColor = when {
+        isLow -> Color(0xFFE55353)
+        isThree -> Color.White.copy(alpha = 0.78f)
+        else -> Color.White
+    }
+    val tileShape = RoundedCornerShape(10.dp)
 
-    FilledTonalIconButton(
-        onClick = { if (enabled) onClick(mark, subjectId) },
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = color)
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(tileShape)
+            .background(bgColor)
+            .border(width = if (isLow || isFive) 1.dp else 0.8.dp, color = borderColor, shape = tileShape)
+            .clickable(enabled = enabled) { onClick(mark, subjectId) }
+            .padding(2.dp)
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(2.dp)
-        ) {
+        Text(
+            mark.value,
+            Modifier.align(Alignment.Center),
+            color = textColor,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.labelLarge
+        )
+        if ((!markConfig.hideDefaultWeight || mark.weight != 1) || showPlus) {
             Text(
-                mark.value,
-                Modifier.align(Alignment.Center),
-                style = MaterialTheme.typography.labelLarge
+                if (showPlus) "+" else mark.weight.toString(),
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 2.dp),
+                color = if (isLow) Color(0xFFE55353).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.68f),
+                style = MaterialTheme.typography.labelSmall
             )
-            if ((!markConfig.hideDefaultWeight || mark.weight != 1) || showPlus) {
-                Text(
-                    if (showPlus) "+" else mark.weight.toString(),
-                    Modifier.align(Alignment.BottomEnd),
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
         }
     }
 }
 
 @Composable
 fun MarkSimple(value: String, markConfig: MarkConfig, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.run {
-        if (markConfig.markHighlighting) {
-            when (value) {
-                "3" -> tertiaryContainer
-                "2" -> errorContainer
-                else -> secondaryContainer
-            }
-        } else secondaryContainer
+    val trimmed = value.trim()
+    val isLow = markConfig.markHighlighting && (trimmed == "2" || trimmed == "1")
+    val isThree = markConfig.markHighlighting && trimmed == "3"
+    val isFive = trimmed == "5"
+    val bgColor = when {
+        isLow -> Color(0xFF1F0909)
+        isFive -> Color(0xFF161616)
+        else -> Color(0xFF0C0C0C)
     }
+    val borderColor = when {
+        isLow -> Color(0xFFE55353)
+        isThree -> Color.White.copy(alpha = 0.22f)
+        isFive -> Color.White.copy(alpha = 0.65f)
+        else -> Color.White.copy(alpha = 0.30f)
+    }
+    val textColor = when {
+        isLow -> Color(0xFFE55353)
+        isThree -> Color.White.copy(alpha = 0.78f)
+        else -> Color.White
+    }
+    val tileShape = RoundedCornerShape(10.dp)
 
     Box(
         modifier
             .size(40.dp)
-            .background(color, MaterialTheme.shapes.small)
+            .clip(tileShape)
+            .background(bgColor)
+            .border(width = if (isLow || isFive) 1.dp else 0.8.dp, color = borderColor, shape = tileShape)
     ) {
         Text(
-            value, Modifier.align(Alignment.Center), MaterialTheme.colorScheme.onSecondaryContainer,
+            value,
+            Modifier.align(Alignment.Center),
+            color = textColor,
+            fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.labelLarge
         )
     }
@@ -171,15 +210,19 @@ fun MarkSheetContent(mark: Mark, subjectId: Long) {
         } else null
     }
 
+    val metrics = LocalAdaptiveMetrics.current
+    val sheetScroll = rememberScrollState()
     Box(
         Modifier
             .heightIn(192.dp, Int.MAX_VALUE.dp)
             .fillMaxWidth()
+            .then(if (metrics.isWatch) Modifier.watchRotaryScroll(sheetScroll) else Modifier)
+            .verticalScroll(sheetScroll)
     ) {
         if (markInfo != null) {
             MarkInfo(markInfo!!, subject, mark)
         } else if (errorMessage == null) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center))
+            CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
         } else {
             ErrorMessage(Modifier.align(Alignment.Center), errorMessage!!)
         }
@@ -362,7 +405,7 @@ fun AverageChip(subject: MarkListSubjectItem) {
                         it.clickable {
                             modalBottomSheetStateLive.postValue(false)
                             scrollToSubjectIdLive.value = subject.subjectId
-                            navController.navigate(route = NavSection.Marks.route)
+                            navigateToNavSection(navController, NavSection.Marks)
                         }
                     } else it
                 }

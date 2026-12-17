@@ -904,6 +904,315 @@ class CoreLogicTest {
         assertTrue(hwText.contains("Физика: Параграф 5"))
     }
 
+    @Test
+    fun markListSubjectItem_currentPeriodIncludesEndOfDayAndFallsBackBetweenQuarters() {
+        val gson = com.google.gson.Gson()
+        val json = """
+            {
+              "subject_id": 10,
+              "subject_name": "Алгебра",
+              "average": "4.60",
+              "average_by_all": "4.55",
+              "dynamic": "UP",
+              "year_mark": "5",
+              "periods": [
+                {
+                  "count": 2, "dynamic": "UP", "start": "01.09", "end": "25.10",
+                  "start_iso": "2026-09-01", "end_iso": "2026-10-25",
+                  "fixed_value": "4", "target": null, "title": "1 четверть", "value": "4.20",
+                  "marks": [
+                    {"id":1,"value":"4","weight":1,"date":"2026-09-10","control_form_name":"Ответ","comment":"","comment_exists":false,"created_at":"","is_exam":false,"is_point":false,"original_grade_system_type":"5","point_date":null,"updated_at":"","values":null}
+                  ]
+                },
+                {
+                  "count": 1, "dynamic": "UP", "start": "05.11", "end": "28.12",
+                  "start_iso": "2026-11-05", "end_iso": "2026-12-28",
+                  "fixed_value": "5", "target": null, "title": "2 четверть", "value": "4.80",
+                  "marks": [
+                    {"id":2,"value":"5","weight":2,"date":"2026-11-12","control_form_name":"КР","comment":"","comment_exists":false,"created_at":"","is_exam":true,"is_point":false,"original_grade_system_type":"5","point_date":null,"updated_at":"","values":null}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val subj = gson.fromJson(json, org.bxkr.octodiary.models.marklistsubject.MarkListSubjectItem::class.java)
+        val endOfQuarterEvening = "2026-10-25T19:45:00+03:00".parseLongDateOrNull()!!.time
+        assertEquals("1 четверть", subj.resolveCurrentPeriod(endOfQuarterEvening)?.title)
+
+        // Between quarters (summer / demo dates) -> falls back to latest period with marks instead of null
+        val betweenQuarters = "2026-10-30T12:00:00+03:00".parseLongDateOrNull()!!.time
+        assertEquals("2 четверть", subj.resolveCurrentPeriod(betweenQuarters)?.title)
+    }
+
+    @Test
+    fun customizationPrefs_v9FieldsClampsAndBellPresetsWorkCleanly() {
+        val cfg = AppCustomization(
+            buttons = ButtonsCustomConfig(liquidGlassOverflow = 0f),
+            weather = WeatherConfig(particleCount = 135),
+            gpaFiveThreshold = 4.60,
+            gpaFourThreshold = 3.60,
+            bellPresetId = BellPreset.SHORTENED_35.name,
+            showUpcomingTestsCard = false,
+            showAttendanceCard = true,
+        )
+        val roundTripped = CustomizationPrefs.importFromJson(CustomizationPrefs.exportToJson(cfg))
+        assertNotNull(roundTripped)
+        assertEquals(0f, roundTripped!!.buttons.liquidGlassOverflow, 0.001f)
+        assertEquals(135, roundTripped.weather.particleCount)
+        assertEquals(4.60, roundTripped.gpaFiveThreshold, 0.001)
+        assertEquals(3.60, roundTripped.gpaFourThreshold, 0.001)
+        assertEquals(BellPreset.SHORTENED_35.name, roundTripped.bellPresetId)
+        assertFalse(roundTripped.showUpcomingTestsCard)
+        assertTrue(roundTripped.showAttendanceCard)
+
+        // Legacy partial JSON preserves safe v9 defaults and clamps invalid values
+        val clamped = CustomizationPrefs.importFromJson(
+            """{"gpaFiveThreshold":9.9,"gpaFourThreshold":1.2,"bellPresetId":"UNKNOWN_PRESET"}"""
+        )
+        assertNotNull(clamped)
+        assertEquals(4.90, clamped!!.gpaFiveThreshold, 0.001)
+        assertEquals(3.50, clamped.gpaFourThreshold, 0.001)
+        assertEquals(BellPreset.STANDARD_830.name, clamped.bellPresetId)
+        assertTrue(clamped.showUpcomingTestsCard)
+        assertTrue(clamped.showAttendanceCard)
+
+        // All bell presets have strictly ascending non-overlapping slots
+        BellPreset.values().forEach { preset ->
+            val slots = LocalNotesStore.presetBells(preset)
+            assertTrue(slots.size >= 6)
+            var prevEnd = -1
+            slots.forEach { slot ->
+                val s = parseTimeToMinutes(slot.start)!!
+                val e = parseTimeToMinutes(slot.end)!!
+                assertTrue(e > s)
+                assertTrue(s >= prevEnd)
+                prevEnd = e
+            }
+        }
+        assertEquals("2026-02-28", computePreviousDayKey("2026-03-01"))
+    }
+
+    @Test
+    fun gradeRadarEngine_handlesCustomThresholdsMarkDynamicsAndPeriodComparison() {
+        assertEquals(4, org.bxkr.octodiary.domain.GradeRadarEngine.roundGrade(4.60, 4.65, 3.65))
+        assertEquals(5, org.bxkr.octodiary.domain.GradeRadarEngine.roundGrade(4.60, 4.60, 3.60))
+        assertEquals(5, org.bxkr.octodiary.domain.GradeRadarEngine.roundGrade(4.50, 4.50, 3.50))
+        assertEquals(3, org.bxkr.octodiary.domain.GradeRadarEngine.roundGrade(3.49, 4.50, 3.50))
+        assertEquals(2, org.bxkr.octodiary.domain.GradeRadarEngine.roundGrade(2.30, 4.50, 3.50))
+
+        val gson = com.google.gson.Gson()
+        val json = """
+            [
+              {
+                "subject_id": 1,
+                "subject_name": "Алгебра",
+                "average": "4.50",
+                "average_by_all": "4.35",
+                "dynamic": "UP",
+                "year_mark": null,
+                "periods": [
+                  {
+                    "count": 2, "dynamic": "DOWN", "start": "01.09", "end": "25.10",
+                    "start_iso": "2020-01-01", "end_iso": "2020-03-01",
+                    "fixed_value": "4", "target": null, "title": "1 четверть", "value": "4.20",
+                    "marks": [
+                      {"id":1,"value":"4","weight":1,"date":"2020-01-10","control_form_name":"Ответ","comment":"","comment_exists":false,"created_at":"","is_exam":false,"is_point":false,"original_grade_system_type":"5","point_date":null,"updated_at":"","values":null}
+                    ]
+                  },
+                  {
+                    "count": 2, "dynamic": "UP", "start": "01.01", "end": "31.12",
+                    "start_iso": "2020-04-01", "end_iso": "2035-01-01",
+                    "fixed_value": null, "target": null, "title": "2 четверть", "value": "4.50",
+                    "marks": [
+                      {"id":12,"value":"5","weight":2,"date":"2026-12-05","control_form_name":"КР","comment":"","comment_exists":false,"created_at":"","is_exam":true,"is_point":false,"original_grade_system_type":"5","point_date":null,"updated_at":"","values":null},
+                      {"id":11,"value":"4","weight":2,"date":"2026-12-01","control_form_name":"СР","comment":"","comment_exists":false,"created_at":"","is_exam":false,"is_point":false,"original_grade_system_type":"5","point_date":null,"updated_at":"","values":null}
+                    ]
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val type = object : com.google.gson.reflect.TypeToken<List<org.bxkr.octodiary.models.marklistsubject.MarkListSubjectItem>>() {}.type
+        val subjects: List<org.bxkr.octodiary.models.marklistsubject.MarkListSubjectItem> = gson.fromJson(json, type)
+
+        // At 4.50 threshold -> already stable 5; at 4.65 threshold -> step to upgrade
+        val radar450 = org.bxkr.octodiary.domain.GradeRadarEngine.compute(subjects, fiveThreshold = 4.50, fourThreshold = 3.50)
+        assertEquals(org.bxkr.octodiary.domain.GradeRadarStatus.STABLE, radar450.first().status)
+        assertEquals(0, radar450.first().neededFives)
+
+        val radar465 = org.bxkr.octodiary.domain.GradeRadarEngine.compute(subjects, fiveThreshold = 4.65, fourThreshold = 3.65)
+        assertEquals(org.bxkr.octodiary.domain.GradeRadarStatus.STEP_TO_UPGRADE, radar465.first().status)
+        assertTrue(radar465.first().neededFives >= 2)
+
+        // Dynamics sorts chronologically (4 on Dec 1 -> 4.00, then 5^2 on Dec 5 -> (8+10)/4 = 4.50)
+        val dynamics = org.bxkr.octodiary.domain.GradeRadarEngine.computeMarkDynamics(subjects.first().currentPeriod!!.marks)
+        assertEquals(listOf(4.0, 4.5), dynamics)
+
+        // Period comparison computes delta 4.50 - 4.00 = +0.50 (period 1 weighted avg = 4.00, period 2 = 4.50)
+        val comparison = org.bxkr.octodiary.domain.GradeRadarEngine.computePeriodComparison(subjects, 4.65, 3.65)
+        assertEquals(1, comparison.size)
+        assertEquals(2, comparison.first().periods.size)
+        assertEquals(0.5, comparison.first().lastDelta!!, 0.01)
+        assertEquals(4, comparison.first().projectedYearMark)
+        assertEquals(4.50, org.bxkr.octodiary.domain.GradeRadarEngine.computeOverallGpa(subjects)!!, 0.001)
+    }
+
+    @Test
+    fun academicInsightsEngine_extractsUpcomingTestsAndBuildsAttendanceSummary() {
+        val gson = com.google.gson.Gson()
+        val nowMs = "2026-12-16T08:00:00+03:00".parseLongDateOrNull()!!.time
+        val eventsJson = """
+            [
+              {"id":1,"subject_id":10,"subject_name":"Алгебра","lesson_name":"Контрольная работа по тригонометрии","start_at":"2026-12-17T09:00:00+03:00","finish_at":"2026-12-17T09:45:00+03:00","cancelled":false,"source":"PLAN"},
+              {"id":2,"subject_id":11,"subject_name":"Биология","lesson_name":"Анализ контрольной работы. Экология","start_at":"2026-12-17T10:00:00+03:00","finish_at":"2026-12-17T10:45:00+03:00","cancelled":false,"source":"PLAN"},
+              {"id":3,"subject_id":12,"subject_name":"Физика","lesson_name":"Обычный урок","control":{"name":"СР"},"start_at":"2026-12-18T11:00:00+03:00","finish_at":"2026-12-18T11:45:00+03:00","cancelled":false,"source":"PLAN","is_missed_lesson":true,"nonattendance_reason_id":2},
+              {"id":4,"subject_id":13,"subject_name":"История","lesson_name":"Контрольная работа отменена","start_at":"2026-12-18T12:00:00+03:00","finish_at":"2026-12-18T12:45:00+03:00","cancelled":true,"source":"PLAN"}
+            ]
+        """.trimIndent()
+        val evType = object : com.google.gson.reflect.TypeToken<List<org.bxkr.octodiary.models.events.Event>>() {}.type
+        val events: List<org.bxkr.octodiary.models.events.Event> = gson.fromJson(eventsJson, evType)
+
+        val hwJson = """
+            [
+              {"homework_entry_student_id":101,"subject_id":14,"subject_name":"Русский язык","homework":"Подготовиться к диктанту","date":"2026-12-19","is_done":false,"attachments":[],"comments":[],"date_assigned_on":"","date_prepared_for":"2026-12-19","description":"","group_id":1,"has_teacher_answer":false,"homework_created_at":"","homework_entry_id":101,"homework_id":101,"homework_updated_at":"","lesson_date_time":"","materials":[],"type":"HW","written_answer":null},
+              {"homework_entry_student_id":102,"subject_id":15,"subject_name":"Химия","homework":"Тест выполнен","date":"2026-12-19","is_done":true,"attachments":[],"comments":[],"date_assigned_on":"","date_prepared_for":"2026-12-19","description":"","group_id":1,"has_teacher_answer":false,"homework_created_at":"","homework_entry_id":102,"homework_id":102,"homework_updated_at":"","lesson_date_time":"","materials":[],"type":"HW","written_answer":null}
+            ]
+        """.trimIndent()
+        val hwType = object : com.google.gson.reflect.TypeToken<List<org.bxkr.octodiary.models.homeworks2.Homework>>() {}.type
+        val homeworks: List<org.bxkr.octodiary.models.homeworks2.Homework> = gson.fromJson(hwJson, hwType)
+
+        val tests = org.bxkr.octodiary.domain.AcademicInsightsEngine.extractUpcomingTests(events, homeworks, nowMs = nowMs)
+        // Expected: Алгебра (CONTROL_WORK), Физика (control flag), Русский язык (DICTATION).
+        // Excluded: Биология (post-review "Анализ контрольной работы"), История (cancelled), Химия (is_done=true).
+        assertEquals(3, tests.size)
+        assertEquals("Алгебра", tests[0].subjectName)
+        assertEquals(org.bxkr.octodiary.domain.ControlWorkKind.CONTROL_WORK, tests[0].kind)
+        assertEquals("Физика", tests[1].subjectName)
+        assertEquals("Русский язык", tests[2].subjectName)
+        assertEquals(org.bxkr.octodiary.domain.ControlWorkKind.DICTATION, tests[2].kind)
+
+        val visitsJson = """
+            {"payload":[
+              {"date":"2026-12-16","visits":[{"in":"08:20","out":"14:40","duration":"6 ч. 20 мин.","short_name":"Школа 1","address":"Ул. Мира","is_warning":false,"type":"COMMON"}]},
+              {"date":"2026-12-15","visits":[{"in":"-","out":"-","duration":"-","short_name":null,"address":null,"is_warning":true,"type":null}]}
+            ]}
+        """.trimIndent()
+        val visits = gson.fromJson(visitsJson, org.bxkr.octodiary.models.visits.VisitsResponse::class.java)
+        val summary = org.bxkr.octodiary.domain.AcademicInsightsEngine.buildAttendanceSummary(visits, events, todayIso = "2026-12-16")
+        assertEquals(3, summary.recordedDays) // Dec 16, Dec 15 from visits + Dec 18 missed lesson from events
+        assertEquals(1, summary.presentDays)
+        assertEquals(1, summary.warningDays)
+        assertEquals("08:20", summary.avgEntryTime)
+        assertEquals("14:40", summary.avgExitTime)
+        assertEquals(1, summary.missedLessons.size)
+        assertEquals("Физика", summary.missedLessons.first().subjectName)
+        assertEquals("08:20", summary.todayEntry?.entryTime)
+    }
+
+    @Test
+    fun icsExporter_generatesEscapedRfc5545CalendarSkippingCancelled() {
+        val gson = com.google.gson.Gson()
+        val evJson = """
+            [
+              {"id":1,"subject_name":"Алгебра, часть 1; база","room_name":"Кабинет","room_number":"304","building_name":"Корпус 2","lesson_theme":"Степени\\корни","homework":{"descriptions":["Стр. 10, № 1; повторить"]},"start_at":"2026-12-16T08:30:00+03:00","finish_at":"2026-12-16T09:15:00+03:00","cancelled":false,"source":"PLAN"},
+              {"id":2,"subject_name":"Отмененный урок","start_at":"2026-12-16T09:25:00+03:00","finish_at":"2026-12-16T10:10:00+03:00","cancelled":true,"source":"PLAN"}
+            ]
+        """.trimIndent()
+        val evType = object : com.google.gson.reflect.TypeToken<List<org.bxkr.octodiary.models.events.Event>>() {}.type
+        val events: List<org.bxkr.octodiary.models.events.Event> = gson.fromJson(evJson, evType)
+
+        val ics = org.bxkr.octodiary.domain.IcsExporter.exportScheduleToIcs(events, calendarName = "MySchool Clean")
+        assertTrue(ics.startsWith("BEGIN:VCALENDAR\r\n"))
+        assertTrue(ics.contains("END:VCALENDAR\r\n"))
+        assertEquals(1, Regex("BEGIN:VEVENT").findAll(ics).count())
+        assertTrue(ics.contains("DTSTART:20261216T053000Z"))
+        assertTrue(ics.contains("DTEND:20261216T061500Z"))
+        assertTrue(ics.contains("SUMMARY:Алгебра\\, часть 1\\; база"))
+        assertTrue(ics.contains("LOCATION:Каб. 304\\, Корпус 2"))
+        assertFalse(ics.contains("Отмененный урок"))
+
+        // Verify line folding for long lines
+        val folded = org.bxkr.octodiary.domain.IcsExporter.foldIcsLine("DESCRIPTION:" + "A".repeat(120))
+        assertTrue(folded.contains("\r\n "))
+        assertTrue(folded.split("\r\n").all { it.toByteArray(Charsets.UTF_8).size <= 75 })
+    }
+
+    @Test
+    fun dataServiceWeekBoundsContractIdAndWidgetModels_behaveAccurately() {
+        // Sunday 2026-09-20 with Monday-start and weeksAfter=1 must start Monday 2026-09-14 and end Sunday 2026-09-27
+        val sunday = "2026-09-20".parseFromDayOrNull()!!
+        val (start, end) = DataService.computeWeekBounds(
+            anchor = sunday,
+            weeksBefore = 0,
+            weeksAfter = 1,
+            weekStartsAlwaysMonday = true
+        )
+        assertEquals("2026-09-14", start.formatToDay())
+        assertEquals("2026-09-27", end.formatToDay())
+
+        assertEquals(47L, DataService.parseContractId(47.0))
+        assertEquals(47L, DataService.parseContractId(" 47 "))
+        assertNull(DataService.parseContractId(0))
+        assertNull(DataService.parseContractId("invalid"))
+
+        // DiaryCacheManager hydrates visits on Diary.MySchool as well as Diary.MES
+        DataService.reset()
+        DataService.subsystem = Diary.MySchool
+        val cacheMap = mapOf(
+            "userId" to "[]",
+            "sessionUser" to """{"a":"ok"}""",
+            "profile" to """{"children":[{"id":42,"contingent_guid":"guid-42","contract_id":99,"first_name":"Иван","last_name":"Иванов","birth_date":"2010-01-01","class_level_id":9,"class_name":"9А","class_unit_id":100,"email":null,"enrollment_date":"","groups":[],"is_legal_representative":false,"middle_name":null,"parallel_curriculum_id":0,"phone":null,"representatives":[],"school":{"id":1,"name":"Школа 1","short_name":"Шк 1","county":"","principal":""},"sections":[],"sex":"M","snils":null,"sudir_account_exists":false,"sudir_login":null,"type":null,"user_id":42}],"hash":"h","profile":{"id":42,"user_id":42,"first_name":"Иван","last_name":"Иванов","middle_name":null,"birth_date":"","contract_id":null,"email":null,"phone":null,"sex":null,"snils":null,"type":"student"}}""",
+            "eventCalendar" to "[]",
+            "eventsRange" to "[1000,2000]",
+            "marksDate" to """{"payload":[]}""",
+            "marksSubject" to "[]",
+            "homeworks" to "[]",
+            "visits" to """{"payload":[{"date":"2026-12-16","visits":[{"in":"08:15","out":"14:10","duration":"5 ч.","is_warning":false}]}]}"""
+        )
+        assertTrue(DiaryCacheManager.loadAll(DataService, { k -> cacheMap[k] ?: "" }))
+        assertEquals(1, DataService.visits.payload.size)
+        assertEquals(99L, DataService.parseContractId(DataService.currentChildOrNull()?.contractId))
+        DataService.reset()
+
+        // Widget helpers & models
+        assertEquals("Каб. ИТ-3", org.bxkr.octodiary.widget.formatWidgetRoom("ИТ-3", "ИТ-3"))
+        assertEquals("Каб. 304", org.bxkr.octodiary.widget.formatWidgetRoom("Кабинет", "304"))
+        assertEquals("Спортзал", org.bxkr.octodiary.widget.formatWidgetRoom("Спортзал", null))
+
+        val gson = com.google.gson.Gson()
+        val evListType = object : com.google.gson.reflect.TypeToken<List<org.bxkr.octodiary.models.events.Event>>() {}.type
+        val widgetEvents: List<org.bxkr.octodiary.models.events.Event> = gson.fromJson(
+            """[
+              {"id":1,"subject_name":"Алгебра","room_name":"Кабинет","room_number":"304","start_at":"2026-12-16T08:30:00+03:00","finish_at":"2026-12-16T09:15:00+03:00","cancelled":false,"source":"PLAN"},
+              {"id":2,"subject_name":"Физика","room_name":"ИТ-3","room_number":"ИТ-3","start_at":"2026-12-16T09:25:00+03:00","finish_at":"2026-12-16T10:10:00+03:00","cancelled":false,"source":"PLAN"},
+              {"id":3,"subject_name":"Отменен","start_at":"2026-12-16T10:30:00+03:00","finish_at":"2026-12-16T11:15:00+03:00","cancelled":true,"source":"PLAN"}
+            ]""",
+            evListType
+        )
+        val midFirstMs = "2026-12-16T08:50:00+03:00".parseLongDateOrNull()!!.time
+        val scheduleModel = org.bxkr.octodiary.widget.buildScheduleWidgetModel(
+            events = widgetEvents,
+            nowMs = midFirstMs,
+            bells = LocalNotesStore.defaultBells()
+        )
+        assertEquals(2, scheduleModel.rows.size)
+        assertTrue(scheduleModel.rows[0].isActive)
+        assertTrue(scheduleModel.rows[1].isNext)
+        assertEquals("Каб. ИТ-3", scheduleModel.rows[1].room)
+
+        val gpaModel = org.bxkr.octodiary.widget.buildGpaWidgetModel(
+            subjects = emptyList(),
+            events = widgetEvents,
+            homeworks = emptyList(),
+            fiveThreshold = 4.60,
+            fourThreshold = 3.60,
+            nowMs = midFirstMs
+        )
+        assertEquals("--", gpaModel.gpaText)
+        assertEquals("5 >= 4.60", gpaModel.thresholdLabel)
+        assertEquals(0, gpaModel.activeHomeworksCount)
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

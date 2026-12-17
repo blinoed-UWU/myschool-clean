@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -81,7 +84,14 @@ fun SubjectRatingBottomSheet(subjectId: Long, subjectName: String) {
                 )
                 LiquidGlassDivider(accentGlow = glow.primaryGlow)
                 Spacer(Modifier.height(10.dp))
-                LazyColumn(Modifier.fillMaxWidth()) {
+                val subRankListState = rememberLazyListState()
+                val subRankMetrics = LocalAdaptiveMetrics.current
+                LazyColumn(
+                    state = subRankListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (subRankMetrics.isWatch) Modifier.watchRotaryLazyScroll(subRankListState) else Modifier)
+                ) {
                     itemsIndexed(ranking!!) { idx, item ->
                         val isSelf = item.personId == currentChild.contingentGuid
                         val memberName = remember(item.personId, isSelf) {

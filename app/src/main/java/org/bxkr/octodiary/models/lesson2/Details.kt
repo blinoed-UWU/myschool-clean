@@ -5,13 +5,13 @@ import com.google.gson.annotations.SerializedName
 
 data class Details(
     @SerializedName("additional_materials")
-    val additionalMaterials: List<AdditionalMaterial>,
+    val additionalMaterials: List<AdditionalMaterial>? = emptyList(),
     @SerializedName("content")
-    val content: List<Any?>,
+    val content: List<Any?>? = emptyList(),
     @SerializedName("lessonId")
-    val lessonId: Int,
+    val lessonId: Int = 0,
     @SerializedName("lesson_topic")
-    val lessonTopic: String,
+    val lessonTopic: String? = null,
     @SerializedName("theme")
-    val theme: Theme
+    val theme: Theme? = null
 )

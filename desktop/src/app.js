@@ -16,21 +16,66 @@
   const FACTS = [
     'Орбиты планет в оценках считаются по эпохе J2000',
     'Кэш сохраняется локально и открывается без интернета',
-    'Нажмите Ctrl+K для быстрого поиска по всему дневнику',
-    'В 3D-оценках Солнце перекрывает планеты за ним'
+    'Нажмите Ctrl+K для быстрого поиска или ? для списка клавиш',
+    'Расписание недели можно экспортировать в любой календарь (.ics)'
   ];
 
-  const DEFAULT_BELLS = [
-    { num: 1, start: '08:30', end: '09:15' },
-    { num: 2, start: '09:25', end: '10:10' },
-    { num: 3, start: '10:30', end: '11:15' },
-    { num: 4, start: '11:35', end: '12:20' },
-    { num: 5, start: '12:30', end: '13:15' },
-    { num: 6, start: '13:25', end: '14:10' }
-  ];
+  const BELL_PRESETS = {
+    STANDARD_830: {
+      label: 'Обычный 08:30',
+      bells: [
+        { num: 1, start: '08:30', end: '09:15' },
+        { num: 2, start: '09:25', end: '10:10' },
+        { num: 3, start: '10:30', end: '11:15' },
+        { num: 4, start: '11:35', end: '12:20' },
+        { num: 5, start: '12:30', end: '13:15' },
+        { num: 6, start: '13:25', end: '14:10' }
+      ]
+    },
+    EARLY_800: {
+      label: 'Ранний 08:00',
+      bells: [
+        { num: 1, start: '08:00', end: '08:45' },
+        { num: 2, start: '08:55', end: '09:40' },
+        { num: 3, start: '10:00', end: '10:45' },
+        { num: 4, start: '11:05', end: '11:50' },
+        { num: 5, start: '12:00', end: '12:45' },
+        { num: 6, start: '12:55', end: '13:40' }
+      ]
+    },
+    SHORTENED_35: {
+      label: 'Сокращённый 35м',
+      bells: [
+        { num: 1, start: '08:30', end: '09:05' },
+        { num: 2, start: '09:15', end: '09:50' },
+        { num: 3, start: '10:05', end: '10:40' },
+        { num: 4, start: '10:55', end: '11:30' },
+        { num: 5, start: '11:40', end: '12:15' },
+        { num: 6, start: '12:25', end: '13:00' }
+      ]
+    },
+    SECOND_SHIFT_1330: {
+      label: '2-я смена 13:30',
+      bells: [
+        { num: 1, start: '13:30', end: '14:15' },
+        { num: 2, start: '14:25', end: '15:10' },
+        { num: 3, start: '15:25', end: '16:10' },
+        { num: 4, start: '16:25', end: '17:10' },
+        { num: 5, start: '17:20', end: '18:05' },
+        { num: 6, start: '18:15', end: '19:00' }
+      ]
+    }
+  };
+
+  const DEFAULT_BELLS = JSON.parse(JSON.stringify(BELL_PRESETS.STANDARD_830.bells));
 
   const DEFAULT_CFG = {
     lessonsView: 'bubbles',
+    density: 'comfortable',
+    gpaThreshold: 4.65,
+    bellPreset: 'STANDARD_830',
+    showUpcomingTests: true,
+    showAttendance: true,
     showMascot: true,
     minimizeToTray: false,
     performance: 'AUTO',
@@ -44,7 +89,7 @@
   let bells = JSON.parse(JSON.stringify(DEFAULT_BELLS));
   let sessionAuth = null;
   let loginDiary = 'mosreg';
-  let storeData = { profile: {}, lessons: [], homeworks: [], marks: [], subjectMarks: [], holidays: [] };
+  let storeData = { profile: {}, lessons: [], homeworks: [], marks: [], subjectMarks: [], visits: [], ranking: null, mealBalance: null, loadedRange: null, holidays: [] };
   let selectedDate = new Date();
   let selectedLessonId = null;
   let hwFilter = 'all';
@@ -52,6 +97,8 @@
   let activeSettingsCat = 'appearance';
   let solarHandle = null;
   let bgTimer = null;
+  let syncInFlight = false;
+  let fetchedWeekKeys = new Set();
   let mascotDizzyUntil = 0;
 
   function escapeHtml(str) {
@@ -63,10 +110,34 @@
       .replace(/'/g, '&#39;');
   }
 
+  function getGpaThresholds() {
+    const five = Math.max(4.50, Math.min(4.90, Number(cfg.gpaThreshold) || 4.65));
+    const four = Math.max(3.50, Math.min(3.90, Number((five - 1).toFixed(2))));
+    return { five: Number(five.toFixed(2)), four };
+  }
+
+  function roundGradeByThreshold(avg) {
+    const { five, four } = getGpaThresholds();
+    if (!Number.isFinite(avg) || avg <= 0) return null;
+    if (avg >= five) return 5;
+    if (avg >= four) return 4;
+    if (avg >= 2.50) return 3;
+    return 2;
+  }
+
   function mergeConfig(base, incoming) {
     const out = JSON.parse(JSON.stringify(base));
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return out;
     if (incoming.lessonsView === 'bubbles' || incoming.lessonsView === 'list' || incoming.lessonsView === 'cable') out.lessonsView = incoming.lessonsView;
+    if (incoming.density === 'comfortable' || incoming.density === 'compact') out.density = incoming.density;
+    if (Number.isFinite(Number(incoming.gpaThreshold))) {
+      out.gpaThreshold = Number(Math.max(4.50, Math.min(4.90, Number(incoming.gpaThreshold))).toFixed(2));
+    }
+    if (typeof incoming.bellPreset === 'string' && (BELL_PRESETS[incoming.bellPreset] || incoming.bellPreset === 'CUSTOM')) {
+      out.bellPreset = incoming.bellPreset;
+    }
+    if (typeof incoming.showUpcomingTests === 'boolean') out.showUpcomingTests = incoming.showUpcomingTests;
+    if (typeof incoming.showAttendance === 'boolean') out.showAttendance = incoming.showAttendance;
     if (typeof incoming.showMascot === 'boolean') out.showMascot = incoming.showMascot;
     if (typeof incoming.minimizeToTray === 'boolean') out.minimizeToTray = incoming.minimizeToTray;
     if (['AUTO', 'HIGH', 'ECO'].includes(incoming.performance)) out.performance = incoming.performance;
@@ -186,26 +257,6 @@
     el.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${circles}</svg>`;
   }
 
-  function updateClocks() {
-    const now = new Date();
-    const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    renderDotClock(document.getElementById('login-clock'), t, 5);
-    renderDotClock(document.getElementById('loading-clock'), t, 6);
-    renderDotClock(document.getElementById('home-clock'), t, 6);
-
-    const mm = String(Math.floor(focusRemainingSec / 60)).padStart(2, '0');
-    const ss = String(focusRemainingSec % 60).padStart(2, '0');
-    renderDotClock(document.getElementById('focus-clock'), `${mm}:${ss}`, 8);
-    const mini = document.getElementById('btn-focus-mini');
-    if (mini) {
-      mini.classList.toggle('hidden', !focusRunning);
-      mini.textContent = `${mm}:${ss}`;
-    }
-
-    const bellEl = document.getElementById('home-bell-status');
-    if (bellEl) bellEl.textContent = computeBellLabel(now);
-  }
-
   function parseMin(hhmm) {
     const p = String(hhmm || '').split(':');
     return p.length === 2 ? Number(p[0]) * 60 + Number(p[1]) : null;
@@ -230,6 +281,30 @@
       }
     }
     return 'Учебные звонки на сегодня завершены';
+  }
+
+  function updateClocks() {
+    const now = new Date();
+    const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    renderDotClock(document.getElementById('login-clock'), t, 5);
+    renderDotClock(document.getElementById('loading-clock'), t, 6);
+    renderDotClock(document.getElementById('home-clock'), t, 6);
+
+    const mm = String(Math.floor(focusRemainingSec / 60)).padStart(2, '0');
+    const ss = String(focusRemainingSec % 60).padStart(2, '0');
+    renderDotClock(document.getElementById('focus-clock'), `${mm}:${ss}`, 8);
+    const mini = document.getElementById('btn-focus-mini');
+    if (mini) {
+      mini.classList.toggle('hidden', !focusRunning);
+      mini.textContent = `${mm}:${ss}`;
+    }
+
+    const bellEl = document.getElementById('home-bell-status');
+    if (bellEl) bellEl.textContent = computeBellLabel(now);
+    const presetBadge = document.getElementById('home-bell-preset-badge');
+    if (presetBadge) {
+      presetBadge.textContent = (BELL_PRESETS[cfg.bellPreset] && BELL_PRESETS[cfg.bellPreset].label) || 'Свои звонки';
+    }
   }
 
   setInterval(() => {
@@ -261,6 +336,7 @@
     document.querySelectorAll('.nav-item[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab}`));
     if (tab === 'lessons') setTimeout(renderLessons, 30);
+    if (tab === 'marks') renderMarksDynamicsChart();
     syncSolarActive();
   }
 
@@ -270,6 +346,31 @@
     document.getElementById('detail-modal').classList.remove('hidden');
   }
   document.getElementById('modal-close').onclick = () => document.getElementById('detail-modal').classList.add('hidden');
+  document.getElementById('detail-modal').onclick = (e) => {
+    if (e.target.id === 'detail-modal') document.getElementById('detail-modal').classList.add('hidden');
+  };
+
+  function openShortcutsModal() {
+    const items = [
+      ['1 – 6', 'Переключение разделов'],
+      ['Ctrl + K', 'Быстрый поиск и команды'],
+      ['?', 'Справка горячих клавиш'],
+      ['R', 'Обновить данные'],
+      ['[ / ]', 'Пред. / след. неделя в уроках'],
+      ['T', 'Перейти к сегодняшнему дню'],
+      ['Space', 'Старт / пауза фокус-таймера'],
+      ['Esc', 'Закрыть окно или панель']
+    ];
+    openModal(
+      'Горячие клавиши',
+      `<div class="shortcuts-grid">${items.map(([k, desc]) => `
+        <div class="shortcut-row">
+          <span>${escapeHtml(desc)}</span>
+          <span class="shortcut-keys"><kbd>${escapeHtml(k)}</kbd></span>
+        </div>
+      `).join('')}</div>`
+    );
+  }
 
   function isWeekendOrHoliday(date) {
     const key = window.MySchoolAPI.isoDay(date);
@@ -280,7 +381,39 @@
     return { red: false, label: '' };
   }
 
+  function computeOverallGpa() {
+    const subjects = (storeData.subjectMarks || []).filter((s) => {
+      const a = Number(s.avg);
+      return Number.isFinite(a) && a > 0;
+    });
+    if (subjects.length > 0) {
+      let total = 0;
+      for (const s of subjects) {
+        let wSum = 0, totalW = 0;
+        for (const m of (s.marks || [])) {
+          const v = Number(m.value);
+          if (!Number.isFinite(v) || v <= 0) continue;
+          const w = Math.max(1, Number(m.weight) || 1);
+          wSum += v * w;
+          totalW += w;
+        }
+        total += totalW > 0 ? wSum / totalW : Number(s.avg);
+      }
+      return total / subjects.length;
+    }
+    let wSum = 0, totalW = 0;
+    for (const m of (storeData.marks || [])) {
+      const v = Number(m.value);
+      if (!Number.isFinite(v) || v <= 0) continue;
+      const w = Math.max(1, Number(m.weight) || 1);
+      wSum += v * w;
+      totalW += w;
+    }
+    return totalW > 0 ? wSum / totalW : null;
+  }
+
   function computeGradeRadar(subjectMarks) {
+    const { five: th5, four: th4 } = getGpaThresholds();
     const items = [];
     for (const s of (subjectMarks || [])) {
       let wSum = 0, totalW = 0;
@@ -295,23 +428,45 @@
       if (!avg || Number.isNaN(avg)) continue;
       const effW = totalW > 0 ? totalW : 1;
       const effSum = totalW > 0 ? wSum : avg;
-      const target = avg < 3.65 ? 4 : 5;
-      const threshold = target === 4 ? 3.65 : 4.65;
+      const target = avg < th4 ? 4 : 5;
+      const threshold = target === 4 ? th4 : th5;
       const needed = avg >= threshold ? 0 : Math.max(1, Math.ceil((threshold * effW - effSum) / Math.max(0.05, 5.0 - threshold)));
       let status = 'STABLE';
-      if (avg < 3.60 || (avg >= 3.60 && avg <= 3.72)) status = 'AT_RISK';
-      else if (avg < 4.65 && avg >= 4.25 && needed >= 1 && needed <= 3) status = 'STEP_TO_UPGRADE';
-      const plural = (n) => (n % 100 >= 11 && n % 100 <= 14) ? 'пятерок' : (n % 10 === 1 ? 'пятерка' : (n % 10 >= 2 && n % 10 <= 4 ? 'пятерки' : 'пятерок'));
+      if (avg < th4 - 0.05 || (avg >= th4 - 0.05 && avg <= th4 + 0.07)) status = 'AT_RISK';
+      else if (avg < th5 && avg >= th5 - 0.40 && needed >= 1 && needed <= 3) status = 'STEP_TO_UPGRADE';
+      const plural = (n) => (n % 100 >= 11 && n % 100 <= 14) ? 'пятёрок' : (n % 10 === 1 ? 'пятёрка' : (n % 10 >= 2 && n % 10 <= 4 ? 'пятёрки' : 'пятёрок'));
       const hint = status === 'STEP_TO_UPGRADE'
         ? `До ${target}: +${needed} ${plural(needed)}`
         : status === 'AT_RISK'
           ? `Риск · +${needed} ${plural(needed)} до ${target}`
-          : (avg >= 4.65 ? 'Уверенная 5' : `Стабильно · +${needed} ${plural(needed)} до ${target}`);
+          : (avg >= th5 ? 'Уверенная 5' : `Стабильно · +${needed} ${plural(needed)} до ${target}`);
       items.push({ subjectName: s.subjectName || 'Предмет', avg, needed, status, hint });
     }
     const order = { STEP_TO_UPGRADE: 0, AT_RISK: 1, STABLE: 2 };
     items.sort((a, b) => (order[a.status] - order[b.status]) || (a.status === 'AT_RISK' ? a.avg - b.avg : a.needed - b.needed));
     return items.slice(0, 4);
+  }
+
+  function buildAttendanceMetrics() {
+    const todayKey = window.MySchoolAPI.isoDay(new Date());
+    const pastLessons = (storeData.lessons || []).filter((l) => {
+      const dk = lessonDayKey(l.start);
+      return dk && dk <= todayKey && !l.cancelled;
+    });
+    const missedLessons = pastLessons.filter((l) => l.isMissed);
+    const visits = Array.isArray(storeData.visits) ? storeData.visits : [];
+    const warnings = visits.filter((v) => v.isWarning).length;
+    const attended = Math.max(0, pastLessons.length - missedLessons.length);
+    const pct = pastLessons.length > 0 ? Math.round((attended / pastLessons.length) * 100) : (visits.length > 0 ? 100 : null);
+    return {
+      visits,
+      missedLessons,
+      totalPastLessons: pastLessons.length,
+      missedCount: missedLessons.length,
+      warningCount: warnings,
+      attendancePct: pct,
+      lastVisit: visits[0] || null
+    };
   }
 
   function classifyHwUrgency(dateStr) {
@@ -325,6 +480,12 @@
     return null;
   }
 
+  function formatDaysUntil(days) {
+    if (days <= 0) return { label: 'Сегодня', urgent: true };
+    if (days === 1) return { label: 'Завтра', urgent: true };
+    return { label: `Через ${days} дн.`, urgent: days <= 2 };
+  }
+
   function renderHome() {
     const today = new Date();
     const todayKey = window.MySchoolAPI.isoDay(today);
@@ -332,18 +493,56 @@
 
     const todayLessons = storeData.lessons.filter((l) => lessonDayKey(l.start) === todayKey);
     const activeHw = storeData.homeworks.filter((h) => !h.isDone);
-    const nums = storeData.marks.map((m) => Number(m.value)).filter((n) => !Number.isNaN(n) && n > 0);
-    const avg = nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2) : '—';
+    const overallGpa = computeOverallGpa();
 
     document.getElementById('kpi-lessons').textContent = String(todayLessons.length);
     document.getElementById('kpi-hw').textContent = String(activeHw.length);
-    document.getElementById('kpi-avg').textContent = avg;
+    document.getElementById('kpi-avg').textContent = overallGpa != null ? overallGpa.toFixed(2) : '—';
 
     const tl = document.getElementById('home-timeline');
     tl.innerHTML = todayLessons.length
-      ? todayLessons.map((l, i) => `<div class="timeline-row"><span class="mono muted">${String(i + 1).padStart(2, '0')}</span><strong>${escapeHtml(l.subjectName)}</strong><span class="mono muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)}</span><span class="muted">каб. ${escapeHtml(l.room || '—')}</span></div>`).join('')
+      ? todayLessons.map((l, i) => `
+        <div class="timeline-row">
+          <span class="mono muted">${String(i + 1).padStart(2, '0')}</span>
+          <div class="timeline-subj">
+            <strong>${escapeHtml(l.subjectName)}</strong>
+            ${l.isControl ? '<span class="tag-mini tag-ctrl">КР</span>' : ''}
+            ${l.isMissed ? '<span class="tag-mini tag-missed">Н</span>' : ''}
+          </div>
+          <span class="mono muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)}</span>
+          <span class="muted">каб. ${escapeHtml(l.room || '—')}</span>
+        </div>`).join('')
       : '<div class="muted">На сегодня уроков нет</div>';
 
+    // Upcoming Tests & Control Works Radar
+    const testsCard = document.getElementById('home-tests-card');
+    if (testsCard) {
+      testsCard.classList.toggle('hidden', !cfg.showUpcomingTests);
+      const testsEl = document.getElementById('home-tests-list');
+      const tests = window.MySchoolAPI.extractUpcomingTests(storeData.lessons, storeData.homeworks, today);
+      testsEl.innerHTML = tests.length
+        ? tests.slice(0, 5).map((t) => {
+            const du = formatDaysUntil(t.daysUntil);
+            return `
+              <div class="test-row">
+                <div class="test-meta">
+                  <strong>${escapeHtml(t.subjectName)}</strong>
+                  <span class="test-sub">${escapeHtml(t.title)}</span>
+                </div>
+                <div class="test-right">
+                  <span class="mono muted">${escapeHtml(t.date.slice(5))}</span>
+                  <span class="tag-mini ${du.urgent ? 'tag-ctrl' : ''}">${escapeHtml(du.label)}</span>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : '<div class="muted">Ближайших контрольных и тестов не найдено</div>';
+    }
+
+    // Grade Radar
+    const { five: th5 } = getGpaThresholds();
+    const thBadge = document.getElementById('home-radar-threshold');
+    if (thBadge) thBadge.textContent = `Порог ${th5.toFixed(2)}`;
     const radarEl = document.getElementById('home-radar-list');
     if (radarEl) {
       const radarItems = computeGradeRadar(storeData.subjectMarks);
@@ -352,8 +551,37 @@
         : '<div class="muted">Нет данных для радара</div>';
     }
 
-    document.getElementById('home-hw-list').innerHTML = activeHw.slice(0, 4).map((h) => `<div class="list-row"><span>${escapeHtml(h.subjectName)}</span><span class="muted">${escapeHtml((h.homework || '').slice(0, 32))}</span></div>`).join('') || '<div class="muted">Активных заданий нет</div>';
-    document.getElementById('home-marks-list').innerHTML = storeData.marks.slice(0, 5).map((m) => `<div class="list-row"><span>${escapeHtml(m.subjectName)}</span><strong class="mono">${escapeHtml(m.value)}</strong></div>`).join('') || '<div class="muted">Оценок нет</div>';
+    // Compact Attendance / Visits card on Home
+    const attCard = document.getElementById('home-attendance-card');
+    if (attCard) {
+      attCard.classList.toggle('hidden', !cfg.showAttendance);
+      const att = buildAttendanceMetrics();
+      const attBox = document.getElementById('home-attendance-summary');
+      const pctText = att.attendancePct != null ? `${att.attendancePct}%` : '—';
+      const lastLine = att.lastVisit
+        ? `<div class="list-row"><span class="muted">Последний визит (${escapeHtml(att.lastVisit.date)})</span><strong class="mono">${escapeHtml(att.lastVisit.inTime)} – ${escapeHtml(att.lastVisit.outTime)}</strong></div>`
+        : '<div class="muted">Данные проходной появятся после фиксации входа</div>';
+      attBox.innerHTML = `
+        <div class="visit-mini-grid">
+          <div class="visit-stat-pill"><strong>${escapeHtml(pctText)}</strong><span>Посещаемость</span></div>
+          <div class="visit-stat-pill"><strong>${att.visits.length}</strong><span>Визитов</span></div>
+          <div class="visit-stat-pill"><strong style="${att.missedCount > 0 ? 'color:var(--red);' : ''}">${att.missedCount}</strong><span>Пропусков</span></div>
+        </div>
+        ${lastLine}
+      `;
+    }
+
+    document.getElementById('home-hw-list').innerHTML = activeHw.slice(0, 4).map((h) => `
+      <div class="list-row">
+        <span style="flex-shrink:0;">${escapeHtml(h.subjectName)}</span>
+        <span class="muted hw-preview-text" title="${escapeHtml(h.homework || '')}">${escapeHtml(h.homework || 'Без описания')}</span>
+      </div>`).join('') || '<div class="muted">Активных заданий нет</div>';
+
+    document.getElementById('home-marks-list').innerHTML = storeData.marks.slice(0, 5).map((m) => `
+      <div class="list-row">
+        <span>${escapeHtml(m.subjectName)}${Number(m.weight) > 1 ? ` <span class="muted mono">×${Number(m.weight)}</span>` : ''}</span>
+        <strong class="mono" style="${Number(m.value) <= 3 ? 'color:var(--red);' : ''}">${escapeHtml(m.value)}</strong>
+      </div>`).join('') || '<div class="muted">Оценок нет</div>';
 
     const hol = (storeData.holidays || [])[0];
     const holCard = document.getElementById('home-holiday-card');
@@ -385,15 +613,61 @@
     }
   }
 
+  async function ensureWeekLoaded(targetDate) {
+    if (!sessionAuth || sessionAuth.demo || !window.MySchoolAPI.fetchWeekEvents) return;
+    const dow = (targetDate.getDay() + 6) % 7;
+    const mon = new Date(targetDate.getTime() - dow * 86400000);
+    const monKey = window.MySchoolAPI.isoDay(mon);
+    const range = storeData.loadedRange;
+    if (range && monKey >= range.from && monKey <= range.to) return;
+    if (fetchedWeekKeys.has(monKey)) return;
+    fetchedWeekKeys.add(monKey);
+    try {
+      const res = await window.MySchoolAPI.fetchWeekEvents(sessionAuth, storeData.profile, targetDate);
+      if (res && Array.isArray(res.lessons)) {
+        const existingKeys = new Set(storeData.lessons.map((l) => `${l.id}::${l.start}`));
+        for (const l of res.lessons) {
+          const k = `${l.id}::${l.start}`;
+          if (!existingKeys.has(k)) {
+            storeData.lessons.push(l);
+            existingKeys.add(k);
+          }
+        }
+        renderLessons();
+        renderHome();
+      }
+    } catch {}
+  }
+
   function selectLessonInspector(l) {
     selectedLessonId = l.id;
     document.getElementById('inspector-title').textContent = l.subjectName;
     document.getElementById('inspector-time').textContent = `${formatTimeHm(l.start)}–${formatTimeHm(l.finish)}`;
     document.getElementById('inspector-meta').textContent = `Кабинет ${l.room || '—'}${l.teacher ? ' · ' + l.teacher : ''}`;
-    document.getElementById('inspector-details').innerHTML = `
-      <div><strong>Оценка:</strong> ${escapeHtml(l.mark || '—')}</div>
+
+    const badges = [];
+    if (l.isControl) badges.push(`<span class="badge badge-warn">${escapeHtml(l.controlLabel || 'Контрольная работа')}</span>`);
+    if (l.isMissed) badges.push('<span class="badge badge-warn">Пропуск</span>');
+    if (l.cancelled) badges.push('<span class="badge badge-warn">Отменён</span>');
+    if (l.replaced) badges.push('<span class="badge">Замена</span>');
+    document.getElementById('inspector-badges').innerHTML = badges.join('');
+
+    const detailsEl = document.getElementById('inspector-details');
+    detailsEl.innerHTML = `
+      ${l.lessonTheme ? `<div><strong>Тема:</strong> ${escapeHtml(l.lessonTheme)}</div>` : ''}
+      <div><strong>Оценка:</strong> <span class="mono">${escapeHtml(l.mark || '—')}</span></div>
       <div><strong>Задание:</strong> ${escapeHtml(l.hw || 'Не указано')}</div>
+      <div style="margin-top:4px;"><button id="inspector-focus-btn" class="pill-btn pill-btn-sm">Фокус на этот урок</button></div>
     `;
+    const focusBtn = document.getElementById('inspector-focus-btn');
+    if (focusBtn) {
+      focusBtn.onclick = () => {
+        focusLinkedTitle = `${l.subjectName}: ${(l.hw || l.lessonTheme || 'подготовка').slice(0, 42)}`;
+        document.getElementById('focus-linked').textContent = focusLinkedTitle;
+        switchTab('focus');
+      };
+    }
+
     const noteKey = `lesson:${l.id}`;
     const ta = document.getElementById('inspector-note-input');
     ta.value = notesMap[noteKey] || '';
@@ -415,15 +689,29 @@
       return;
     }
 
+    const lessonTagsHtml = (l) => [
+      l.isControl ? '<span class="tag-mini tag-ctrl">КР</span>' : '',
+      l.isMissed ? '<span class="tag-mini tag-missed">Н</span>' : '',
+      l.replaced ? '<span class="tag-mini">Замена</span>' : ''
+    ].filter(Boolean).join(' ');
+
     if (cfg.lessonsView === 'list') {
       const wrap = document.createElement('div');
       wrap.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px;';
       dayLessons.forEach((l, idx) => {
         const card = document.createElement('div');
-        card.className = 'surface-card';
-        card.style.cssText = 'padding:12px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;';
-        card.innerHTML = `<div><strong>${String(idx + 1).padStart(2, '0')} · ${escapeHtml(l.subjectName)}</strong><div class="muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)} · каб. ${escapeHtml(l.room || '—')}</div></div><span class="mono">${escapeHtml(l.mark || '')}</span>`;
-        card.onclick = () => selectLessonInspector(l);
+        card.className = `surface-card list-lesson-card ${l.id === selectedLessonId ? 'selected' : ''}`;
+        card.innerHTML = `
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong>${String(idx + 1).padStart(2, '0')} · ${escapeHtml(l.subjectName)}</strong>
+              ${lessonTagsHtml(l)}
+            </div>
+            <div class="muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)} · каб. ${escapeHtml(l.room || '—')}</div>
+          </div>
+          <span class="mono" style="font-weight:600;">${escapeHtml(l.mark || '')}</span>
+        `;
+        card.onclick = () => { selectLessonInspector(l); renderLessons(); };
         wrap.appendChild(card);
       });
       stage.appendChild(wrap);
@@ -449,7 +737,16 @@
         }
         const card = document.createElement('div');
         card.className = `surface-card cable-item ${l.id === selectedLessonId ? 'selected' : ''}`;
-        card.innerHTML = `<div><strong>${String(idx + 1).padStart(2, '0')} · ${escapeHtml(l.subjectName)}</strong><div class="muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)} · каб. ${escapeHtml(l.room || '—')}</div></div><span class="mono">${escapeHtml(l.mark || '')}</span>`;
+        card.innerHTML = `
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong>${String(idx + 1).padStart(2, '0')} · ${escapeHtml(l.subjectName)}</strong>
+              ${lessonTagsHtml(l)}
+            </div>
+            <div class="muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)} · каб. ${escapeHtml(l.room || '—')}</div>
+          </div>
+          <span class="mono" style="font-weight:600;">${escapeHtml(l.mark || '')}</span>
+        `;
         card.onclick = () => { selectLessonInspector(l); renderLessons(); };
         wrap.appendChild(card);
       });
@@ -505,9 +802,9 @@
     dayLessons.forEach((l, idx) => {
       const p = pts[idx];
       const div = document.createElement('div');
-      div.className = `bubble-node ${l.id === selectedLessonId ? 'selected' : ''}`;
+      div.className = `bubble-node ${l.id === selectedLessonId ? 'selected' : ''} ${l.isControl ? 'is-ctrl' : ''}`;
       div.style.cssText = `width:${p.r * 2}px;height:${p.r * 2}px;left:${p.x - p.r}px;top:${p.y - p.r}px;`;
-      div.innerHTML = `<span class="bubble-num">${String(idx + 1).padStart(2, '0')}</span><span class="bubble-title">${escapeHtml(l.subjectName)}</span><span class="bubble-meta">${formatTimeHm(l.start)}</span>`;
+      div.innerHTML = `<span class="bubble-num">${String(idx + 1).padStart(2, '0')}${l.isControl ? ' · КР' : ''}</span><span class="bubble-title">${escapeHtml(l.subjectName)}</span><span class="bubble-meta">${formatTimeHm(l.start)}</span>`;
       div.onmousedown = (e) => {
         if (e.button !== 0) return;
         e.stopPropagation();
@@ -553,7 +850,6 @@
         window.addEventListener('mouseup', onUp);
       };
       div.onclick = (e) => {
-        // Fallback for programmatic .click() in tests or keyboard accessibility
         if (e.detail === 0) {
           selectLessonInspector(l);
           renderLessons();
@@ -605,11 +901,13 @@
       const card = document.createElement('div');
       card.className = `surface-card hw-card ${h.isDone ? 'done' : ''}`;
       const urg = !h.isDone ? classifyHwUrgency(h.date) : null;
+      const isTest = !h.isDone && window.MySchoolAPI.TEST_KEYWORDS_RE && window.MySchoolAPI.TEST_KEYWORDS_RE.test(h.homework || '');
       const urgHtml = urg ? `<span class="badge ${urg.cls}">${escapeHtml(urg.label)}</span>` : '';
+      const testHtml = isTest ? '<span class="tag-mini tag-ctrl">КР</span>' : '';
       card.innerHTML = `
         <div class="hw-top">
           <strong>${escapeHtml(h.subjectName)}</strong>
-          <div style="display:flex;gap:5px;align-items:center;">${urgHtml}<span class="badge">${h.isDone ? 'Готово' : 'Активно'}</span></div>
+          <div style="display:flex;gap:5px;align-items:center;">${testHtml}${urgHtml}<span class="badge">${h.isDone ? 'Готово' : 'Активно'}</span></div>
         </div>
         <div class="muted">${escapeHtml(h.homework || 'Без описания')}</div>
         <div class="hw-actions">
@@ -654,55 +952,342 @@
     return null;
   }
 
+  function buildMiniSparklineSvg(marks) {
+    const valid = (marks || []).filter((m) => Number.isFinite(Number(m.value)) && Number(m.value) > 0);
+    if (valid.length < 2) return '';
+    let cumSum = 0, cumW = 0;
+    const vals = valid.map((m) => {
+      const w = Math.max(1, Number(m.weight) || 1);
+      cumSum += Number(m.value) * w;
+      cumW += w;
+      return cumSum / cumW;
+    });
+    const minV = Math.min(2.8, ...vals);
+    const maxV = Math.max(5.0, ...vals);
+    const span = Math.max(0.4, maxV - minV);
+    const W = 64, H = 22, pad = 3;
+    const pts = vals.map((v, i) => {
+      const x = pad + (i / (vals.length - 1)) * (W - pad * 2);
+      const y = H - pad - ((v - minV) / span) * (H - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    const last = vals[vals.length - 1];
+    const lastCoord = pts[pts.length - 1].split(',');
+    const dotColor = last < getGpaThresholds().four ? '#E55353' : '#FFFFFF';
+    return `<svg class="subj-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+      <polyline fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" points="${pts.join(' ')}" />
+      <circle cx="${lastCoord[0]}" cy="${lastCoord[1]}" r="2.2" fill="${dotColor}" />
+    </svg>`;
+  }
+
+  function renderMarksDynamicsChart() {
+    const svgBox = document.getElementById('marks-dynamics-svg');
+    const metricsBox = document.getElementById('marks-dynamics-metrics');
+    const tip = document.getElementById('marks-dynamics-tooltip');
+    if (!svgBox || !metricsBox) return;
+
+    const raw = (storeData.marks || [])
+      .map((m) => ({
+        date: String(m.date || '').slice(0, 10),
+        value: Number(m.value),
+        weight: Math.max(1, Number(m.weight) || 1),
+        subjectName: m.subjectName || 'Предмет',
+        comment: m.comment || ''
+      }))
+      .filter((m) => Number.isFinite(m.value) && m.value > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const { five: th5 } = getGpaThresholds();
+
+    if (raw.length === 0) {
+      metricsBox.innerHTML = `<div class="dyn-stat"><span class="muted">Порог 5:</span><strong>${th5.toFixed(2)}</strong></div>`;
+      svgBox.innerHTML = '<div class="muted" style="padding:36px 0;text-align:center;">Недостаточно оценок для построения динамики</div>';
+      return;
+    }
+
+    let cSum = 0, cW = 0;
+    const points = raw.map((m) => {
+      cSum += m.value * m.weight;
+      cW += m.weight;
+      return Object.assign({}, m, { gpa: cSum / cW });
+    });
+
+    const firstGpa = points[0].gpa;
+    const lastGpa = points[points.length - 1].gpa;
+    const delta = lastGpa - firstGpa;
+    const deltaStr = `${delta >= 0 ? '+' : ''}${delta.toFixed(2)}`;
+
+    metricsBox.innerHTML = `
+      <div class="dyn-stat"><span class="muted">Текущий:</span><strong>${lastGpa.toFixed(2)}</strong></div>
+      <div class="dyn-stat"><span class="muted">Оценок:</span><strong>${points.length}</strong></div>
+      <div class="dyn-stat"><span class="muted">Порог 5:</span><strong>${th5.toFixed(2)}</strong></div>
+      <div class="dyn-stat"><span class="muted">Тренд:</span><strong style="${delta < 0 ? 'color:var(--red);' : ''}">${deltaStr}</strong></div>
+    `;
+
+    const wrapEl = document.getElementById('marks-dynamics-wrap');
+    const W = Math.max(600, Math.round((wrapEl && wrapEl.clientWidth) || 880));
+    const H = 152;
+    const padL = 36, padR = 72, padT = 16, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const minY = 2.5, maxY = 5.1;
+
+    const toX = (i) => points.length === 1 ? padL + plotW * 0.5 : padL + (i / (points.length - 1)) * plotW;
+    const toY = (v) => padT + ((maxY - Math.max(minY, Math.min(maxY, v))) / (maxY - minY)) * plotH;
+
+    const coords = points.map((p, i) => ({ x: toX(i), y: toY(p.gpa), p }));
+    const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+    const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+
+    const gridLevels = [3.0, 4.0, 5.0];
+    const gridSvg = gridLevels.map((lv) => {
+      const y = toY(lv).toFixed(1);
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
+              <text x="${padL - 8}" y="${Number(y) + 3}" text-anchor="end" fill="#737373" font-family="ui-monospace, monospace" font-size="10">${lv.toFixed(1)}</text>`;
+    }).join('');
+
+    const thY = toY(th5).toFixed(1);
+    const thresholdSvg = `
+      <line x1="${padL}" y1="${thY}" x2="${W - padR}" y2="${thY}" stroke="rgba(255,255,255,0.34)" stroke-width="1" stroke-dasharray="4 4"/>
+      <rect x="${W - padR + 8}" y="${Number(thY) - 9}" width="56" height="18" rx="4" fill="#141414" stroke="rgba(255,255,255,0.25)"/>
+      <text x="${W - padR + 36}" y="${Number(thY) + 3}" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, monospace" font-size="10">${th5.toFixed(2)}</text>
+    `;
+
+    // Date ticks (first, middle, last) cleanly inside chart bottom margin
+    const tickIdxs = points.length <= 2 ? points.map((_, i) => i) : [0, Math.floor((points.length - 1) / 2), points.length - 1];
+    const dateLabelsSvg = Array.from(new Set(tickIdxs)).map((idx) => {
+      const c = coords[idx];
+      return `<text x="${c.x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#737373" font-family="ui-monospace, monospace" font-size="10">${escapeHtml(c.p.date.slice(5))}</text>`;
+    }).join('');
+
+    const dotsSvg = coords.map((c, idx) => {
+      const isLow = c.p.value <= 3;
+      return `<circle class="dyn-pt" data-idx="${idx}" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${isLow ? 4.4 : 3.8}" fill="${isLow ? '#E55353' : '#FFFFFF'}" stroke="#000000" stroke-width="1.6" style="cursor:pointer;"/>`;
+    }).join('');
+
+    svgBox.innerHTML = `
+      <svg class="dynamics-svg" viewBox="0 0 ${W} ${H}">
+        <defs>
+          <linearGradient id="dynAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.00"/>
+          </linearGradient>
+        </defs>
+        ${gridSvg}
+        ${thresholdSvg}
+        <path d="${areaPath}" fill="url(#dynAreaGrad)"/>
+        <path d="${linePath}" fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
+        ${dateLabelsSvg}
+        ${dotsSvg}
+      </svg>
+    `;
+
+    if (tip) {
+      const wrap = document.getElementById('marks-dynamics-wrap');
+      svgBox.querySelectorAll('.dyn-pt').forEach((ptEl) => {
+        ptEl.onmouseenter = (e) => {
+          const item = points[Number(ptEl.dataset.idx)];
+          if (!item) return;
+          const wr = wrap.getBoundingClientRect();
+          const pr = ptEl.getBoundingClientRect();
+          tip.textContent = `${item.date} · ${item.subjectName}: ${item.value}${item.weight > 1 ? '×' + item.weight : ''} -> ${item.gpa.toFixed(2)}`;
+          tip.classList.remove('hidden');
+          const left = Math.max(8, Math.min(wr.width - 250, pr.left - wr.left - 40));
+          const top = Math.max(4, pr.top - wr.top - 30);
+          tip.style.left = `${left}px`;
+          tip.style.top = `${top}px`;
+        };
+        ptEl.onmouseleave = () => tip.classList.add('hidden');
+      });
+    }
+  }
+
+  function renderFinalsSubtab() {
+    const sumBox = document.getElementById('marks-finals-summary');
+    const tblBox = document.getElementById('marks-finals-table');
+    if (!sumBox || !tblBox) return;
+
+    const subjects = storeData.subjectMarks || [];
+    const overallGpa = computeOverallGpa();
+    const { five: th5 } = getGpaThresholds();
+    const excellentCount = subjects.filter((s) => Number(s.avg) >= th5).length;
+    const rankStr = storeData.ranking && storeData.ranking.place
+      ? `#${storeData.ranking.place}${storeData.ranking.total ? ' / ' + storeData.ranking.total : ''}`
+      : '—';
+
+    sumBox.innerHTML = `
+      <div class="surface-card finals-kpi"><strong>${overallGpa != null ? overallGpa.toFixed(2) : '—'}</strong><span>Общий средний балл</span></div>
+      <div class="surface-card finals-kpi"><strong>${excellentCount} / ${subjects.length}</strong><span>На «5» (порог ${th5.toFixed(2)})</span></div>
+      <div class="surface-card finals-kpi"><strong>${escapeHtml(rankStr)}</strong><span>Рейтинг в классе</span></div>
+      <div class="surface-card finals-kpi"><strong>${th5.toFixed(2)}</strong><span>Порог округления</span></div>
+    `;
+
+    if (subjects.length === 0) {
+      tblBox.innerHTML = '<div class="muted" style="padding:18px;">Нет данных по учебным периодам</div>';
+      return;
+    }
+
+    // Collect distinct period titles
+    const periodTitles = [];
+    for (const s of subjects) {
+      for (const p of (s.periods || [])) {
+        if (p.title && !periodTitles.includes(p.title)) periodTitles.push(p.title);
+      }
+    }
+    const cols = periodTitles.slice(0, 4);
+
+    const rowsHtml = subjects.map((s) => {
+      const periods = s.periods || [];
+      const cells = cols.map((title) => {
+        const p = periods.find((x) => x.title === title);
+        if (!p) return '<td class="finals-num muted">—</td>';
+        const valStr = p.avg > 0 ? p.avg.toFixed(2) : '—';
+        const fixStr = p.fixedValue ? ` <span class="muted">(${escapeHtml(p.fixedValue)})</span>` : '';
+        return `<td class="finals-num">${escapeHtml(valStr)}${fixStr}</td>`;
+      }).join('');
+
+      let deltaHtml = '<span class="muted">—</span>';
+      if (periods.length >= 2) {
+        const prev = periods[periods.length - 2];
+        const cur = periods[periods.length - 1];
+        if (prev && cur && prev.avg > 0 && cur.avg > 0) {
+          const d = cur.avg - prev.avg;
+          const cls = d < 0 ? 'down' : 'up';
+          deltaHtml = `<span class="period-delta ${cls}">${d >= 0 ? '+' : ''}${d.toFixed(2)}</span>`;
+        }
+      }
+
+      const projected = s.yearMark || String(roundGradeByThreshold(Number(s.avg)) || '—');
+      const isLow = Number(projected) > 0 && Number(projected) <= 3;
+
+      return `
+        <tr>
+          <td><strong>${escapeHtml(s.subjectName)}</strong></td>
+          ${cells}
+          <td class="finals-num">${deltaHtml}</td>
+          <td class="finals-num"><strong>${Number(s.avg) > 0 ? Number(s.avg).toFixed(2) : '—'}</strong></td>
+          <td><span class="finals-year-pill ${isLow ? 'low' : ''}">${escapeHtml(projected)}</span></td>
+        </tr>
+      `;
+    }).join('');
+
+    tblBox.innerHTML = `
+      <table class="finals-table">
+        <thead>
+          <tr>
+            <th>Предмет</th>
+            ${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}
+            <th>Динамика</th>
+            <th>Текущий</th>
+            <th>Итог / Год</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+  }
+
   function renderSubjectsAndDates() {
+    renderMarksDynamicsChart();
+    renderFinalsSubtab();
+
     const box = document.getElementById('marks-subjects-list');
     box.innerHTML = '';
     const subjects = storeData.subjectMarks || [];
+    const { five: defaultGoal } = getGpaThresholds();
+
     subjects.forEach((s) => {
-      const simMarks = s.marks.map((m) => ({ value: m.value, weight: m.weight || 1 }));
-      let goal = 4.5, addWeight = 1;
+      const baseMarks = (s.marks || []).map((m) => ({ value: Number(m.value), weight: Math.max(1, Number(m.weight) || 1), sim: false }));
+      let simMarks = baseMarks.map((m) => Object.assign({}, m));
+      let goal = defaultGoal;
+      let addWeight = 1;
       const card = document.createElement('div');
       card.className = 'surface-card subj-card';
+
+      const periods = s.periods || [];
+      let periodStripHtml = '';
+      if (periods.length > 0 || s.yearMark) {
+        const pPills = periods.map((p) => {
+          const shortTitle = String(p.title || '').replace(/четверть/i, 'четв.').replace(/триместр/i, 'трим.');
+          const val = p.avg > 0 ? p.avg.toFixed(2) : (p.fixedValue || '—');
+          return `<span class="period-pill ${p.isCurrent ? 'current' : ''}">${escapeHtml(shortTitle)}: ${escapeHtml(val)}</span>`;
+        }).join('');
+        let deltaBadge = '';
+        if (periods.length >= 2) {
+          const prev = periods[periods.length - 2];
+          const cur = periods[periods.length - 1];
+          if (prev && cur && prev.avg > 0 && cur.avg > 0) {
+            const diff = cur.avg - prev.avg;
+            deltaBadge = `<span class="period-delta ${diff < 0 ? 'down' : 'up'}">${diff >= 0 ? '+' : ''}${diff.toFixed(2)}</span>`;
+          }
+        }
+        const yearBadge = s.yearMark ? `<span class="period-pill">Год: ${escapeHtml(s.yearMark)}</span>` : '';
+        periodStripHtml = `<div class="period-strip">${pPills}${deltaBadge}${yearBadge}</div>`;
+      }
 
       const redraw = () => {
         let sum = 0, wSum = 0;
         simMarks.forEach((m) => { sum += m.value * m.weight; wSum += m.weight; });
-        const curAvg = wSum ? (sum / wSum).toFixed(2) : '—';
-        const needed = calcNeeded(simMarks, goal, goal >= 4 ? 5 : 4, addWeight);
-        const hint = needed === 0 ? `Цель ${goal} достигнута` : (needed != null ? `До ${goal}: ещё ${needed}×«${goal >= 4 ? 5 : 4}» (×${addWeight})` : '—');
+        const curAvg = wSum ? (sum / wSum) : (Number(s.avg) || 0);
+        const curAvgStr = curAvg > 0 ? curAvg.toFixed(2) : '—';
+        const targetMark = goal >= 4.0 ? 5 : 4;
+        const needed = calcNeeded(simMarks, goal, targetMark, addWeight);
+        const reached = needed === 0;
+        const hint = reached
+          ? `Цель ${goal.toFixed(2)} достигнута`
+          : (needed != null ? `До ${goal.toFixed(2)}: ещё ${needed}×«${targetMark}» (вес ×${addWeight})` : 'Недостижимо одной оценкой');
+        const isDirty = simMarks.length !== baseMarks.length || simMarks.some((m, i) => m.sim || !baseMarks[i] || m.value !== baseMarks[i].value || m.weight !== baseMarks[i].weight);
+        const goalPresets = Array.from(new Set([4.50, 4.60, 4.65, defaultGoal, 4.00])).sort((a, b) => b - a);
+        const sparkSvg = buildMiniSparklineSvg(simMarks);
+
         card.innerHTML = `
           <div class="panel-head" style="margin:0;">
             <strong>${escapeHtml(s.subjectName)}</strong>
-            <span class="mono" style="font-size:15px;font-weight:600;">${curAvg}</span>
+            <div class="subj-top-right">
+              ${sparkSvg}
+              <span class="mono" style="font-size:15px;font-weight:600;${curAvg > 0 && curAvg < getGpaThresholds().four ? 'color:var(--red);' : ''}">${curAvgStr}</span>
+            </div>
           </div>
+          ${periodStripHtml}
           <div class="mark-chips">
-            ${simMarks.map((m, idx) => `<span class="mark-chip" data-rm="${idx}" title="Нажмите, чтобы убрать">${escapeHtml(m.value)}${m.weight > 1 ? '×' + m.weight : ''}</span>`).join('')}
-            <button class="pill-btn" data-add="5">+5</button>
-            <button class="pill-btn" data-add="4">+4</button>
+            ${simMarks.map((m, idx) => `<span class="mark-chip ${m.value <= 3 ? 'mark-low' : ''} ${m.sim ? 'mark-sim' : ''}" data-rm="${idx}" title="Нажмите, чтобы убрать">${escapeHtml(m.value)}${m.weight > 1 ? '×' + m.weight : ''}</span>`).join('')}
+            <button class="pill-btn pill-btn-sm" data-add="5">+5</button>
+            <button class="pill-btn pill-btn-sm" data-add="4">+4</button>
+            <button class="pill-btn pill-btn-sm" data-add="3">+3</button>
+            <button class="pill-btn pill-btn-sm" data-add="2">+2</button>
+            ${isDirty ? '<button class="pill-btn pill-btn-sm" data-reset-sim="1">Сброс</button>' : ''}
           </div>
-          <div class="calc-bar">
-            <span class="muted" style="flex:1;">${escapeHtml(hint)}</span>
-            <button class="pill-btn ${goal === 4.5 ? 'active' : ''}" data-goal="4.5">4.5</button>
-            <button class="pill-btn ${goal === 4.0 ? 'active' : ''}" data-goal="4.0">4.0</button>
-            <button class="pill-btn ${addWeight === 2 ? 'active' : ''}" data-w="2">×2</button>
-            <button class="pill-btn ${addWeight === 3 ? 'active' : ''}" data-w="3">×3</button>
+          <div class="calc-section">
+            <div class="calc-row">
+              <span class="calc-hint ${reached ? 'reached' : ''}">${escapeHtml(hint)}</span>
+            </div>
+            <div class="calc-row">
+              <div class="calc-group">
+                <span class="muted" style="font-size:11px;margin-right:2px;">Вес:</span>
+                ${[1, 2, 3, 5].map((w) => `<button class="pill-btn pill-btn-sm ${addWeight === w ? 'active' : ''}" data-w="${w}">×${w}</button>`).join('')}
+              </div>
+              <div class="calc-group">
+                <span class="muted" style="font-size:11px;margin-right:2px;">Цель:</span>
+                ${goalPresets.map((g) => `<button class="pill-btn pill-btn-sm ${Math.abs(goal - g) < 0.005 ? 'active' : ''}" data-goal="${g.toFixed(2)}">${g.toFixed(2)}</button>`).join('')}
+              </div>
+            </div>
           </div>
         `;
         card.querySelectorAll('[data-rm]').forEach((el) => {
           el.onclick = () => { simMarks.splice(Number(el.dataset.rm), 1); redraw(); };
         });
         card.querySelectorAll('[data-add]').forEach((el) => {
-          el.onclick = () => { simMarks.push({ value: Number(el.dataset.add), weight: addWeight }); redraw(); };
+          el.onclick = () => { simMarks.push({ value: Number(el.dataset.add), weight: addWeight, sim: true }); redraw(); };
         });
+        const rst = card.querySelector('[data-reset-sim]');
+        if (rst) {
+          rst.onclick = () => { simMarks = baseMarks.map((m) => Object.assign({}, m)); redraw(); };
+        }
         card.querySelectorAll('[data-goal]').forEach((el) => {
           el.onclick = () => { goal = Number(el.dataset.goal); redraw(); };
         });
         card.querySelectorAll('[data-w]').forEach((el) => {
-          el.onclick = () => {
-            const w = Number(el.dataset.w);
-            addWeight = addWeight === w ? 1 : w;
-            redraw();
-          };
+          el.onclick = () => { addWeight = Number(el.dataset.w); redraw(); };
         });
       };
       redraw();
@@ -712,40 +1297,168 @@
     const datesBox = document.getElementById('marks-dates-list');
     datesBox.innerHTML = (storeData.marks || []).map((m) => `
       <div class="surface-card" style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;">
-        <div><strong>${escapeHtml(m.subjectName)}</strong><div class="muted">${escapeHtml(m.comment || 'Оценка')} · ${escapeHtml(m.date)}</div></div>
-        <span class="mono" style="font-size:16px;font-weight:600;">${escapeHtml(m.value)}</span>
+        <div>
+          <strong>${escapeHtml(m.subjectName)}</strong>${Number(m.weight) > 1 ? ` <span class="tag-mini">×${Number(m.weight)}</span>` : ''}
+          <div class="muted">${escapeHtml(m.comment || 'Оценка')} · ${escapeHtml(m.date)}</div>
+        </div>
+        <span class="mono" style="font-size:16px;font-weight:600;${Number(m.value) <= 3 ? 'color:var(--red);' : ''}">${escapeHtml(m.value)}</span>
       </div>
     `).join('') || '<div class="muted">Оценок пока нет</div>';
   }
 
+  function renderAttendancePanel() {
+    const kpiBox = document.getElementById('visits-kpi');
+    const listBox = document.getElementById('visits-list');
+    const srcBadge = document.getElementById('visits-source-badge');
+    if (!kpiBox || !listBox) return;
+
+    const att = buildAttendanceMetrics();
+    if (srcBadge) {
+      srcBadge.textContent = att.visits.length > 0 ? 'Проходная + уроки' : 'По урокам';
+    }
+
+    kpiBox.innerHTML = `
+      <div class="visit-stat-pill"><strong>${att.attendancePct != null ? att.attendancePct + '%' : '—'}</strong><span>Посещаемость</span></div>
+      <div class="visit-stat-pill"><strong>${att.visits.length}</strong><span>Записей входа</span></div>
+      <div class="visit-stat-pill"><strong style="${att.missedCount > 0 ? 'color:var(--red);' : ''}">${att.missedCount}</strong><span>Пропущено уроков</span></div>
+    `;
+
+    const rows = [];
+    for (const v of att.visits) {
+      rows.push(`
+        <div class="visit-row ${v.isWarning ? 'visit-warn' : ''}">
+          <span class="mono muted">${escapeHtml(v.date.slice(5))}</span>
+          <strong class="mono">${escapeHtml(v.inTime)} – ${escapeHtml(v.outTime)}</strong>
+          <span class="mono muted">${escapeHtml(v.duration)}</span>
+          <span class="visit-note" title="${escapeHtml(v.building)} · ${escapeHtml(v.note)}">${escapeHtml(v.isWarning ? v.note : v.building)}</span>
+        </div>
+      `);
+    }
+    if (att.missedLessons.length > 0) {
+      for (const ml of att.missedLessons.slice(0, 6)) {
+        rows.push(`
+          <div class="visit-row visit-warn">
+            <span class="mono muted">${escapeHtml(lessonDayKey(ml.start).slice(5))}</span>
+            <strong>${escapeHtml(ml.subjectName)}</strong>
+            <span class="mono muted">${formatTimeHm(ml.start)}</span>
+            <span class="visit-note">Пропуск урока</span>
+          </div>
+        `);
+      }
+    }
+    listBox.innerHTML = rows.length
+      ? rows.join('')
+      : '<div class="muted" style="padding:10px 0;">Записей проходной и пропусков за последние 30 дней нет</div>';
+  }
+
+  function syncBellPresetButtons() {
+    document.querySelectorAll('.bell-preset-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.preset === cfg.bellPreset);
+    });
+  }
+
   function renderProfileAndBells() {
     const prof = storeData.profile || {};
+    const { five: th5 } = getGpaThresholds();
+    const presetLabel = (BELL_PRESETS[cfg.bellPreset] && BELL_PRESETS[cfg.bellPreset].label) || 'Свои звонки';
+    const rankLine = storeData.ranking && storeData.ranking.place
+      ? `<div><strong>Рейтинг класса:</strong> <span class="mono">#${storeData.ranking.place}${storeData.ranking.total ? ' из ' + storeData.ranking.total : ''}</span></div>`
+      : '';
+    const mealLine = storeData.mealBalance && typeof storeData.mealBalance.balanceRub === 'number'
+      ? `<div><strong>Баланс питания:</strong> <span class="mono">${storeData.mealBalance.balanceRub} ₽</span></div>`
+      : '';
+
     document.getElementById('profile-summary').innerHTML = `
       <div><strong>Ученик:</strong> ${escapeHtml(prof.name || '—')}</div>
       <div><strong>Класс:</strong> ${escapeHtml(prof.className || '—')}</div>
       <div><strong>Школа:</strong> ${escapeHtml(prof.school || '—')}</div>
-      <div class="muted">Уроков в кэше: ${storeData.lessons.length} · Заданий: ${storeData.homeworks.length} · Оценок: ${storeData.marks.length}</div>
+      ${rankLine}
+      ${mealLine}
+      <div><strong>Порог пятёрки:</strong> <span class="mono">${th5.toFixed(2)}</span> · <strong>Звонки:</strong> ${escapeHtml(presetLabel)}</div>
+      <div class="muted">Уроков в кэше: ${storeData.lessons.length} · Заданий: ${storeData.homeworks.length} · Оценок: ${storeData.marks.length} · Визитов: ${(storeData.visits || []).length}</div>
     `;
+
+    syncBellPresetButtons();
     const editor = document.getElementById('bells-editor');
     editor.innerHTML = bells.map((b, i) => `
       <div class="bell-row">
         <span class="mono muted">Урок ${b.num}</span>
-        <input class="bell-start" data-i="${i}" value="${escapeHtml(b.start)}" />
-        <input class="bell-end" data-i="${i}" value="${escapeHtml(b.end)}" />
+        <input class="bell-start mono" data-i="${i}" value="${escapeHtml(b.start)}" />
+        <input class="bell-end mono" data-i="${i}" value="${escapeHtml(b.end)}" />
       </div>
     `).join('');
+
+    renderAttendancePanel();
+  }
+
+  async function handleExportIcs(triggerBtn) {
+    const ics = window.MySchoolAPI.buildWeekIcs(storeData.lessons, selectedDate);
+    if (!ics || ics.count === 0) {
+      openModal('Экспорт .ics', '<p>На выбранной неделе нет уроков для экспорта в календарь.</p>');
+      return;
+    }
+    const res = await window.myschool.saveIcs({ filename: ics.filename, content: ics.content });
+    if (res && res.ok) {
+      if (triggerBtn) {
+        const prev = triggerBtn.textContent;
+        triggerBtn.textContent = 'Сохранено';
+        setTimeout(() => { triggerBtn.textContent = prev; }, 1400);
+      }
+    } else if (res && !res.cancelled) {
+      openModal('Ошибка экспорта', `<p>${escapeHtml(res.error || 'Не удалось сохранить файл .ics.')}</p>`);
+    }
   }
 
   function renderSettingsDetail() {
     const box = document.getElementById('settings-detail');
     if (activeSettingsCat === 'appearance') {
+      const { five: th5 } = getGpaThresholds();
       box.innerHTML = `
-        <h3>Вид и маскот</h3>
-        <div class="setting-row"><span>Режим уроков</span><div class="segmented segmented-sm"><button class="seg-btn ${cfg.lessonsView === 'bubbles' ? 'active' : ''}" data-lv="bubbles">Пузыри</button><button class="seg-btn ${cfg.lessonsView === 'cable' ? 'active' : ''}" data-lv="cable">Лента</button><button class="seg-btn ${cfg.lessonsView === 'list' ? 'active' : ''}" data-lv="list">Список</button></div></div>
+        <h3>Вид, плотность и порог балла</h3>
+        <div class="setting-row">
+          <span>Режим уроков</span>
+          <div class="segmented segmented-sm">
+            <button class="seg-btn ${cfg.lessonsView === 'bubbles' ? 'active' : ''}" data-lv="bubbles">Пузыри</button>
+            <button class="seg-btn ${cfg.lessonsView === 'cable' ? 'active' : ''}" data-lv="cable">Лента</button>
+            <button class="seg-btn ${cfg.lessonsView === 'list' ? 'active' : ''}" data-lv="list">Список</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Плотность интерфейса</span>
+          <div class="segmented segmented-sm">
+            <button class="seg-btn ${cfg.density === 'comfortable' ? 'active' : ''}" data-dn="comfortable">Стандартная</button>
+            <button class="seg-btn ${cfg.density === 'compact' ? 'active' : ''}" data-dn="compact">Компактная</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Порог отличника (цель на «5»)</span>
+          <div class="setting-control-group">
+            <div class="segmented segmented-sm">
+              ${[4.50, 4.60, 4.65, 4.70].map((v) => `<button class="seg-btn ${Math.abs(th5 - v) < 0.005 ? 'active' : ''}" data-th="${v.toFixed(2)}">${v.toFixed(2)}</button>`).join('')}
+            </div>
+            <input id="s-gpa-custom" class="mono" type="number" step="0.05" min="4.50" max="4.90" value="${th5.toFixed(2)}" style="width:78px;height:30px;padding:0 8px;font-size:12px;" />
+          </div>
+        </div>
+        <div class="setting-row"><span>Показывать радар контрольных на Главной</span><label class="switch"><input type="checkbox" id="s-tests" ${cfg.showUpcomingTests ? 'checked' : ''}><span class="switch-track"></span></label></div>
+        <div class="setting-row"><span>Показывать посещаемость на Главной</span><label class="switch"><input type="checkbox" id="s-att" ${cfg.showAttendance ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="setting-row"><span>Маскот Люм в боковой панели</span><label class="switch"><input type="checkbox" id="s-mascot" ${cfg.showMascot ? 'checked' : ''}><span class="switch-track"></span></label></div>
         <div class="setting-row"><span>Сворачивать в трей при закрытии</span><label class="switch"><input type="checkbox" id="s-tray" ${cfg.minimizeToTray ? 'checked' : ''}><span class="switch-track"></span></label></div>
       `;
       box.querySelectorAll('[data-lv]').forEach((b) => { b.onclick = () => { cfg.lessonsView = b.dataset.lv; saveCfg(); applyClasses(); renderSettingsDetail(); renderLessons(); }; });
+      box.querySelectorAll('[data-dn]').forEach((b) => { b.onclick = () => { cfg.density = b.dataset.dn; saveCfg(); applyClasses(); renderSettingsDetail(); }; });
+      const applyThreshold = (val) => {
+        const clamped = Number(Math.max(4.50, Math.min(4.90, Number(val) || 4.65)).toFixed(2));
+        cfg.gpaThreshold = clamped;
+        saveCfg();
+        renderSettingsDetail();
+        renderHome();
+        renderSubjectsAndDates();
+        renderProfileAndBells();
+      };
+      box.querySelectorAll('[data-th]').forEach((b) => { b.onclick = () => applyThreshold(b.dataset.th); });
+      document.getElementById('s-gpa-custom').onchange = (e) => applyThreshold(e.target.value);
+      document.getElementById('s-tests').onchange = (e) => { cfg.showUpcomingTests = e.target.checked; saveCfg(); renderHome(); };
+      document.getElementById('s-att').onchange = (e) => { cfg.showAttendance = e.target.checked; saveCfg(); renderHome(); };
       document.getElementById('s-mascot').onchange = (e) => { cfg.showMascot = e.target.checked; document.getElementById('sidebar-mascot-card').classList.toggle('hidden', !cfg.showMascot); saveCfg(); };
       document.getElementById('s-tray').onchange = (e) => { cfg.minimizeToTray = e.target.checked; saveCfg(); };
     } else if (activeSettingsCat === 'effects') {
@@ -763,21 +1476,21 @@
     } else if (activeSettingsCat === 'weather') {
       box.innerHTML = `
         <h3>Погода поверх интерфейса</h3>
-        <div class="setting-row"><span>Тип частиц</span><div class="segmented segmented-sm">${[['off', 'Выкл'], ['snow', 'Снег'], ['rain', 'Дождь'], ['sakura', 'Сакура']].map(([k, l]) => `<button class="seg-btn ${cfg.weather.type === k ? 'active' : ''}" data-wt="${k}">${l}</button>`).join('')}</div></div>
-        <div class="setting-row"><span>Количество (<span id="w-cnt-val">${cfg.weather.count}</span>)</span><input type="range" id="w-cnt" min="10" max="120" value="${cfg.weather.count}"></div>
-        <div class="setting-row"><span>Скорость (<span id="w-spd-val">${cfg.weather.speed.toFixed(1)}</span>×)</span><input type="range" id="w-spd" min="0.3" max="2.5" step="0.1" value="${cfg.weather.speed}"></div>
+        <div class="setting-row"><span>Тип частиц</span><div class="segmented segmented-sm">${[['off', 'Выкл'], ['snow', 'Снег'], ['rain', 'Дождь'], ['sakura', 'Лепестки']].map(([k, l]) => `<button class="seg-btn ${cfg.weather.type === k ? 'active' : ''}" data-wt="${k}">${l}</button>`).join('')}</div></div>
+        <div class="setting-row"><span>Количество (<span id="w-cnt-val" class="mono">${cfg.weather.count}</span>)</span><input type="range" id="w-cnt" min="10" max="120" value="${cfg.weather.count}"></div>
+        <div class="setting-row"><span>Скорость (<span id="w-spd-val" class="mono">${cfg.weather.speed.toFixed(1)}</span>×)</span><input type="range" id="w-spd" min="0.3" max="2.5" step="0.1" value="${cfg.weather.speed}"></div>
+        <div class="setting-row"><span>Размер (<span id="w-sz-val" class="mono">${cfg.weather.size.toFixed(1)}</span>×)</span><input type="range" id="w-sz" min="0.4" max="2.2" step="0.1" value="${cfg.weather.size}"></div>
+        <div class="setting-row"><span>Яркость (<span id="w-br-val" class="mono">${Math.round(cfg.weather.brightness * 100)}</span>%)</span><input type="range" id="w-br" min="0.15" max="1.0" step="0.05" value="${cfg.weather.brightness}"></div>
       `;
       box.querySelectorAll('[data-wt]').forEach((b) => { b.onclick = () => { cfg.weather.type = b.dataset.wt; saveCfg(); syncWeatherLoop(); renderSettingsDetail(); }; });
-      document.getElementById('w-cnt').oninput = (e) => {
-        cfg.weather.count = Number(e.target.value);
-        document.getElementById('w-cnt-val').textContent = String(cfg.weather.count);
-      };
+      document.getElementById('w-cnt').oninput = (e) => { cfg.weather.count = Number(e.target.value); document.getElementById('w-cnt-val').textContent = String(cfg.weather.count); };
       document.getElementById('w-cnt').onchange = () => saveCfg();
-      document.getElementById('w-spd').oninput = (e) => {
-        cfg.weather.speed = Number(e.target.value);
-        document.getElementById('w-spd-val').textContent = cfg.weather.speed.toFixed(1);
-      };
+      document.getElementById('w-spd').oninput = (e) => { cfg.weather.speed = Number(e.target.value); document.getElementById('w-spd-val').textContent = cfg.weather.speed.toFixed(1); };
       document.getElementById('w-spd').onchange = () => saveCfg();
+      document.getElementById('w-sz').oninput = (e) => { cfg.weather.size = Number(e.target.value); document.getElementById('w-sz-val').textContent = cfg.weather.size.toFixed(1); };
+      document.getElementById('w-sz').onchange = () => saveCfg();
+      document.getElementById('w-br').oninput = (e) => { cfg.weather.brightness = Number(e.target.value); document.getElementById('w-br-val').textContent = String(Math.round(cfg.weather.brightness * 100)); };
+      document.getElementById('w-br').onchange = () => saveCfg();
     } else if (activeSettingsCat === 'network') {
       box.innerHTML = `
         <h3>Сеть, VPN и фоновая синхронизация</h3>
@@ -785,7 +1498,7 @@
         <div class="setting-row"><span>Хост прокси</span><input id="n-host" value="${escapeHtml(cfg.network.proxyHost || '')}" placeholder="127.0.0.1"></div>
         <div class="setting-row"><span>Порт прокси</span><input id="n-port" type="number" min="1" max="65535" value="${Number(cfg.network.proxyPort) || 8080}" style="width:110px;"></div>
         <div class="setting-row"><span>Использовать SOCKS5 вместо HTTP</span><label class="switch"><input type="checkbox" id="n-socks" ${cfg.network.proxyIsSocks ? 'checked' : ''}><span class="switch-track"></span></label></div>
-        <div class="setting-row"><span>Интервал фоновой проверки (<span id="n-bg-val">${cfg.network.bgSyncMinutes}</span> мин)</span><input type="range" id="n-bg" min="2" max="30" value="${cfg.network.bgSyncMinutes}"></div>
+        <div class="setting-row"><span>Интервал фоновой проверки (<span id="n-bg-val" class="mono">${cfg.network.bgSyncMinutes}</span> мин)</span><input type="range" id="n-bg" min="2" max="30" value="${cfg.network.bgSyncMinutes}"></div>
       `;
       box.querySelectorAll('[data-rt]').forEach((b) => { b.onclick = () => { cfg.network.routeMode = b.dataset.rt; window.myschool.setProxy(cfg.network); saveCfg(); renderSettingsDetail(); }; });
       document.getElementById('n-host').onchange = (e) => { cfg.network.proxyHost = e.target.value.trim(); window.myschool.setProxy(cfg.network); saveCfg(); };
@@ -799,7 +1512,7 @@
     } else if (activeSettingsCat === 'watch') {
       box.innerHTML = `
         <h3>Смарт-часы Wear OS (вход по Wi-Fi в 1 клик)</h3>
-        <div class="muted" style="margin-bottom:12px;">Откройте <b>MySchool Watch</b> на часах (Xiaomi Watch 2 и др.) и нажмите «Вход по Wi-Fi». Убедитесь, что ПК и часы в одной сети Wi-Fi.</div>
+        <div class="muted" style="margin-bottom:12px;">Откройте <b>MySchool Watch</b> на часах Wear OS и нажмите «Вход по Wi-Fi». Убедитесь, что ПК и часы в одной сети Wi-Fi.</div>
         <div class="setting-row"><span>Автопоиск часов (порт 8788)</span><button id="w-discover" class="btn-secondary">Найти часы в Wi-Fi</button></div>
         <div class="setting-row"><span>IP-адрес часов</span><input id="w-ip" placeholder="192.168.0.74" /></div>
         <div class="setting-row"><span>4-значный PIN с экрана часов</span><input id="w-pin" maxlength="6" placeholder="0000" style="width:120px;" /></div>
@@ -841,25 +1554,27 @@
           <button id="c-export" class="btn-secondary">Скопировать JSON</button>
           <button id="c-import" class="btn-secondary">Применить JSON из поля</button>
           <button id="c-reset" class="btn-secondary">Сбросить настройки</button>
+          <button id="c-shortcuts" class="btn-secondary">Горячие клавиши (?)</button>
         </div>
-        <textarea id="c-json" rows="6" class="mono" placeholder="Вставьте JSON конфига..."></textarea>
-        <div class="muted">Горячие клавиши: Ctrl+K — быстрый поиск · 1–6 — переключение вкладок</div>
+        <textarea id="c-json" rows="7" class="mono" placeholder="Вставьте JSON конфига..."></textarea>
+        <div class="muted">Горячие клавиши: Ctrl+K — быстрый поиск · ? — справка клавиш · 1–6 — разделы · R — обновить</div>
       `;
       document.getElementById('c-json').value = JSON.stringify(cfg, null, 2);
       document.getElementById('c-export').onclick = () => { navigator.clipboard.writeText(JSON.stringify(cfg, null, 2)); openModal('Конфиг JSON', '<p>Скопировано в буфер обмена.</p>'); };
+      document.getElementById('c-shortcuts').onclick = () => openShortcutsModal();
       document.getElementById('c-import').onclick = () => {
         try {
           const parsed = JSON.parse(document.getElementById('c-json').value);
           cfg = mergeConfig(DEFAULT_CFG, parsed);
           window.myschool.setProxy(cfg.network);
-          saveCfg(); applyClasses(); syncWeatherLoop(); renderSettingsDetail(); renderLessons();
+          saveCfg(); applyClasses(); syncWeatherLoop(); renderSettingsDetail(); renderHome(); renderLessons(); renderSubjectsAndDates(); renderProfileAndBells();
           openModal('Конфиг применён', '<p>Настройки обновлены.</p>');
         } catch { openModal('Ошибка JSON', '<p>Проверьте корректность формата JSON.</p>'); }
       };
       document.getElementById('c-reset').onclick = () => {
         cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
         window.myschool.setProxy(cfg.network);
-        saveCfg(); applyClasses(); syncWeatherLoop(); renderSettingsDetail(); renderLessons();
+        saveCfg(); applyClasses(); syncWeatherLoop(); renderSettingsDetail(); renderHome(); renderLessons(); renderSubjectsAndDates(); renderProfileAndBells();
       };
     }
   }
@@ -867,6 +1582,7 @@
   function saveCfg() { window.myschool.writeStore('config', cfg); }
   function applyClasses() {
     document.body.classList.toggle('glass-on', Boolean(cfg.effects.liquidGlassEnabled));
+    document.body.classList.toggle('density-compact', cfg.density === 'compact');
     document.getElementById('sidebar-mascot-card').classList.toggle('hidden', !cfg.showMascot);
     document.querySelectorAll('#lessons-view-seg .seg-btn').forEach((x) => {
       x.classList.toggle('active', x.dataset.view === cfg.lessonsView);
@@ -903,13 +1619,31 @@
     }
     weatherCtx.clearRect(0, 0, weatherCanvas.width, weatherCanvas.height);
     const cap = Math.min(weatherDrops.length, cfg.weather.count || 48);
-    weatherCtx.fillStyle = cfg.weather.type === 'sakura' ? 'rgba(255,220,235,0.72)' : 'rgba(255,255,255,0.68)';
+    const sz = Math.max(0.4, Math.min(2.2, Number(cfg.weather.size) || 1.0));
+    const br = Math.max(0.15, Math.min(1.0, Number(cfg.weather.brightness) || 0.78));
+    weatherCtx.fillStyle = `rgba(255,255,255,${(br * 0.75).toFixed(2)})`;
     for (let i = 0; i < cap; i++) {
       const d = weatherDrops[i];
       d.y = (d.y + d.vy * (cfg.weather.speed || 1) * (cfg.weather.type === 'rain' ? 3 : 1)) % 1.02;
+      if (cfg.weather.type === 'sakura') {
+        d.x = (d.x + Math.sin(d.y * 8 + i) * 0.0005 + 1) % 1;
+      }
       const x = d.x * weatherCanvas.width, y = d.y * weatherCanvas.height;
-      if (cfg.weather.type === 'rain') weatherCtx.fillRect(x, y, 1.2, 13);
-      else { weatherCtx.beginPath(); weatherCtx.arc(x, y, 2.2, 0, Math.PI * 2); weatherCtx.fill(); }
+      if (cfg.weather.type === 'rain') {
+        weatherCtx.fillRect(x, y, 1.2 * sz, 13 * sz);
+      } else if (cfg.weather.type === 'sakura') {
+        weatherCtx.save();
+        weatherCtx.translate(x, y);
+        weatherCtx.rotate(d.y * 6 + i);
+        weatherCtx.beginPath();
+        weatherCtx.ellipse(0, 0, 3.2 * sz, 1.4 * sz, 0, 0, Math.PI * 2);
+        weatherCtx.fill();
+        weatherCtx.restore();
+      } else {
+        weatherCtx.beginPath();
+        weatherCtx.arc(x, y, 2.0 * sz, 0, Math.PI * 2);
+        weatherCtx.fill();
+      }
     }
     weatherRaf = requestAnimationFrame(tickWeather);
   }
@@ -924,24 +1658,44 @@
     syncWeatherLoop();
   }
 
+  async function refreshDataInPlace() {
+    if (!sessionAuth || syncInFlight) return;
+    syncInFlight = true;
+    const label = document.getElementById('sync-status');
+    const prevText = label ? label.textContent : '';
+    if (label) label.textContent = '...';
+    try {
+      const fresh = sessionAuth.demo
+        ? window.MySchoolAPI.buildDemoData()
+        : await window.MySchoolAPI.fetchLiveData(sessionAuth, { data: storeData });
+      if (!sessionAuth.demo && fresh.marks.length > storeData.marks.length) {
+        window.myschool.notify('Новые оценки', `Получено оценок: ${fresh.marks.length - storeData.marks.length}`);
+      }
+      storeData = fresh;
+      fetchedWeekKeys.clear();
+      await window.myschool.writeStore('cache', storeData);
+      document.getElementById('offline-badge').classList.add('hidden');
+      renderHome();
+      renderWeekBar();
+      renderLessons();
+      renderHomeworks();
+      renderSubjectsAndDates();
+      renderProfileAndBells();
+      const now = new Date();
+      if (label) label.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    } catch {
+      document.getElementById('offline-badge').classList.remove('hidden');
+      if (label) label.textContent = prevText;
+    } finally {
+      syncInFlight = false;
+    }
+  }
+
   function restartBgSync() {
     if (bgTimer) clearInterval(bgTimer);
     if (!sessionAuth || sessionAuth.demo) return;
     const ms = Math.max(2, cfg.network.bgSyncMinutes || 5) * 60000;
-    bgTimer = setInterval(async () => {
-      try {
-        const fresh = await window.MySchoolAPI.fetchLiveData(sessionAuth, { data: storeData });
-        if (fresh.marks.length > storeData.marks.length) {
-          window.myschool.notify('Новые оценки', `Получено оценок: ${fresh.marks.length - storeData.marks.length}`);
-        }
-        storeData = fresh;
-        await window.myschool.writeStore('cache', storeData);
-        document.getElementById('offline-badge').classList.add('hidden');
-        renderHome(); renderLessons(); renderHomeworks(); renderSubjectsAndDates();
-        const now = new Date();
-        document.getElementById('sync-status').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      } catch {}
-    }, ms);
+    bgTimer = setInterval(refreshDataInPlace, ms);
   }
 
   function openCmdPalette() {
@@ -957,8 +1711,17 @@
     const box = document.getElementById('cmd-results');
     const s = q.trim().toLowerCase();
     const hits = [];
-    [['home', 'Главная'], ['lessons', 'Уроки'], ['homeworks', 'Задания'], ['marks', 'Оценки 3D'], ['focus', 'Фокус и профиль'], ['settings', 'Настройки']].forEach(([tab, name]) => {
+    [['home', 'Главная'], ['lessons', 'Уроки'], ['homeworks', 'Задания'], ['marks', 'Оценки 3D'], ['focus', 'Фокус и визиты'], ['settings', 'Настройки']].forEach(([tab, name]) => {
       if (!s || name.toLowerCase().includes(s)) hits.push({ title: name, meta: 'Раздел', run: () => switchTab(tab) });
+    });
+    const quickActions = [
+      { title: 'Экспорт расписания недели (.ics)', meta: 'Команда', run: () => handleExportIcs(null) },
+      { title: 'Итоги и сравнение периодов', meta: 'Оценки', run: () => { switchTab('marks'); document.querySelector('.marks-subtab[data-sub="finals"]').click(); } },
+      { title: 'Горячие клавиши (?)', meta: 'Справка', run: () => openShortcutsModal() },
+      { title: 'Обновить данные дневника', meta: 'Синхронизация', run: () => refreshDataInPlace() }
+    ];
+    quickActions.forEach((a) => {
+      if (!s || a.title.toLowerCase().includes(s) || a.meta.toLowerCase().includes(s)) hits.push(a);
     });
     storeData.homeworks.forEach((h) => {
       if (!s || h.subjectName.toLowerCase().includes(s) || (h.homework || '').toLowerCase().includes(s)) {
@@ -967,7 +1730,7 @@
     });
     storeData.subjectMarks.forEach((sm) => {
       if (!s || sm.subjectName.toLowerCase().includes(s)) {
-        hits.push({ title: sm.subjectName, meta: `Средний балл: ${sm.avg}`, run: () => { switchTab('marks'); document.querySelector('.marks-subtab[data-sub="subjects"]').click(); } });
+        hits.push({ title: sm.subjectName, meta: `Средний балл: ${Number(sm.avg || 0).toFixed(2)}`, run: () => { switchTab('marks'); document.querySelector('.marks-subtab[data-sub="subjects"]').click(); } });
       }
     });
     box.innerHTML = '';
@@ -982,6 +1745,7 @@
 
   async function enterApp(auth) {
     sessionAuth = auth;
+    fetchedWeekKeys.clear();
     await window.myschool.writeStore('auth', auth);
     showView('view-loading');
     let dots = 0;
@@ -1024,6 +1788,7 @@
     renderSubjectsAndDates();
     renderProfileAndBells();
     renderSettingsDetail();
+    updateClocks();
     restartBgSync();
 
     if (!solarHandle) {
@@ -1037,14 +1802,25 @@
           dr.classList.remove('hidden');
           document.getElementById('solar-drawer-title').textContent = planet.name;
           document.getElementById('solar-drawer-body').innerHTML = mark
-            ? `<p><strong>${escapeHtml(mark.subjectName)}</strong></p><p>Оценка: <strong>${escapeHtml(mark.value)}</strong> (×${Number(mark.weight) || 1})</p><p class="muted">${escapeHtml(mark.comment || '')}</p>`
+            ? `<p><strong>${escapeHtml(mark.subjectName)}</strong></p><p>Оценка: <strong class="mono">${escapeHtml(mark.value)}</strong> (×${Number(mark.weight) || 1})</p><p class="muted">${escapeHtml(mark.comment || '')}${mark.date ? ' · ' + escapeHtml(mark.date) : ''}</p>`
             : '<p class="muted">Оценок за этот период на планете нет</p>';
         }
       );
+      document.getElementById('solar-pause').onclick = (e) => {
+        const paused = solarHandle.togglePause();
+        e.currentTarget.textContent = paused ? 'Старт' : 'Пауза';
+        e.currentTarget.classList.toggle('active', paused);
+      };
+      document.getElementById('solar-mono').onclick = (e) => {
+        const mono = solarHandle.toggleMono();
+        e.currentTarget.classList.toggle('active', mono);
+      };
       document.getElementById('solar-zoom-in').onclick = () => solarHandle.zoomIn();
       document.getElementById('solar-zoom-out').onclick = () => solarHandle.zoomOut();
       document.getElementById('solar-reset').onclick = () => {
         solarHandle.reset();
+        const pauseBtn = document.getElementById('solar-pause');
+        if (pauseBtn) { pauseBtn.textContent = 'Пауза'; pauseBtn.classList.remove('active'); }
         document.querySelectorAll('.solar-time-btn').forEach((x) => x.classList.toggle('active', x.dataset.days === '0'));
       };
       document.querySelectorAll('.solar-time-btn').forEach((b) => {
@@ -1063,13 +1839,15 @@
   document.getElementById('btn-min').onclick = () => window.myschool.minimize();
   document.getElementById('btn-max').onclick = () => window.myschool.maximize();
   document.getElementById('btn-close').onclick = () => window.myschool.close();
+  document.getElementById('btn-shortcuts').onclick = () => openShortcutsModal();
   document.getElementById('btn-sync').onclick = () => {
-    if (sessionAuth && document.getElementById('view-main').classList.contains('active')) enterApp(sessionAuth);
+    if (sessionAuth && document.getElementById('view-main').classList.contains('active')) refreshDataInPlace();
   };
   document.getElementById('btn-logout').onclick = async () => {
     sessionAuth = null;
     if (bgTimer) clearInterval(bgTimer);
-    storeData = { profile: {}, lessons: [], homeworks: [], marks: [], subjectMarks: [], holidays: [] };
+    fetchedWeekKeys.clear();
+    storeData = { profile: {}, lessons: [], homeworks: [], marks: [], subjectMarks: [], visits: [], ranking: null, mealBalance: null, loadedRange: null, holidays: [] };
     selectedLessonId = null;
     focusRunning = false;
     focusRemainingSec = focusPresetMin * 60;
@@ -1131,9 +1909,23 @@
   document.querySelectorAll('.nav-item[data-tab]').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
   document.querySelectorAll('[data-jump]').forEach((el) => { el.onclick = () => switchTab(el.dataset.jump); });
 
-  document.getElementById('week-prev').onclick = () => { selectedDate = new Date(selectedDate.getTime() - 7 * 86400000); renderWeekBar(); renderLessons(); };
-  document.getElementById('week-next').onclick = () => { selectedDate = new Date(selectedDate.getTime() + 7 * 86400000); renderWeekBar(); renderLessons(); };
-  document.getElementById('week-today').onclick = () => { selectedDate = new Date(); renderWeekBar(); renderLessons(); };
+  document.getElementById('week-prev').onclick = () => {
+    selectedDate = new Date(selectedDate.getTime() - 7 * 86400000);
+    renderWeekBar();
+    renderLessons();
+    ensureWeekLoaded(selectedDate);
+  };
+  document.getElementById('week-next').onclick = () => {
+    selectedDate = new Date(selectedDate.getTime() + 7 * 86400000);
+    renderWeekBar();
+    renderLessons();
+    ensureWeekLoaded(selectedDate);
+  };
+  document.getElementById('week-today').onclick = () => {
+    selectedDate = new Date();
+    renderWeekBar();
+    renderLessons();
+  };
   document.getElementById('btn-copy-day').onclick = async () => {
     const key = window.MySchoolAPI.isoDay(selectedDate);
     const dayLessons = storeData.lessons.filter((l) => lessonDayKey(l.start) === key);
@@ -1147,6 +1939,9 @@
     btn.textContent = 'Скопировано';
     setTimeout(() => { btn.textContent = prev; }, 1200);
   };
+  document.getElementById('btn-export-ics').onclick = (e) => handleExportIcs(e.currentTarget);
+  document.getElementById('btn-profile-ics').onclick = (e) => handleExportIcs(e.currentTarget);
+
   document.getElementById('btn-copy-hw').onclick = async () => {
     const active = storeData.homeworks.filter((h) => !h.isDone);
     const text = active.length
@@ -1182,6 +1977,8 @@
       document.querySelectorAll('.marks-subpane').forEach((p) => p.classList.remove('active'));
       b.classList.add('active');
       document.getElementById(`marks-sub-${b.dataset.sub}`).classList.add('active');
+      if (b.dataset.sub === 'subjects') renderMarksDynamicsChart();
+      if (b.dataset.sub === 'finals') renderFinalsSubtab();
       syncSolarActive();
     };
   });
@@ -1194,15 +1991,16 @@
     };
   });
 
-  // Focus controls
+  // Focus & Bell Presets controls
   document.getElementById('btn-open-focus').onclick = () => switchTab('focus');
   document.getElementById('btn-focus-mini').onclick = () => switchTab('focus');
-  document.getElementById('focus-toggle').onclick = () => {
+  const toggleFocusTimer = () => {
     if (focusRemainingSec === 0) focusRemainingSec = focusPresetMin * 60;
     focusRunning = !focusRunning;
     document.getElementById('focus-toggle').textContent = focusRunning ? 'Пауза' : 'Старт';
     updateClocks();
   };
+  document.getElementById('focus-toggle').onclick = toggleFocusTimer;
   document.getElementById('focus-reset').onclick = () => {
     focusRunning = false;
     focusRemainingSec = focusPresetMin * 60;
@@ -1232,6 +2030,20 @@
     updateClocks();
   };
 
+  document.querySelectorAll('.bell-preset-btn').forEach((b) => {
+    b.onclick = () => {
+      const presetId = b.dataset.preset;
+      const preset = BELL_PRESETS[presetId];
+      if (!preset) return;
+      cfg.bellPreset = presetId;
+      bells = JSON.parse(JSON.stringify(preset.bells));
+      saveCfg();
+      window.myschool.writeStore('bells', bells);
+      renderProfileAndBells();
+      updateClocks();
+    };
+  });
+
   document.getElementById('bells-save').onclick = () => {
     const starts = document.querySelectorAll('.bell-start');
     const ends = document.querySelectorAll('.bell-end');
@@ -1247,7 +2059,11 @@
       nextBells.push({ num: bells[i].num, start: s, end: e });
     }
     bells = nextBells;
+    cfg.bellPreset = 'CUSTOM';
+    saveCfg();
     window.myschool.writeStore('bells', bells);
+    renderProfileAndBells();
+    updateClocks();
     openModal('Звонки сохранены', '<p>Расписание звонков обновлено.</p>');
   };
 
@@ -1258,6 +2074,9 @@
       clearTimeout(lessonsResizeTimer);
       lessonsResizeTimer = setTimeout(renderLessons, 100);
     }
+    if (document.getElementById('tab-marks').classList.contains('active') && document.getElementById('marks-sub-subjects').classList.contains('active')) {
+      renderMarksDynamicsChart();
+    }
   });
   document.getElementById('btn-cmd-palette').onclick = () => {
     if (document.getElementById('view-main').classList.contains('active')) openCmdPalette();
@@ -1266,6 +2085,9 @@
   document.getElementById('cmd-palette').onclick = (e) => { if (e.target.id === 'cmd-palette') closeCmdPalette(); };
   window.addEventListener('keydown', (e) => {
     const isMain = document.getElementById('view-main').classList.contains('active');
+    const ae = document.activeElement;
+    const isTyping = Boolean(ae && (['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName) || ae.isContentEditable));
+
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       if (!isMain) return;
       e.preventDefault();
@@ -1278,10 +2100,31 @@
       document.getElementById('solar-drawer').classList.add('hidden');
       return;
     }
-    if (!e.ctrlKey && !e.altKey && !e.metaKey && (!document.activeElement || !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName))) {
-      const map = { '1': 'home', '2': 'lessons', '3': 'homeworks', '4': 'marks', '5': 'focus', '6': 'settings' };
-      if (map[e.key] && isMain) switchTab(map[e.key]);
+    if (isTyping || e.ctrlKey || e.altKey || e.metaKey || !isMain) return;
+
+    if (e.key === '?') {
+      e.preventDefault();
+      openShortcutsModal();
+      return;
     }
+    const lower = e.key.toLowerCase();
+    if (lower === 'r') {
+      e.preventDefault();
+      refreshDataInPlace();
+      return;
+    }
+    if (document.getElementById('tab-lessons').classList.contains('active')) {
+      if (e.key === '[') { document.getElementById('week-prev').click(); return; }
+      if (e.key === ']') { document.getElementById('week-next').click(); return; }
+      if (lower === 't') { document.getElementById('week-today').click(); return; }
+    }
+    if (document.getElementById('tab-focus').classList.contains('active') && e.code === 'Space') {
+      e.preventDefault();
+      toggleFocusTimer();
+      return;
+    }
+    const map = { '1': 'home', '2': 'lessons', '3': 'homeworks', '4': 'marks', '5': 'focus', '6': 'settings' };
+    if (map[e.key]) switchTab(map[e.key]);
   });
 
   (async function init() {

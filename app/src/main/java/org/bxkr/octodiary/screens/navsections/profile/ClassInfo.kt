@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.watch.watchRotaryLazyScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -125,9 +128,10 @@ fun ClassInfo() {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
+                                val currentClassName = currentChildOrNull()?.className ?: "—"
                                 Text(
                                     stringResource(
-                                        R.string.class_t, profile.children[currentProfile].className
+                                        R.string.class_t, currentClassName
                                     ), style = MaterialTheme.typography.titleMedium
                                 )
                                 Text(
@@ -158,8 +162,13 @@ fun ClassInfo() {
                                 )
                             }
                         }
+                        val classListState = rememberLazyListState()
+                        val classMetrics = LocalAdaptiveMetrics.current
                         LazyColumn(
-                            Modifier.clip(MaterialTheme.shapes.large),
+                            state = classListState,
+                            modifier = Modifier
+                                .then(if (classMetrics.isWatch) Modifier.watchRotaryLazyScroll(classListState) else Modifier)
+                                .clip(MaterialTheme.shapes.large),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             items(classMembers.sortedBy { it.fio }) {
@@ -378,8 +387,11 @@ private fun assignPersonId(
     cachePrefs: CachePrefs,
     onUpdated: () -> Unit,
 ) {
-    val classMember =
-        DataService.classMembers.first { it.studentId == studentId }.copy(personId = personId)
+    val existing = DataService.classMembers.firstOrNull { it.studentId == studentId } ?: run {
+        onUpdated()
+        return
+    }
+    val classMember = existing.copy(personId = personId)
     val newClassMembers =
         DataService.classMembers.filter { it.studentId != studentId } + listOf(classMember)
     val assignments = newClassMembers

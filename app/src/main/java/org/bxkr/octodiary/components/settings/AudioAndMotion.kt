@@ -28,16 +28,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.bxkr.octodiary.CustomizationPrefs
 import org.bxkr.octodiary.FeaturePrefs
 import org.bxkr.octodiary.LocalActivity
 import org.bxkr.octodiary.R
 import org.bxkr.octodiary.audio.OrganicSoundEngine
 import org.bxkr.octodiary.components.SwitchPreference
-import org.bxkr.octodiary.components.showOnboardingGuideLive
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
 import org.bxkr.octodiary.save
-import org.bxkr.octodiary.ui.cosmic.LiquidGlassButton
 import org.bxkr.octodiary.ui.cosmic.LiquidGlassCard
 import org.bxkr.octodiary.ui.cosmic.OrganicAppear
 import org.bxkr.octodiary.ui.cosmic.PREF_COSMIC_INTENSITY
@@ -49,6 +48,7 @@ fun AudioAndMotion() {
     val activity = LocalActivity.current
     val glow = LocalAmoledGlow.current
     val featureConfig by FeaturePrefs.state(activity).collectAsState()
+    val custom by CustomizationPrefs.state(activity).collectAsState()
 
     val hapticsEnabled = remember {
         mutableStateOf(
@@ -67,7 +67,7 @@ fun AudioAndMotion() {
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        SectionHeader("Сенсоры и физика")
+        SectionHeader("Тактильный отклик и контраст")
 
         SwitchPreference(
             title = stringResource(R.string.cosmic_haptics_title),
@@ -76,30 +76,6 @@ fun AudioAndMotion() {
         ) { enabled ->
             hapticsEnabled.value = enabled
             activity.mainPrefs.save(OrganicSoundEngine.PREF_HAPTICS_ENABLED to enabled)
-        }
-
-        FeatureToggleRow(
-            title = "Гироскоп (3D-параллакс)",
-            description = "Наклон телефона сдвигает глубину планет, звёзд и кабеля",
-            checked = featureConfig.gyroscopeEnabled
-        ) { enabled ->
-            FeaturePrefs.update(activity) { it.copy(gyroscopeEnabled = enabled) }
-        }
-
-        FeatureToggleRow(
-            title = "Резиновое перетягивание",
-            description = "Разная тяжесть оттяжки для Солнца, планет, узлов уроков и звёзд",
-            checked = featureConfig.rubberPhysicsEnabled
-        ) { enabled ->
-            FeaturePrefs.update(activity) { it.copy(rubberPhysicsEnabled = enabled) }
-        }
-
-        FeatureToggleRow(
-            title = "Интерактивные эффекты фона",
-            description = "Волны воды в уроках, чёрная дыра в оценках и нити созвездий в ДЗ",
-            checked = featureConfig.interactiveEffectsEnabled
-        ) { enabled ->
-            FeaturePrefs.update(activity) { it.copy(interactiveEffectsEnabled = enabled) }
         }
 
         OrganicAppear(visible = true, index = 1) {
@@ -153,7 +129,7 @@ fun AudioAndMotion() {
 
         FeatureToggleRow(
             title = "Вкладка «Задания»",
-            description = "Звёздное небо домашних заданий",
+            description = "Список и созвездия домашних заданий",
             checked = featureConfig.showTabHomeworks
         ) { enabled ->
             FeaturePrefs.update(activity) { it.copy(showTabHomeworks = enabled) }
@@ -161,7 +137,7 @@ fun AudioAndMotion() {
 
         FeatureToggleRow(
             title = "Вкладка «Дашборд»",
-            description = "Сводка дня, сфера и быстрые виджеты",
+            description = "Сводка дня, радар четверти и контрольные",
             checked = featureConfig.showTabDashboard
         ) { enabled ->
             FeaturePrefs.update(activity) { it.copy(showTabDashboard = enabled) }
@@ -169,7 +145,7 @@ fun AudioAndMotion() {
 
         FeatureToggleRow(
             title = "Вкладка «Оценки»",
-            description = "Солнечная система и предметы триместра",
+            description = "Предметы, лента, итоги и калькулятор балла",
             checked = featureConfig.showTabMarks
         ) { enabled ->
             FeaturePrefs.update(activity) { it.copy(showTabMarks = enabled) }
@@ -178,27 +154,36 @@ fun AudioAndMotion() {
         SectionHeader("Модули Дашборда и Профиля")
 
         FeatureToggleRow(
-            title = "Интерактивная водная сфера",
-            description = "Карточка с волной на Дашборде",
-            checked = featureConfig.showModuleOrbCard
+            title = "Радар четверти",
+            description = "Предметы на грани повышения и зоны риска",
+            checked = custom.showGradeRadar
         ) { enabled ->
-            FeaturePrefs.update(activity) { it.copy(showModuleOrbCard = enabled) }
+            CustomizationPrefs.update(activity) { it.copy(showGradeRadar = enabled) }
+        }
+
+        FeatureToggleRow(
+            title = "Контрольные и тесты",
+            description = "Ближайшие контрольные, ВПР и проверочные на Дашборде",
+            checked = custom.showUpcomingTestsCard
+        ) { enabled ->
+            CustomizationPrefs.update(activity) { it.copy(showUpcomingTestsCard = enabled) }
+        }
+
+        FeatureToggleRow(
+            title = "Посещаемость и турникеты",
+            description = "Вход/выход по турникетам и журнал пропущенных уроков",
+            checked = custom.showAttendanceCard && featureConfig.showModuleVisits
+        ) { enabled ->
+            CustomizationPrefs.update(activity) { it.copy(showAttendanceCard = enabled) }
+            FeaturePrefs.update(activity) { it.copy(showModuleVisits = enabled) }
         }
 
         FeatureToggleRow(
             title = "Рейтинг в классе",
-            description = "Позиция в классе на Дашборде",
+            description = "Позиция в классе на Дашборде и в Профиле",
             checked = featureConfig.showModuleRating
         ) { enabled ->
             FeaturePrefs.update(activity) { it.copy(showModuleRating = enabled) }
-        }
-
-        FeatureToggleRow(
-            title = "Посещения (турникеты)",
-            description = "Время входа и выхода из школы",
-            checked = featureConfig.showModuleVisits
-        ) { enabled ->
-            FeaturePrefs.update(activity) { it.copy(showModuleVisits = enabled) }
         }
 
         FeatureToggleRow(
@@ -219,23 +204,11 @@ fun AudioAndMotion() {
 
         FeatureToggleRow(
             title = "Каникулы и периоды",
-            description = "Карточка ближайших каникул",
+            description = "Карточка ближайших каникул и расписание периодов",
             checked = featureConfig.showModuleHolidays
         ) { enabled ->
             FeaturePrefs.update(activity) { it.copy(showModuleHolidays = enabled) }
         }
-
-        SectionHeader("Обучение")
-
-        LiquidGlassButton(
-            text = "Показать гайд заново",
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            onClick = {
-                showOnboardingGuideLive.value = true
-            }
-        )
     }
 }
 

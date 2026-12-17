@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics
+import org.bxkr.octodiary.watch.watchRotaryScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +43,14 @@ import org.bxkr.octodiary.ui.theme.amoled.LocalAmoledGlow
 @Composable
 fun ProfileChooser() {
     val glow = LocalAmoledGlow.current
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
+    val metrics = LocalAdaptiveMetrics.current
+    val scroll = rememberScrollState()
+    Column(
+        Modifier
+            .then(if (metrics.isWatch) Modifier.watchRotaryScroll(scroll) else Modifier)
+            .verticalScroll(scroll)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
+    ) {
         KineticLetterText(
             text = stringResource(id = R.string.choose_context_profile),
             modifier = Modifier.padding(bottom = 14.dp),
