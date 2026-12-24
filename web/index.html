@@ -322,16 +322,21 @@
       <div class="auth-block">
         <div class="auth-block-head">
           <span class="card-label">Способ 1. Вход в 1 клик через закладку</span>
-          <span class="subtle-text">Удобнее всего для ПК</span>
+          <span class="subtle-text">Ctrl+Shift+B — показать панель</span>
         </div>
-        <p class="auth-desc">Перетащите кнопку ниже на панель закладок браузера. Затем откройте официальный сайт дневника, войдите через Госуслуги и нажмите эту закладку.</p>
+        <ol class="auth-steps">
+          <li><strong>Перетащите</strong> (не нажимайте) чип ниже на панель закладок браузера.</li>
+          <li>Откройте официальный дневник и войдите через Госуслуги.</li>
+          <li>На открытой странице дневника нажмите сохранённую закладку — вас сразу вернёт сюда.</li>
+        </ol>
         <div class="bookmarklet-row">
-          <a id="bookmarklet-link" class="bookmarklet-pill" href="#" draggable="true" title="Перетащите на панель закладок">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /></svg>
-            <span>Войти в Мою Школу</span>
+          <a id="bookmarklet-link" class="bookmarklet-pill" href="#" draggable="true" title="Перетащите на панель закладок (Ctrl+Shift+B)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="6" r="1.2" fill="currentColor"/><circle cx="15" cy="6" r="1.2" fill="currentColor"/><circle cx="9" cy="12" r="1.2" fill="currentColor"/><circle cx="15" cy="12" r="1.2" fill="currentColor"/><circle cx="9" cy="18" r="1.2" fill="currentColor"/><circle cx="15" cy="18" r="1.2" fill="currentColor"/></svg>
+            <span>Перетащите на закладки: Моя Школа</span>
           </a>
           <button id="btn-open-portal" class="chip-btn" type="button">Открыть портал</button>
         </div>
+        <p id="bookmarklet-click-hint" class="subtle-text bookmarklet-hint hidden">Не нажимайте здесь — зажмите кнопку мышью и перетащите на панель закладок (Ctrl+Shift+B), а нажимайте её уже на сайте дневника.</p>
       </div>
 
       <div class="auth-block">
@@ -339,8 +344,9 @@
           <span class="card-label">Способ 2. Вставить токен вручную</span>
           <button id="btn-copy-console" class="text-btn" type="button">Скопировать команду для F12</button>
         </div>
+        <p class="auth-desc">Можно вставить JWT (eyJ...), строку с Bearer, JSON или ссылку с токеном.</p>
         <div class="token-row">
-          <input id="auth-token-input" class="text-input mono" type="password" autocomplete="off" placeholder="eyJhbGciOi..." aria-label="Токен доступа" />
+          <input id="auth-token-input" class="text-input mono" type="password" autocomplete="off" placeholder="Вставьте JWT-токен (eyJ...)" aria-label="Токен доступа" />
           <button id="btn-auth-submit" class="btn-primary" type="button">Войти</button>
         </div>
         <p id="auth-error" class="error-line hidden"></p>

@@ -338,7 +338,7 @@
     const link = document.getElementById('bookmarklet-link');
     if (!link) return;
     const appOrigin = window.location.href.split('#')[0].split('?')[0];
-    const code = `(function(){var m=document.cookie.match(/(?:aupd_token|auth_token|access_token)=([^;]+)/);var t=m?decodeURIComponent(m[1]):'';if(!t){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i),v=localStorage.getItem(k)||'';if(v.indexOf('eyJ')===0&&v.split('.').length===3){t=v;break;}if(v.indexOf('eyJ')!==-1){var j=v.match(/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/);if(j){t=j[0];break;}}}}catch(e){}}if(!t){alert('Сначала войдите в дневник, затем нажмите закладку ещё раз.');return;}var d=location.hostname.indexOf('mosreg')!==-1?'mosreg':'mes';location.href=${JSON.stringify(appOrigin)}+'#auth='+btoa(JSON.stringify({diary:d,token:t})).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');})();`;
+    const code = `(function(){var h=location.hostname;if(h.indexOf('mosreg.ru')===-1&&h.indexOf('mos.ru')===-1){alert('Откройте сначала myschool.mosreg.ru или school.mos.ru, войдите через Госуслуги, а затем нажмите эту закладку.');return;}var jwtRe=/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/;var m=document.cookie.match(/(?:aupd_token|auth_token|access_token)=([^;]+)/);var t=m?decodeURIComponent(m[1]):'';if(!t){var cm=document.cookie.match(jwtRe);if(cm)t=cm[0];}function scan(st){if(t||!st)return;try{for(var i=0;i<st.length;i++){var v=st.getItem(st.key(i))||'';var j=v.match(jwtRe);if(j){t=j[0];return;}}}catch(e){}}scan(window.localStorage);scan(window.sessionStorage);if(!t){alert('Токен не найден. Убедитесь, что вы вошли в аккаунт на странице дневника, и нажмите закладку ещё раз.');return;}var d=h.indexOf('mosreg')!==-1?'mosreg':'mes';location.href=${JSON.stringify(appOrigin)}+'#auth='+btoa(JSON.stringify({diary:d,token:t})).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');})();`;
     link.setAttribute('href', `javascript:${encodeURIComponent(code)}`);
   }
 
@@ -365,6 +365,7 @@
 
   function openAuthModal() {
     document.getElementById('auth-error').classList.add('hidden');
+    document.getElementById('bookmarklet-click-hint').classList.add('hidden');
     document.getElementById('auth-token-input').value = '';
     updateBookmarkletHref();
     document.getElementById('auth-modal').classList.remove('hidden');
@@ -1290,11 +1291,16 @@
         document.querySelectorAll('#auth-platform-seg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
       };
     });
+    document.getElementById('bookmarklet-link').onclick = (e) => {
+      e.preventDefault();
+      document.getElementById('bookmarklet-click-hint').classList.remove('hidden');
+      toast('Перетащите чип на панель закладок (Ctrl+Shift+B)');
+    };
     document.getElementById('btn-open-portal').onclick = () => {
       window.open(authDiaryChoice === 'mes' ? 'https://school.mos.ru/' : 'https://myschool.mosreg.ru/', '_blank', 'noopener,noreferrer');
     };
     document.getElementById('btn-copy-console').onclick = async () => {
-      const snippet = `copy((document.cookie.match(/(?:aupd_token|auth_token|access_token)=([^;]+)/)||[])[1]||'')`;
+      const snippet = `(()=>{const re=/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/;let t=((document.cookie.match(/(?:aupd_token|auth_token|access_token)=([^;]+)/)||[])[1]||'');if(t)t=decodeURIComponent(t);if(!t)t=(document.cookie.match(re)||[])[0]||'';for(const st of [localStorage,sessionStorage]){if(t)break;try{for(let i=0;i<st.length;i++){const m=(st.getItem(st.key(i))||'').match(re);if(m){t=m[0];break;}}}catch{}}console.log(t||'ТОКЕН НЕ НАЙДЕН');if(t&&typeof copy==='function')copy(t);})();`;
       try {
         await navigator.clipboard.writeText(snippet);
         toast('Команда скопирована — вставьте её в консоль (F12)');
@@ -1303,11 +1309,12 @@
       }
     };
     document.getElementById('btn-auth-submit').onclick = async () => {
-      const raw = document.getElementById('auth-token-input').value;
-      const clean = API.sanitizeToken(raw);
+      const raw = String(document.getElementById('auth-token-input').value || '').trim();
+      const jwtMatch = raw.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+      const clean = jwtMatch ? jwtMatch[0] : API.sanitizeToken(raw);
       const errEl = document.getElementById('auth-error');
       if (!clean || clean.split('.').length < 3) {
-        errEl.textContent = 'Похоже, это не JWT-токен. Нужна строка формата eyJ... с двумя точками.';
+        errEl.textContent = 'Токен не распознан. Вставьте JWT вида eyJ... (с двумя точками), JSON или ссылку с токеном.';
         errEl.classList.remove('hidden');
         return;
       }

@@ -1708,22 +1708,54 @@ body.cursor-active .cursor-light {
   flex-wrap: wrap;
 }
 
+.auth-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+.auth-steps strong {
+  color: var(--ink-primary);
+  font-weight: 500;
+}
+
 .bookmarklet-pill {
   height: 36px;
-  padding: 0 16px;
+  padding: 0 14px;
   border-radius: var(--radius-pill);
-  background: var(--ink-primary);
-  color: #090A0D;
+  border: 1px dashed var(--border-strong);
+  background: rgba(236, 238, 242, 0.05);
+  color: var(--ink-primary);
   text-decoration: none;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   cursor: grab;
-  transition: transform var(--dur-press) var(--ease-silk), opacity var(--dur-hover) var(--ease-silk);
+  user-select: none;
+  transition: transform var(--dur-press) var(--ease-silk), background var(--dur-hover) var(--ease-silk), border-color var(--dur-hover) var(--ease-silk);
+}
+@media (hover: hover) and (pointer: fine) {
+  .bookmarklet-pill:hover {
+    background: rgba(236, 238, 242, 0.1);
+    border-color: rgba(236, 238, 242, 0.48);
+  }
 }
 .bookmarklet-pill:active { cursor: grabbing; transform: scale(0.97); }
+
+.bookmarklet-hint {
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(236, 238, 242, 0.14);
+  background: rgba(236, 238, 242, 0.045);
+  color: var(--ink-primary);
+  line-height: 1.45;
+}
 
 .token-row {
   display: flex;
