@@ -141,6 +141,7 @@ object LocalNotesStore {
     private const val KEY_GDZ_AUTHORS = "gdz_authors_v1"
     private const val KEY_GDZ_BOOK_PATHS = "gdz_book_paths_v2"
     private const val KEY_GDZ_BOOK_TITLES = "gdz_book_titles_v2"
+    private const val KEY_RANKING_ALIASES = "ranking_aliases_v1"
     private val gson = Gson()
 
     private val _bellsVersion = MutableStateFlow(0)
@@ -148,6 +149,9 @@ object LocalNotesStore {
 
     private val _gdzVersion = MutableStateFlow(0)
     val gdzVersion: StateFlow<Int> = _gdzVersion.asStateFlow()
+
+    private val _rankingVersion = MutableStateFlow(0)
+    val rankingVersion: StateFlow<Int> = _rankingVersion.asStateFlow()
 
     fun defaultBells(): List<BellSlot> = presetBells(BellPreset.STANDARD_830)
 
@@ -367,5 +371,24 @@ object LocalNotesStore {
             .remove(KEY_GDZ_BOOK_TITLES)
             .apply()
         _gdzVersion.value += 1
+    }
+
+    fun loadRankingAliases(context: Context): Map<String, String> =
+        loadStringMap(context, KEY_RANKING_ALIASES)
+
+    fun getRankingAlias(context: Context, personId: String): String? {
+        val key = personId.trim().lowercase()
+        if (key.isEmpty()) return null
+        return loadStringMap(context, KEY_RANKING_ALIASES)[key]?.takeIf { it.isNotBlank() }
+    }
+
+    fun setRankingAlias(context: Context, personId: String, displayName: String?) {
+        val key = personId.trim().lowercase()
+        if (key.isEmpty()) return
+        val updated = loadStringMap(context, KEY_RANKING_ALIASES).toMutableMap()
+        val clean = displayName?.trim().orEmpty()
+        if (clean.isEmpty()) updated.remove(key) else updated[key] = clean.take(64)
+        prefs(context).edit().putString(KEY_RANKING_ALIASES, gson.toJson(updated)).apply()
+        _rankingVersion.value += 1
     }
 }

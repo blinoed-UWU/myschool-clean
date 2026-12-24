@@ -1402,6 +1402,157 @@ class CoreLogicTest {
         }
     }
 
+    @Test
+    fun computeSmartHomeworkDayIndex_picksTodayUntilFinishedThenTomorrow() {
+        val today = "2026-12-22".parseFromDayOrNull()!!
+        val days = listOf("2026-12-21", "2026-12-22", "2026-12-23")
+        val lesson = com.google.gson.Gson().fromJson(
+            """{"cancelled":false,"start_at":"2026-12-22T08:30:00","finish_at":"2026-12-22T14:00:00","subject_name":"Алгебра"}""",
+            org.bxkr.octodiary.models.events.Event::class.java
+        )
+        val calInProgress = java.util.Calendar.getInstance().apply {
+            time = today
+            set(java.util.Calendar.HOUR_OF_DAY, 11)
+            set(java.util.Calendar.MINUTE, 0)
+        }
+        val (idxInProg, switchedInProg) = org.bxkr.octodiary.domain.AcademicInsightsEngine.computeSmartHomeworkDayIndex(
+            dayKeys = days,
+            todayEvents = listOf(lesson),
+            nowMillis = calInProgress.timeInMillis,
+            todayDate = today
+        )
+        assertEquals(1, idxInProg)
+        assertFalse(switchedInProg)
+
+        val calAfter = java.util.Calendar.getInstance().apply {
+            time = today
+            set(java.util.Calendar.HOUR_OF_DAY, 15)
+            set(java.util.Calendar.MINUTE, 0)
+        }
+        val (idxAfter, switchedAfter) = org.bxkr.octodiary.domain.AcademicInsightsEngine.computeSmartHomeworkDayIndex(
+            dayKeys = days,
+            todayEvents = listOf(lesson),
+            nowMillis = calAfter.timeInMillis,
+            todayDate = today
+        )
+        assertEquals(2, idxAfter)
+        assertTrue(switchedAfter)
+
+        // Weekend / no lessons before 16:00 -> today; after 16:00 -> tomorrow
+        val calBefore16 = java.util.Calendar.getInstance().apply {
+            time = today
+            set(java.util.Calendar.HOUR_OF_DAY, 13)
+            set(java.util.Calendar.MINUTE, 0)
+        }
+        val calAfter16 = java.util.Calendar.getInstance().apply {
+            time = today
+            set(java.util.Calendar.HOUR_OF_DAY, 17)
+            set(java.util.Calendar.MINUTE, 0)
+        }
+        assertEquals(1 to false, org.bxkr.octodiary.domain.AcademicInsightsEngine.computeSmartHomeworkDayIndex(days, emptyList(), calBefore16.timeInMillis, today))
+        assertEquals(2 to true, org.bxkr.octodiary.domain.AcademicInsightsEngine.computeSmartHomeworkDayIndex(days, emptyList(), calAfter16.timeInMillis, today))
+
+        // All homework dates in the past -> clamps to last available index
+        val pastDays = listOf("2026-12-18", "2026-12-19")
+        val (pastIdx, _) = org.bxkr.octodiary.domain.AcademicInsightsEngine.computeSmartHomeworkDayIndex(pastDays, listOf(lesson), calAfter.timeInMillis, today)
+        assertEquals(1, pastIdx)
+    }
+
+    @Test
+    fun gdzResolver_handlesRedirectsPartsSpotlightPagesAndEdgeParsing() {
+        val baranovRedirectHtml = """
+            <a href="/class-7/russkii_yazik/baranova/1-nom/">1</a>
+            <a href="/class-7/russkii_yazik/baranova/12-nom/">12</a>
+            <a href="/class-7/russkii_yazik/baranova/13-nom/">13</a>
+        """.trimIndent()
+        val redirectedUrl = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-7/russkii_yazik/baranov/",
+            baranovRedirectHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE, "12", "номер 12", "ГДЗ № 12")
+        )
+        assertEquals("https://gdz.ru/class-7/russkii_yazik/baranova/12-nom/", redirectedUrl)
+
+        val vilenkinHtml = """
+            <a href="/class-6/matematika/vilenkin-13-23/1-prt-145/">145</a>
+            <a href="/class-6/matematika/vilenkin-13-23/2-prt-145/">145</a>
+        """.trimIndent()
+        val part2Url = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-6/matematika/vilenkin-13-23/",
+            vilenkinHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE, "145", "номер 145", "ГДЗ № 145"),
+            partHint = 2
+        )
+        assertEquals("https://gdz.ru/class-6/matematika/vilenkin-13-23/2-prt-145/", part2Url)
+
+        val spotlightHtml = """<a href="/class-9/english/reshebnik-spotlight-9-vaulina-yu-e/42-s/">42</a>"""
+        val spotlightUrl = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            "/class-9/english/reshebnik-spotlight-9-vaulina-yu-e/",
+            spotlightHtml,
+            org.bxkr.octodiary.domain.GdzTaskRef(org.bxkr.octodiary.domain.GdzTaskKind.PAGE, "42", "стр 42", "ГДЗ стр. 42")
+        )
+        assertEquals("https://gdz.ru/class-9/english/reshebnik-spotlight-9-vaulina-yu-e/42-s/", spotlightUrl)
+
+        // Parsing edge cases
+        val conj = org.bxkr.octodiary.domain.GdzResolver.extractHomeworkTasks("№ 412 и 415")
+        assertEquals(listOf("412", "415"), conj.map { it.number })
+
+        val lettered = org.bxkr.octodiary.domain.GdzResolver.extractHomeworkTasks("№ 412а")
+        assertEquals(listOf("412"), lettered.map { it.number })
+
+        val dateOnly = org.bxkr.octodiary.domain.GdzResolver.extractHomeworkTasks("Сделать до 22.12 к 14:30")
+        assertTrue(dateOnly.isEmpty())
+
+        val workbookMatch = org.bxkr.octodiary.domain.GdzResolver.resolveHomework(
+            subjectName = "Англ.",
+            text = "РТ стр. 14",
+            grade = 9
+        )
+        assertNotNull(workbookMatch)
+        assertTrue(workbookMatch!!.preferWorkbook)
+        assertEquals(listOf("14"), workbookMatch.tasks.map { it.number })
+
+        val wbBooks = listOf(
+            org.bxkr.octodiary.domain.GdzBookOption("/class-9/english/spotlight-9/", "Английский язык Spotlight 9", isSupplemental = false),
+            org.bxkr.octodiary.domain.GdzBookOption("/class-9/english/spotlight-9-wb/", "Английский язык рабочая тетрадь Spotlight 9", isSupplemental = true)
+        )
+        val pickedWb = org.bxkr.octodiary.domain.GdzResolver.pickPreferredBook(wbBooks, null, null, "Английский язык", preferWorkbook = true)
+        assertEquals("/class-9/english/spotlight-9-wb/", pickedWb?.path)
+
+        val mathBooks = listOf(
+            org.bxkr.octodiary.domain.GdzBookOption("/class-9/matematika/vilenkin/", "Математика 9 Виленкин", isSupplemental = false),
+            org.bxkr.octodiary.domain.GdzBookOption("/class-7/matematika/vysockij-yashenko-bazovij-uroven/", "Вероятность и статистика 7-9 Высоцкий", isSupplemental = false)
+        )
+        val pickedProb = org.bxkr.octodiary.domain.GdzResolver.pickPreferredBook(mathBooks, null, null, "Вероятность и статистика", preferWorkbook = false)
+        assertEquals("/class-7/matematika/vysockij-yashenko-bazovij-uroven/", pickedProb?.path)
+    }
+
+    @Test
+    fun customizationPrefs_sanitizesMascotAndMotionFields() {
+        val raw = """
+            {
+              "mascotRoamingEnabled": false,
+              "mascotSpeechEnabled": true,
+              "mascotScale": 2.4,
+              "effects": {
+                "textAnimationStyle": "DOT_DECODE",
+                "transitionStyle": "DEPTH_ZOOM"
+              }
+            }
+        """.trimIndent()
+        val parsed = CustomizationPrefs.importFromJson(raw)
+        assertNotNull(parsed)
+        assertFalse(parsed!!.mascotRoamingEnabled)
+        assertTrue(parsed.mascotSpeechEnabled)
+        assertEquals(1.35f, parsed.mascotScale, 0.001f)
+        assertEquals(TextAnimationStyle.DOT_DECODE, parsed.effects.textAnimationStyle)
+        assertEquals(TransitionStyle.DEPTH_ZOOM, parsed.effects.transitionStyle)
+
+        val lowRaw = """{"mascotScale": 0.2}"""
+        val lowParsed = CustomizationPrefs.importFromJson(lowRaw)
+        assertNotNull(lowParsed)
+        assertEquals(0.75f, lowParsed!!.mascotScale, 0.001f)
+    }
+
     private fun sampleMark(
         id: Long,
         subjectId: Long,

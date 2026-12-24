@@ -164,6 +164,7 @@ fun QuickSearchDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        org.bxkr.octodiary.ui.cosmic.AnimatedModalSurface {
         Column(
             modifier = Modifier
                 .widthIn(max = 520.dp)
@@ -233,6 +234,7 @@ fun QuickSearchDialog(
                     }
                 }
             }
+        }
         }
     }
 }

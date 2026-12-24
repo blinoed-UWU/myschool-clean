@@ -20,9 +20,9 @@ android {
         applicationId = "ru.myschool.clean"
         minSdk = 26
         targetSdk = 36
-        versionCode = 192
-        versionName = "9.1.1"
-        archivesName = "myschool-clean-9.1.1"
+        versionCode = 193
+        versionName = "9.2.0"
+        archivesName = "myschool-clean-9.2.0"
         buildConfigField("String", "GITHUB_REPO", "\"blinoed-UWU/myschool-clean\"")
         buildConfigField("boolean", "IS_WATCH_BUILD", "false")
 
@@ -37,13 +37,13 @@ android {
         create("phone") {
             dimension = "device"
             applicationId = "ru.myschool.clean"
-            versionName = "9.1.1"
+            versionName = "9.2.0"
             buildConfigField("boolean", "IS_WATCH_BUILD", "false")
         }
         create("watch") {
             dimension = "device"
             applicationId = "ru.myschool.clean.wear"
-            versionName = "9.1.1-watch"
+            versionName = "9.2.0-watch"
             buildConfigField("boolean", "IS_WATCH_BUILD", "true")
         }
     }

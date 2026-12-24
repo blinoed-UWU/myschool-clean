@@ -364,4 +364,57 @@ object AcademicInsightsEngine {
             days = sortedDays,
         )
     }
+
+    /**
+     * Picks the best initial homework day index:
+     * - Today, while today's lessons have not finished yet.
+     * - Tomorrow, once today's lessons are finished (or on weekends / after the last bell slot).
+     * Returns Pair(index in [dayKeys], jumpedToTomorrow).
+     */
+    fun computeSmartHomeworkDayIndex(
+        dayKeys: List<String>,
+        todayEvents: List<Event>,
+        nowMillis: Long,
+        todayDate: Date,
+        bells: List<org.bxkr.octodiary.BellSlot> = emptyList(),
+    ): Pair<Int, Boolean> {
+        if (dayKeys.isEmpty()) return 0 to false
+        val todayIso = todayDate.formatToDay()
+        val activeToday = todayEvents.filter { ev ->
+            ev.cancelled != true && (ev.startAt.parseLongDateOrNull()?.formatToDay() == todayIso)
+        }
+        val lessonsFinished: Boolean = if (activeToday.isNotEmpty()) {
+            val lastFinishMs = activeToday.mapNotNull { it.finishAt.parseLongDateOrNull()?.time }.maxOrNull()
+            lastFinishMs != null && nowMillis >= lastFinishMs
+        } else {
+            val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+            val dow = cal.get(Calendar.DAY_OF_WEEK)
+            if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) {
+                true
+            } else {
+                val nowMins = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+                val lastBellEnd = bells.mapNotNull { parseTimeToMinutes(it.end) }.maxOrNull() ?: (16 * 60)
+                nowMins >= lastBellEnd
+            }
+        }
+
+        val targetIso = if (lessonsFinished) {
+            Calendar.getInstance().apply {
+                time = todayDate
+                add(Calendar.DAY_OF_YEAR, 1)
+            }.time.formatToDay()
+        } else {
+            todayIso
+        }
+
+        val exactIdx = dayKeys.indexOfFirst { it.startsWith(targetIso) }
+        val pickedIdx = when {
+            exactIdx >= 0 -> exactIdx
+            else -> {
+                val nextIdx = dayKeys.indexOfFirst { it >= targetIso }
+                if (nextIdx >= 0) nextIdx else dayKeys.lastIndex
+            }
+        }
+        return pickedIdx.coerceIn(0, dayKeys.lastIndex) to lessonsFinished
+    }
 }

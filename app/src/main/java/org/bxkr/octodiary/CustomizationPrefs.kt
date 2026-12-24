@@ -104,6 +104,22 @@ enum class PerformanceProfile(val labelRu: String) {
 }
 
 @Keep
+enum class TextAnimationStyle(val labelRu: String) {
+    SLIDE_MASK("Плавный сдвиг"),
+    DOT_DECODE("Точечная матрица"),
+    CASCADE("Каскад букв"),
+    OFF("Выкл"),
+}
+
+@Keep
+enum class TransitionStyle(val labelRu: String) {
+    DIRECTIONAL("Умный сдвиг"),
+    DEPTH_ZOOM("Глубина"),
+    ELASTIC("Пружина"),
+    MINIMAL("Быстрый"),
+}
+
+@Keep
 data class NormalizedPoint(
     val x: Float = 0.5f,
     val y: Float = 0.5f,
@@ -135,6 +151,8 @@ data class EffectsConfig(
     val constellationThreadsEnabled: Boolean = true,
     val gyroscopeEnabled: Boolean = true,
     val rubberPhysicsEnabled: Boolean = true,
+    val textAnimationStyle: TextAnimationStyle = TextAnimationStyle.SLIDE_MASK,
+    val transitionStyle: TransitionStyle = TransitionStyle.DIRECTIONAL,
 )
 
 @Keep
@@ -214,6 +232,9 @@ data class AppCustomization(
     val shakeChaosEnabled: Boolean = true,
     val performanceProfile: PerformanceProfile = PerformanceProfile.AUTO,
     val showMascot: Boolean = true,
+    val mascotRoamingEnabled: Boolean = true,
+    val mascotSpeechEnabled: Boolean = true,
+    val mascotScale: Float = 1.0f,
     val showGradeRadar: Boolean = true,
     val showWatchBezelTicks: Boolean = true,
     val wristBellHapticsEnabled: Boolean = true,
@@ -475,7 +496,9 @@ object CustomizationPrefs {
             blackHoleStarsEnabled = rawEffects.blackHoleStarsEnabled,
             constellationThreadsEnabled = rawEffects.constellationThreadsEnabled,
             gyroscopeEnabled = rawEffects.gyroscopeEnabled,
-            rubberPhysicsEnabled = rawEffects.rubberPhysicsEnabled
+            rubberPhysicsEnabled = rawEffects.rubberPhysicsEnabled,
+            textAnimationStyle = coalesce(rawEffects.textAnimationStyle, defEffects.textAnimationStyle),
+            transitionStyle = coalesce(rawEffects.transitionStyle, defEffects.transitionStyle)
         )
 
         val rawNet = coalesce(p.network, defNetwork)
@@ -533,6 +556,9 @@ object CustomizationPrefs {
             shakeChaosEnabled = p.shakeChaosEnabled,
             performanceProfile = coalesce(p.performanceProfile, def.performanceProfile),
             showMascot = p.showMascot,
+            mascotRoamingEnabled = p.mascotRoamingEnabled,
+            mascotSpeechEnabled = p.mascotSpeechEnabled,
+            mascotScale = p.mascotScale.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.75f, 1.35f) ?: def.mascotScale,
             showGradeRadar = p.showGradeRadar,
             showWatchBezelTicks = p.showWatchBezelTicks,
             wristBellHapticsEnabled = p.wristBellHapticsEnabled,

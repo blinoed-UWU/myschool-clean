@@ -228,24 +228,75 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                     }
 
                     navController?.let { controller ->
+                        val navCustom = LocalAppCustomization.current
+                        val navAnimEnabled = navCustom.effects.animationsEnabled
+                        val transitionStyle = navCustom.effects.transitionStyle
+                        val routeIndex: (String?) -> Int = { route ->
+                            NavSection.values().indexOfFirst { it.route == route }.takeIf { it >= 0 } ?: 2
+                        }
+                        val buildEnter: (Int, Int) -> androidx.compose.animation.EnterTransition = { fromIdx, toIdx ->
+                            if (!navAnimEnabled) {
+                                androidx.compose.animation.EnterTransition.None
+                            } else {
+                                val dir = if (toIdx >= fromIdx) 1 else -1
+                                when (transitionStyle) {
+                                    org.bxkr.octodiary.TransitionStyle.DIRECTIONAL ->
+                                        androidx.compose.animation.slideInHorizontally(
+                                            tween(260, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)
+                                        ) { (it * 0.28f * dir).toInt() } +
+                                            fadeIn(tween(220, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong))
+                                    org.bxkr.octodiary.TransitionStyle.DEPTH_ZOOM ->
+                                        fadeIn(tween(240, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) +
+                                            scaleIn(initialScale = 0.93f, animationSpec = tween(260, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) +
+                                            androidx.compose.animation.slideInVertically(tween(250, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) { it / 14 }
+                                    org.bxkr.octodiary.TransitionStyle.ELASTIC ->
+                                        androidx.compose.animation.slideInHorizontally(
+                                            spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+                                        ) { (it * 0.34f * dir).toInt() } +
+                                            fadeIn(tween(190, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong))
+                                    org.bxkr.octodiary.TransitionStyle.MINIMAL ->
+                                        fadeIn(tween(120, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong))
+                                }
+                            }
+                        }
+                        val buildExit: (Int, Int) -> androidx.compose.animation.ExitTransition = { fromIdx, toIdx ->
+                            if (!navAnimEnabled) {
+                                androidx.compose.animation.ExitTransition.None
+                            } else {
+                                val dir = if (toIdx >= fromIdx) -1 else 1
+                                when (transitionStyle) {
+                                    org.bxkr.octodiary.TransitionStyle.DIRECTIONAL ->
+                                        androidx.compose.animation.slideOutHorizontally(
+                                            tween(200, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)
+                                        ) { (it * 0.16f * dir).toInt() } +
+                                            fadeOut(tween(160))
+                                    org.bxkr.octodiary.TransitionStyle.DEPTH_ZOOM ->
+                                        fadeOut(tween(170)) +
+                                            scaleOut(targetScale = 1.04f, animationSpec = tween(190, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong))
+                                    org.bxkr.octodiary.TransitionStyle.ELASTIC ->
+                                        androidx.compose.animation.slideOutHorizontally(
+                                            tween(200, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)
+                                        ) { (it * 0.20f * dir).toInt() } +
+                                            fadeOut(tween(150))
+                                    org.bxkr.octodiary.TransitionStyle.MINIMAL ->
+                                        fadeOut(tween(90))
+                                }
+                            }
+                        }
                         NavHost(
                             navController = controller,
                             startDestination = NavSection.Daybook.route,
                             enterTransition = {
-                                fadeIn(animationSpec = tween(220)) +
-                                    scaleIn(initialScale = 0.96f, animationSpec = tween(220))
+                                buildEnter(routeIndex(initialState.destination.route), routeIndex(targetState.destination.route))
                             },
                             exitTransition = {
-                                fadeOut(animationSpec = tween(160)) +
-                                    scaleOut(targetScale = 0.98f, animationSpec = tween(160))
+                                buildExit(routeIndex(initialState.destination.route), routeIndex(targetState.destination.route))
                             },
                             popEnterTransition = {
-                                fadeIn(animationSpec = tween(220)) +
-                                    scaleIn(initialScale = 0.96f, animationSpec = tween(220))
+                                buildEnter(routeIndex(initialState.destination.route), routeIndex(targetState.destination.route))
                             },
                             popExitTransition = {
-                                fadeOut(animationSpec = tween(160)) +
-                                    scaleOut(targetScale = 0.98f, animationSpec = tween(160))
+                                buildExit(routeIndex(initialState.destination.route), routeIndex(targetState.destination.route))
                             }
                         ) {
                             NavSection.values().forEach { section ->

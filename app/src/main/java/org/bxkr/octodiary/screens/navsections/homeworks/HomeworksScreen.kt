@@ -211,12 +211,51 @@ fun HomeworksScreen() {
             }
             .sortedBy { it.date.orEmpty().parseFromDayOrNull()?.time ?: Long.MAX_VALUE }
     }
-
     val dayGroups = remember(visibleHomeworks) {
         visibleHomeworks.groupBy { it.date.orEmpty() }.toList()
     }
-    var selectedDayIndex by remember(dayGroups.size, statusFilter) { mutableIntStateOf(0) }
+
+    val context = LocalContext.current
+    val custom = LocalAppCustomization.current
+    val hwViewMode = custom.homeworksViewMode
+    val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+    val bellsVersion by org.bxkr.octodiary.LocalNotesStore.bellsVersion.collectAsState()
+    val todayDate = remember(context.isDemo) {
+        if (context.isDemo) org.bxkr.octodiary.demoScheduleDate else java.util.Date()
+    }
+    val todayIso = remember(todayDate) { todayDate.formatToDay() }
+    val tomorrowIso = remember(todayDate) {
+        java.util.Calendar.getInstance().apply {
+            time = todayDate
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }.time.formatToDay()
+    }
+    val dayKeys = remember(dayGroups) { dayGroups.map { it.first } }
+    val smartTarget = remember(dayKeys, DataService.eventCalendar, todayDate, bellsVersion, dataVersion) {
+        val bells = org.bxkr.octodiary.LocalNotesStore.loadBells(context)
+        val nowMs = if (context.isDemo) todayDate.time else System.currentTimeMillis()
+        org.bxkr.octodiary.domain.AcademicInsightsEngine.computeSmartHomeworkDayIndex(
+            dayKeys = dayKeys,
+            todayEvents = if (DataService.hasEventCalendar) DataService.eventCalendar else emptyList(),
+            nowMillis = nowMs,
+            todayDate = todayDate,
+            bells = bells
+        )
+    }
+    var userPickedDay by remember(statusFilter) { mutableStateOf(false) }
+    var selectedDayIndex by remember(statusFilter) { mutableIntStateOf(smartTarget.first) }
+    LaunchedEffect(smartTarget.first, dayGroups.size, statusFilter) {
+        if (!userPickedDay && dayGroups.isNotEmpty()) {
+            selectedDayIndex = smartTarget.first.coerceIn(0, dayGroups.lastIndex)
+        }
+    }
     val safeDayIndex = selectedDayIndex.coerceIn(0, (dayGroups.size - 1).coerceAtLeast(0))
+    val dateStripState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(safeDayIndex, dayGroups.size) {
+        if (dayGroups.size > 1 && safeDayIndex in dayGroups.indices) {
+            runCatching { dateStripState.animateScrollToItem(safeDayIndex) }
+        }
+    }
 
     val horizonProgress by animateFloatAsState(
         targetValue = if (selectedHomework != null) 1f else 0f,
@@ -226,11 +265,6 @@ fun HomeworksScreen() {
         ),
         label = "horizon_push"
     )
-
-    val context = LocalContext.current
-    val custom = LocalAppCustomization.current
-    val hwViewMode = custom.homeworksViewMode
-    val watchMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
 
     Column(
         modifier = Modifier
@@ -348,8 +382,6 @@ fun HomeworksScreen() {
                 }
             }
         } else if (hwViewMode != HomeworksViewMode.CONSTELLATION) {
-            val activeDayList = dayGroups[safeDayIndex].second
-            val hwListState = rememberLazyListState()
             val cardShape = if (hwViewMode == HomeworksViewMode.CUSTOM) {
                 resolveCustomShape(
                     preset = custom.lessonCustomLayout.shapePreset,
@@ -361,28 +393,87 @@ fun HomeworksScreen() {
             }
             val fontFamily = custom.fontPreset.toFontFamily()
             if (dayGroups.size > 1) {
-                Row(
+                androidx.compose.foundation.lazy.LazyRow(
+                    state = dateStripState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                        .padding(vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    dayGroups.forEachIndexed { idx, (dateStr, list) ->
+                    items(dayGroups.size) { idx ->
+                        val (dateStr, list) = dayGroups[idx]
                         val date = remember(dateStr) { dateStr.parseFromDayOrNull() ?: java.util.Date() }
+                        val dayPrefix = when {
+                            dateStr.startsWith(todayIso) -> "Сегодня · "
+                            dateStr.startsWith(tomorrowIso) -> "Завтра · "
+                            else -> ""
+                        }
                         LiquidGlassPill(
                             selected = idx == safeDayIndex,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            onClick = { selectedDayIndex = idx }
+                            onClick = {
+                                userPickedDay = true
+                                selectedDayIndex = idx
+                            }
                         ) {
                             Text(
-                                text = "${date.formatToLongHumanDay(includeYear = false)} (${list.size})",
+                                text = "$dayPrefix${date.formatToLongHumanDay(includeYear = false)} (${list.size})",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
                     }
                 }
             }
+            val activeDayForBar = dayGroups[safeDayIndex].second
+            if (activeDayForBar.isNotEmpty() && !watchMetrics.isWatch) {
+                val doneDayCount = activeDayForBar.count { it.isDone }
+                val progressDay = doneDayCount.toFloat() / activeDayForBar.size.toFloat()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(3.dp)
+                            .background(Color.White.copy(alpha = 0.12f), CircleShape)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressDay.coerceIn(0f, 1f))
+                                .height(3.dp)
+                                .background(Color.White, CircleShape)
+                        )
+                    }
+                    Text(
+                        text = "Выполнено $doneDayCount из ${activeDayForBar.size}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                }
+            }
+            androidx.compose.animation.AnimatedContent(
+                targetState = safeDayIndex,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    if (!custom.effects.animationsEnabled) {
+                        androidx.compose.animation.EnterTransition.None to androidx.compose.animation.ExitTransition.None
+                    } else {
+                        val dir = if (targetState >= initialState) 1 else -1
+                        (androidx.compose.animation.slideInHorizontally(tween(230, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) { (it * 0.24f * dir).toInt() } +
+                            androidx.compose.animation.fadeIn(tween(190, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong))) to
+                            (androidx.compose.animation.slideOutHorizontally(tween(170, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) { (it * -0.18f * dir).toInt() } +
+                                androidx.compose.animation.fadeOut(tween(130)))
+                    }.let { (ent, ext) -> androidx.compose.animation.ContentTransform(ent, ext) }
+                },
+                label = "hw_list_day_slide"
+            ) { animDayIdx ->
+            val activeDayList = dayGroups.getOrElse(animDayIdx) { dayGroups[safeDayIndex] }.second
+            val hwListState = rememberLazyListState()
             LazyColumn(
                 state = hwListState,
                 modifier = Modifier
@@ -519,24 +610,35 @@ fun HomeworksScreen() {
                     }
                 }
             }
+            }
         } else {
             if (dayGroups.size > 1) {
-                Row(
+                androidx.compose.foundation.lazy.LazyRow(
+                    state = dateStripState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                        .padding(vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    dayGroups.forEachIndexed { idx, (dateStr, list) ->
+                    items(dayGroups.size) { idx ->
+                        val (dateStr, list) = dayGroups[idx]
                         val date = remember(dateStr) { dateStr.parseFromDayOrNull() ?: java.util.Date() }
+                        val dayPrefix = when {
+                            dateStr.startsWith(todayIso) -> "Сегодня · "
+                            dateStr.startsWith(tomorrowIso) -> "Завтра · "
+                            else -> ""
+                        }
                         LiquidGlassPill(
                             selected = idx == safeDayIndex,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            onClick = { selectedDayIndex = idx }
+                            onClick = {
+                                userPickedDay = true
+                                selectedDayIndex = idx
+                            }
                         ) {
                             Text(
-                                text = "${date.formatToLongHumanDay(includeYear = false)} (${list.size})",
+                                text = "$dayPrefix${date.formatToLongHumanDay(includeYear = false)} (${list.size})",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }

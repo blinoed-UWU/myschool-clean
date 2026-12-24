@@ -117,11 +117,27 @@ fun ScreenViewsSettings() {
             EnumPillGroup("Стиль кнопок", ButtonVisualStyle.values().toList(), custom.buttons.style, { it.labelRu }) { s ->
                 CustomizationPrefs.update(activity) { it.copy(buttons = it.buttons.copy(style = s)) }
             }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiquidGlassPill(selected = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), onClick = {}) {
+                    Text("Активно", style = MaterialTheme.typography.labelSmall)
+                }
+                LiquidGlassPill(selected = false, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), onClick = {}) {
+                    Text("Стекло", style = MaterialTheme.typography.labelSmall)
+                }
+                LiquidGlassButton(
+                    text = "Кнопка",
+                    modifier = Modifier.weight(1f).height(34.dp),
+                    onClick = {}
+                )
+            }
             EnumPillGroup("Шрифт", FontPreset.values().toList(), custom.fontPreset, { it.labelRu }) { f ->
                 CustomizationPrefs.update(activity) { it.copy(fontPreset = f) }
-            }
-            ToggleRow("Маскот Люм в интерфейсе", custom.showMascot) { v ->
-                CustomizationPrefs.update(activity) { it.copy(showMascot = v) }
             }
             ToggleRow("Радар четверти на главной", custom.showGradeRadar) { v ->
                 CustomizationPrefs.update(activity) { it.copy(showGradeRadar = v) }
@@ -134,6 +150,55 @@ fun ScreenViewsSettings() {
                 ToggleRow("Тихий вибро-звонок за 2 мин до конца", custom.wristBellHapticsEnabled) { v ->
                     CustomizationPrefs.update(activity) { it.copy(wristBellHapticsEnabled = v) }
                 }
+            }
+        }
+
+        StudioHeader("Маскот «Ангел справедливости»")
+
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                org.bxkr.octodiary.ui.cosmic.JusticeAngelSprite(
+                    mood = if (custom.showMascot) org.bxkr.octodiary.ui.cosmic.AngelMood.HAPPY else org.bxkr.octodiary.ui.cosmic.AngelMood.IDLE,
+                    size = 58.dp
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Ангел справедливости",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Бегает по низу экрана. Можно брать, тащить вверх, кидать и нажимать для фраз.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.68f)
+                    )
+                }
+            }
+            ToggleRow("Показывать маскота", custom.showMascot) { v ->
+                CustomizationPrefs.update(activity) { it.copy(showMascot = v) }
+            }
+            ToggleRow("Бегает по низу экрана", custom.mascotRoamingEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(mascotRoamingEnabled = v) }
+            }
+            ToggleRow("Фразы для каждого меню", custom.mascotSpeechEnabled) { v ->
+                CustomizationPrefs.update(activity) { it.copy(mascotSpeechEnabled = v) }
+            }
+            SliderRow(
+                "Размер маскота",
+                "${(custom.mascotScale * 100).roundToInt()}%",
+                custom.mascotScale,
+                0.75f..1.35f
+            ) { v ->
+                CustomizationPrefs.update(activity) { it.copy(mascotScale = v) }
             }
         }
 
@@ -443,6 +508,22 @@ fun EffectsTogglesSettings() {
             }
             ToggleRow("Анимации открытия окон", ef.windowAnimationsEnabled) { v ->
                 CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(windowAnimationsEnabled = v)) }
+            }
+            EnumPillGroup(
+                "Стиль переходов экранов",
+                org.bxkr.octodiary.TransitionStyle.values().toList(),
+                ef.transitionStyle,
+                { it.labelRu }
+            ) { st ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(transitionStyle = st)) }
+            }
+            EnumPillGroup(
+                "Анимация текста в меню",
+                org.bxkr.octodiary.TextAnimationStyle.values().toList(),
+                ef.textAnimationStyle,
+                { it.labelRu }
+            ) { st ->
+                CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(textAnimationStyle = st)) }
             }
             ToggleRow("Гироскоп (3D-параллакс)", ef.gyroscopeEnabled) { v ->
                 CustomizationPrefs.update(activity) { it.copy(effects = it.effects.copy(gyroscopeEnabled = v)) }

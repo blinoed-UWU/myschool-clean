@@ -839,33 +839,35 @@
   ];
 
   const GDZ_BOOK_PATH_RE = /^\/class-(?:1[01]|[1-9])\/[a-z0-9_-]+\/[a-z0-9_-]+\/$/i;
-  const GDZ_CHAPTER_EX_RE = /^\d+-(?:chapter|par|p|part|glava|section)-(\d+)$/i;
+  const GDZ_CHAPTER_EX_RE = /^(\d+)-(?:prt|ch|chapter|par|p|part|glava|section|v|u|r)-(\d+)$/i;
   const GDZ_PAGE_COMP_RE = /^\d+-page-(\d+)$/i;
+  const GDZ_PART_HINT_RE = /(?:ч(?:асть)?\.?\s*([1-4])|([1-4])\s*ч(?:асть)?\.?|part\s*([1-4]))/i;
+  const GDZ_WORKBOOK_HINT_RE = /(?:рабоч(?:ая|ей)\s*тетрад|workbook|(?<![а-яёa-z])рт(?![а-яёa-z])|(?<![a-z])wb(?![a-z]))/i;
   const gdzBooksCache = new Map();
   const gdzBookHtmlCache = new Map();
 
   function mapSubjectToGdz(rawSubject) {
     const raw = String(rawSubject || '').trim();
     if (!raw) return null;
-    const lower = raw.toLowerCase();
+    const lower = raw.toLowerCase().replace(/ё/g, 'е');
     if (lower === 'изо' || lower === 'труд' || GDZ_EXCLUDED_TOKENS.some((t) => lower.includes(t))) return null;
     if (lower.includes('алгебр')) return { canonical: 'Алгебра', slug: 'algebra' };
     if (lower.includes('геометр')) return { canonical: 'Геометрия', slug: 'geometria' };
     if (lower.includes('вероятност') && lower.includes('статист')) return { canonical: 'Вероятность и статистика', slug: 'matematika' };
-    if (lower.includes('математ')) return { canonical: 'Математика', slug: 'matematika' };
-    if (lower.includes('русск') && (lower.includes('язык') || lower.includes('родн') || lower === 'русский')) return { canonical: 'Русский язык', slug: 'russkii_yazik' };
-    if (lower.includes('литератур')) return { canonical: 'Литература', slug: 'literatura' };
-    if (lower.includes('англ')) return { canonical: 'Английский язык', slug: 'english' };
+    if (lower.includes('матем')) return { canonical: 'Математика', slug: 'matematika' };
+    if ((lower.includes('русск') || lower.includes('рус.')) && (lower.includes('язык') || lower.includes('яз') || lower.includes('родн') || lower === 'русский' || lower === 'рус.')) return { canonical: 'Русский язык', slug: 'russkii_yazik' };
+    if (lower.includes('литератур') || lower === 'лит.' || lower === 'лит-ра') return { canonical: 'Литература', slug: 'literatura' };
+    if (lower.includes('англ') || lower.includes('иностранн') || lower.includes('english')) return { canonical: 'Английский язык', slug: 'english' };
     if (lower.includes('немец')) return { canonical: 'Немецкий язык', slug: 'nemeckiy_yazik' };
     if (lower.includes('француз')) return { canonical: 'Французский язык', slug: 'francuzskiy_yazik' };
     if (lower.includes('испанск')) return { canonical: 'Испанский язык', slug: 'spanish' };
-    if (lower.includes('физик')) return { canonical: 'Физика', slug: 'fizika' };
+    if (lower.includes('физик') || lower === 'физ.') return { canonical: 'Физика', slug: 'fizika' };
     if (lower.includes('хими')) return { canonical: 'Химия', slug: 'himiya' };
-    if (lower.includes('биолог')) return { canonical: 'Биология', slug: 'biologiya' };
-    if (lower.includes('географ')) return { canonical: 'География', slug: 'geografiya' };
-    if (lower.includes('истори')) return { canonical: 'История', slug: 'istoriya' };
-    if (lower.includes('обществозн')) return { canonical: 'Обществознание', slug: 'obshhestvoznanie' };
-    if (lower.includes('информат')) return { canonical: 'Информатика', slug: 'informatika' };
+    if (lower.includes('биолог') || lower === 'биол.') return { canonical: 'Биология', slug: 'biologiya' };
+    if (lower.includes('географ') || lower === 'геогр.') return { canonical: 'География', slug: 'geografiya' };
+    if (lower.includes('истори') || lower === 'ист.') return { canonical: 'История', slug: 'istoriya' };
+    if (lower.includes('обществозн') || lower.includes('обществ.')) return { canonical: 'Обществознание', slug: 'obshhestvoznanie' };
+    if (lower.includes('информат') || lower === 'инф.') return { canonical: 'Информатика', slug: 'informatika' };
     if (lower.includes('окружающ')) return { canonical: 'Окружающий мир', slug: 'okruzhajushhij_mir' };
     if (lower.includes('черчен')) return { canonical: 'Черчение', slug: 'cherchenie' };
     return null;
@@ -888,7 +890,10 @@
 
   function expandGdzNumbers(rawGroup) {
     const out = [];
-    const parts = String(rawGroup || '').split(/[,;]/);
+    const normalized = String(rawGroup || '')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/[а-яёa-z]+/gi, (tok) => (tok.toLowerCase() === 'и' ? ',' : ''));
+    const parts = normalized.split(/[,;]/);
     for (const part of parts) {
       const clean = part.trim();
       if (!clean) continue;
@@ -915,48 +920,53 @@
   function extractHomeworkTasks(text) {
     const combined = String(text || '').trim();
     if (!combined) return [];
+    const scrubbed = combined
+      .replace(/\b\d{1,2}\.\d{1,2}(?:\.\d{2,4})?\b/g, ' ')
+      .replace(/\b\d{1,2}:\d{2}\b/g, ' ');
+    const partM = combined.match(GDZ_PART_HINT_RE);
+    const partHint = partM ? (Number(partM[1] || partM[2] || partM[3]) || null) : null;
     const ex = new Map();
     const pg = new Map();
     const pr = new Map();
-    const exRe = /(?:№+|номер(?:а|ов)?|упр(?:ажнени[еяй])?\.?|зад(?:ач[аи]|ани[еяй])?\.?|ex\.?|task)\s*([0-9]{1,4}(?:\s*[-–—]\s*[0-9]{1,4}|\s*[,;]\s*[0-9]{1,4})*)/gi;
+    const exRe = /(?:№+|номер(?:а|ов)?|упр(?:ажнени[еяй])?\.?|зад(?:ач[аи]|ани[еяй])?\.?|ex\.?|task)\s*([0-9]{1,4}[а-яёa-z]?(?:\([^)]*\))?(?:(?:\s*[-–—,;]|\s+и)\s*[0-9]{1,4}[а-яёa-z]?(?:\([^)]*\))?)*)/gi;
     const pgRe = /(?:стр(?:аниц[аы])?\.?|(?:^|[\s,(])с\.|(?:^|[\s,(])p\.)\s*([0-9]{1,4}(?:\s*[-–—]\s*[0-9]{1,4})?)/gi;
     const prRe = /(?:§+|пар(?:аграф)?\.?|(?:^|[\s,(])п\.)\s*([0-9]{1,3}(?:\s*[-–—]\s*[0-9]{1,3})?)/gi;
 
     let m;
-    while ((m = exRe.exec(combined)) !== null) {
+    while ((m = exRe.exec(scrubbed)) !== null) {
       const isUpr = m[0].trim().toLowerCase().startsWith('упр');
       for (const n of expandGdzNumbers(m[1])) {
         const num = Number(n);
         if (num >= 1900 && num <= 2100) continue;
-        if (!ex.has(n)) ex.set(n, { kind: 'EXERCISE', number: n, queryTerm: isUpr ? `упражнение ${n}` : `номер ${n}`, label: isUpr ? `ГДЗ упр. ${n}` : `ГДЗ № ${n}` });
+        if (!ex.has(n)) ex.set(n, { kind: 'EXERCISE', number: n, partHint, queryTerm: isUpr ? `упражнение ${n}` : `номер ${n}`, label: isUpr ? `ГДЗ упр. ${n}` : `ГДЗ № ${n}` });
       }
     }
-    while ((m = pgRe.exec(combined)) !== null) {
+    while ((m = pgRe.exec(scrubbed)) !== null) {
       for (const n of expandGdzNumbers(m[1])) {
         const num = Number(n);
         if (num >= 1900 && num <= 2100) continue;
-        if (!pg.has(n)) pg.set(n, { kind: 'PAGE', number: n, queryTerm: `стр ${n}`, label: `ГДЗ стр. ${n}` });
+        if (!pg.has(n)) pg.set(n, { kind: 'PAGE', number: n, partHint, queryTerm: `стр ${n}`, label: `ГДЗ стр. ${n}` });
       }
     }
-    while ((m = prRe.exec(combined)) !== null) {
+    while ((m = prRe.exec(scrubbed)) !== null) {
       for (const n of expandGdzNumbers(m[1])) {
         const num = Number(n);
         if (num >= 1900 && num <= 2100) continue;
-        if (!pr.has(n)) pr.set(n, { kind: 'PARAGRAPH', number: n, queryTerm: `параграф ${n}`, label: `ГДЗ § ${n}` });
+        if (!pr.has(n)) pr.set(n, { kind: 'PARAGRAPH', number: n, partHint, queryTerm: `параграф ${n}`, label: `ГДЗ § ${n}` });
       }
     }
     if (ex.size === 0 && pg.size === 0 && pr.size === 0) {
       const bareRe = /\b(\d{1,4})\b/g;
       const unitRe = /^\s*(?:слов|слово|предложен|задач|задани|уравнен|пример|строк|минут|мин\.|час|част|вариант|глав|раз|балл|класс|кл\.|тест|вопрос|абзац|страниц|лет|год|г\.)/i;
-      while ((m = bareRe.exec(combined)) !== null) {
+      while ((m = bareRe.exec(scrubbed)) !== null) {
         const n = m[1];
         const num = Number(n);
         if (num <= 0 || (num >= 1900 && num <= 2100)) continue;
-        const after = combined.slice(m.index + m[0].length);
-        if (unitRe.test(after) || /^\s*[./]\s*\d{1,2}/.test(after)) continue;
-        const beforeCh = m.index > 0 ? combined[m.index - 1] : '';
-        if (beforeCh === '.' || beforeCh === '/') continue;
-        if (!ex.has(n)) ex.set(n, { kind: 'EXERCISE', number: n, queryTerm: `номер ${n}`, label: `ГДЗ № ${n}` });
+        const after = scrubbed.slice(m.index + m[0].length);
+        if (unitRe.test(after) || /^\s*[./:]\s*\d{1,2}/.test(after)) continue;
+        const beforeCh = m.index > 0 ? scrubbed[m.index - 1] : '';
+        if (beforeCh === '.' || beforeCh === '/' || beforeCh === ':') continue;
+        if (!ex.has(n)) ex.set(n, { kind: 'EXERCISE', number: n, partHint, queryTerm: `номер ${n}`, label: `ГДЗ № ${n}` });
       }
     }
     return [...ex.values(), ...pg.values(), ...pr.values()].slice(0, 8);
@@ -1007,7 +1017,7 @@
     return out;
   }
 
-  function pickPreferredGdzBook(books, savedBookPath, savedAuthor) {
+  function pickPreferredGdzBook(books, savedBookPath, savedAuthor, canonicalSubject, preferWorkbook) {
     if (!Array.isArray(books) || books.length === 0) return null;
     const normSaved = normalizeGdzBookPath(savedBookPath);
     if (normSaved) {
@@ -1018,31 +1028,80 @@
     if (cleanAuthor) {
       const tokens = normCyrillic(cleanAuthor).split(/\s+/).filter((t) => t.length >= 3);
       if (tokens.length > 0) {
-        const primary = books.find((b) => !b.isSupplemental && tokens.some((t) => normCyrillic(b.title).includes(t) || b.path.toLowerCase().includes(t)));
+        const authorBooks = books.filter((b) => tokens.some((t) => normCyrillic(b.title).includes(t) || b.path.toLowerCase().includes(t)));
+        if (preferWorkbook) {
+          const wb = authorBooks.find((b) => b.isSupplemental);
+          if (wb) return wb;
+        }
+        const primary = authorBooks.find((b) => !b.isSupplemental);
         if (primary) return primary;
-        const anyBook = books.find((b) => tokens.some((t) => normCyrillic(b.title).includes(t) || b.path.toLowerCase().includes(t)));
-        if (anyBook) return anyBook;
+        if (authorBooks.length > 0) return authorBooks[0];
       }
+    }
+    if (preferWorkbook) {
+      const wb = books.find((b) => {
+        const l = `${b.title} ${b.path}`.toLowerCase();
+        return l.includes('рабочая тетрадь') || l.includes('workbook') || l.includes('tetrad');
+      });
+      if (wb) return wb;
+      const sup = books.find((b) => b.isSupplemental);
+      if (sup) return sup;
+    }
+    if (canonicalSubject === 'Вероятность и статистика') {
+      const prob = books.find((b) => {
+        const l = normCyrillic(b.title);
+        return l.includes('вероятност') || l.includes('статист');
+      });
+      if (prob) return prob;
     }
     return books.find((b) => !b.isSupplemental) || books[0];
   }
 
+  function extractDominantBookPrefix(html) {
+    if (!html || typeof html !== 'string') return null;
+    const counts = new Map();
+    const re = /href\s*=\s*"(\/class-(?:1[01]|[1-9])\/[a-z0-9_-]+\/[a-z0-9_-]+\/)[^"/]+/gi;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      const p = m[1].toLowerCase();
+      counts.set(p, (counts.get(p) || 0) + 1);
+    }
+    let best = null;
+    let bestCnt = 0;
+    for (const [k, v] of counts.entries()) {
+      if (v > bestCnt) { bestCnt = v; best = k; }
+    }
+    return bestCnt >= 3 ? best : null;
+  }
+
   function findBestGdzTaskUrl(bookPath, bookHtml, task) {
-    const cleanBookPath = normalizeGdzBookPath(bookPath);
+    let cleanBookPath = normalizeGdzBookPath(bookPath);
     if (!cleanBookPath || !bookHtml || !task || !task.number) return null;
     const n = String(task.number).trim();
     if (!n) return null;
 
-    const prefixLower = cleanBookPath.toLowerCase();
-    const tails = new Set();
-    const hrefRe = /href\s*=\s*"([^"]+)"/gi;
-    let m;
-    while ((m = hrefRe.exec(bookHtml)) !== null) {
-      const rawHref = m[1].split('?')[0].split('#')[0];
-      if (!rawHref.toLowerCase().startsWith(prefixLower)) continue;
-      const rest = rawHref.slice(cleanBookPath.length).replace(/^\/+|\/+$/g, '');
-      if (!rest || rest.includes('/')) continue;
-      tails.add(rest);
+    const collectTails = (prefix) => {
+      const prefixLower = prefix.toLowerCase();
+      const set = new Set();
+      const hrefRe = /href\s*=\s*"([^"]+)"/gi;
+      let m;
+      while ((m = hrefRe.exec(bookHtml)) !== null) {
+        const rawHref = m[1].split('?')[0].split('#')[0];
+        if (!rawHref.toLowerCase().startsWith(prefixLower)) continue;
+        const rest = rawHref.slice(prefix.length).replace(/^\/+|\/+$/g, '');
+        if (!rest || rest.includes('/')) continue;
+        set.add(rest);
+      }
+      return set;
+    };
+
+    let tails = collectTails(cleanBookPath);
+    if (tails.size === 0) {
+      const dominant = extractDominantBookPrefix(bookHtml);
+      if (dominant && dominant !== cleanBookPath.toLowerCase()) {
+        cleanBookPath = dominant;
+        tails = collectTails(cleanBookPath);
+      }
     }
     if (tails.size === 0) return null;
 
@@ -1050,6 +1109,7 @@
     let bestScore = Infinity;
     const parRe1 = new RegExp(`^\\d+-${n}-1$`);
     const parRe2 = new RegExp(`^${n}-1$`);
+    const partHint = task.partHint ? String(task.partHint) : null;
 
     for (const tail of tails) {
       const lower = tail.toLowerCase();
@@ -1058,7 +1118,9 @@
         const ch = lower.match(GDZ_CHAPTER_EX_RE);
         if (lower === `task-${n}` || lower === `${n}-nom` || lower === n) score = 1;
         else if (lower === `${n}-task` || lower === `${n}-item` || lower === `item-${n}` || lower === `upr-${n}` || lower === `${n}-upr` || lower === `nom-${n}` || lower === `z-${n}` || lower === `${n}-z`) score = 2;
-        else if (ch && ch[1] === n) score = 3;
+        else if (ch && ch[2] === n) {
+          score = (partHint && ch[1] === partHint) ? 1 : (partHint ? 4 : 3);
+        }
         else if (!ch && lower.endsWith(`-${n}`) && !lower.includes('-str') && !lower.includes('-page')) score = 5;
         else if (!ch && lower.startsWith(`${n}-`) && !lower.includes('-chapter-') && !lower.includes('-str') && !lower.includes('-par') && !lower.includes('-page')) score = 6;
       } else if (task.kind === 'PAGE') {
@@ -1074,7 +1136,7 @@
       if (score !== null && score < bestScore) {
         bestScore = score;
         bestTail = tail;
-        if (bestScore === 1) break;
+        if (bestScore === 1 && !partHint) break;
       }
     }
     return bestTail ? `https://gdz.ru${cleanBookPath}${bestTail}/` : null;
@@ -1102,8 +1164,11 @@
     try {
       const res = await window.myschool.fetchGdzPage(clean);
       if (res && res.ok && res.html) {
-        gdzBookHtmlCache.set(clean, res.html);
-        return res.html;
+        const finalPath = normalizeGdzBookPath(res.finalPath) || clean;
+        const entry = { path: finalPath, html: res.html };
+        gdzBookHtmlCache.set(clean, entry);
+        gdzBookHtmlCache.set(finalPath, entry);
+        return entry;
       }
     } catch {}
     return null;
@@ -1114,15 +1179,25 @@
     let bookPath = normalizeGdzBookPath(match.savedBookPath);
     if (!bookPath && match.grade) {
       const books = await fetchGdzBooks(match.grade, match.slug);
-      const picked = pickPreferredGdzBook(books, match.savedBookPath, match.author);
+      const picked = pickPreferredGdzBook(books, match.savedBookPath, match.author, match.canonical, match.preferWorkbook);
       if (picked) bookPath = picked.path;
     }
     if (!bookPath) return match.catalogUrl;
     if (task) {
-      const html = await fetchGdzBookHtml(bookPath);
-      if (html) {
-        const exactUrl = findBestGdzTaskUrl(bookPath, html, task);
+      const page = await fetchGdzBookHtml(bookPath);
+      if (page && page.html) {
+        const resolvedPath = page.path || bookPath;
+        const exactUrl = findBestGdzTaskUrl(resolvedPath, page.html, task);
         if (exactUrl) return exactUrl;
+        if (Array.isArray(match.tasks)) {
+          for (const sib of match.tasks) {
+            if (sib.kind === 'PAGE' || sib.kind === 'PARAGRAPH') {
+              const sibUrl = findBestGdzTaskUrl(resolvedPath, page.html, sib);
+              if (sibUrl) return sibUrl;
+            }
+          }
+        }
+        return `https://gdz.ru${resolvedPath}`;
       }
     }
     return `https://gdz.ru${bookPath}`;
@@ -1139,6 +1214,7 @@
     const savedBookPath = normalizeGdzBookPath(booksMap[mapped.canonical] || '');
     const savedBookTitle = String(titlesMap[mapped.canonical] || '').trim();
     const tasks = extractHomeworkTasks(hwText);
+    const preferWorkbook = GDZ_WORKBOOK_HINT_RE.test(String(hwText || ''));
     const catalogUrl = grade ? `https://gdz.ru/class-${grade}/${mapped.slug}/` : 'https://gdz.ru/';
     return {
       canonical: mapped.canonical,
@@ -1147,6 +1223,7 @@
       author,
       savedBookPath,
       savedBookTitle,
+      preferWorkbook,
       tasks,
       catalogUrl,
       popularAuthors: GDZ_POPULAR_AUTHORS[mapped.canonical] || []

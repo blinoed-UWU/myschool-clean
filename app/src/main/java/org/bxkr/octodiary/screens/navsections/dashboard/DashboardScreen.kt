@@ -330,7 +330,7 @@ fun DashboardScreen() {
                                 }
                             }
                         }
-                        if (custom.showMascot) {
+                        if (custom.showMascot && (metrics.isWatch || !custom.mascotRoamingEnabled)) {
                             Spacer(Modifier.width(if (metrics.isWatch) 6.dp else 10.dp))
                             MascotLum(
                                 mood = lumMood,
@@ -356,7 +356,12 @@ fun DashboardScreen() {
                     contentPadding = PaddingValues(12.dp),
                     onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Daybook) } }
                 ) {
-                    Text("$todayLessonsCount", style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
+                    org.bxkr.octodiary.ui.cosmic.AnimatedCounterText(
+                        text = "$todayLessonsCount",
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
                     Text("Уроков", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
                 }
                 LiquidGlassCard(
@@ -364,7 +369,12 @@ fun DashboardScreen() {
                     contentPadding = PaddingValues(12.dp),
                     onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Homeworks) } }
                 ) {
-                    Text("${activeHomeworks.size}", style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
+                    org.bxkr.octodiary.ui.cosmic.AnimatedCounterText(
+                        text = "${activeHomeworks.size}",
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
                     Text("Активных ДЗ", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
                 }
                 LiquidGlassCard(
@@ -372,7 +382,12 @@ fun DashboardScreen() {
                     contentPadding = PaddingValues(12.dp),
                     onClick = { navControllerLive.value?.let { navigateToNavSection(it, NavSection.Marks) } }
                 ) {
-                    Text(avgMarkText, style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily), fontWeight = FontWeight.Bold, color = Color.White)
+                    org.bxkr.octodiary.ui.cosmic.AnimatedCounterText(
+                        text = avgMarkText,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = fontFamily),
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
                     Text("Средний балл", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
                 }
             }
@@ -701,7 +716,7 @@ fun DashboardScreen() {
                             ) {
                                 Icon(Icons.Rounded.EmojiEvents, null, tint = Color(0xFFA3A3A3), modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.height(8.dp))
-                                Text(
+                                org.bxkr.octodiary.ui.cosmic.AnimatedCounterText(
                                     text = "#$ratingPlace",
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.ExtraBold,

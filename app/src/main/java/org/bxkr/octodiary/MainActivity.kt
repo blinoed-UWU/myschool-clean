@@ -972,8 +972,17 @@ class MainActivity : FragmentActivity() {
                         AnimatedContent(
                             targetState = currentScreen,
                             transitionSpec = {
-                                (fadeIn(tween(240)) + scaleIn(initialScale = 0.97f, animationSpec = tween(240)))
-                                    .togetherWith(fadeOut(tween(180)))
+                                if (!rootCustom.effects.animationsEnabled) {
+                                    androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                                } else {
+                                    (androidx.compose.animation.slideInVertically(tween(280, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) { it / 10 } +
+                                        fadeIn(tween(240, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) +
+                                        scaleIn(initialScale = 0.96f, animationSpec = tween(260, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)))
+                                        .togetherWith(
+                                            fadeOut(tween(170)) +
+                                                androidx.compose.animation.scaleOut(targetScale = 1.03f, animationSpec = tween(180))
+                                        )
+                                }
                             },
                             label = "root_screen_transition"
                         ) { targetScreen ->
@@ -1067,11 +1076,13 @@ class MainActivity : FragmentActivity() {
                                 modalDialogCloseListenerLive.value?.invoke()
                                 modalDialogCloseListenerLive.value = {}
                             }) {
-                                LiquidGlassSurface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(28.dp)
-                                ) {
-                                    dialogContent?.invoke()
+                                org.bxkr.octodiary.ui.cosmic.AnimatedModalSurface {
+                                    LiquidGlassSurface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(28.dp)
+                                    ) {
+                                        dialogContent?.invoke()
+                                    }
                                 }
                             }
                         }
@@ -1217,6 +1228,16 @@ class MainActivity : FragmentActivity() {
                             mainPrefs.save(PREF_ONBOARDING_DONE to true)
                             showOnboardingGuideLive.value = false
                         }
+                    )
+                }
+                if (!BuildConfig.IS_WATCH_BUILD && !rootMetrics.isWatch) {
+                    val angelRoute = if (currentScreen == Screen.MainNav) currentRoute else "login"
+                    val angelVisible = !showOnboardingGuide && !settingsShown && !quickSearchShown &&
+                        !showBottomSheet && !showDialog && webViewDialog == null && authWebViewRequest == null &&
+                        !editState.isEditMode && (currentScreen == Screen.Login || localLoadedState)
+                    org.bxkr.octodiary.ui.cosmic.JusticeAngelRoamingOverlay(
+                        currentRoute = angelRoute,
+                        isVisible = angelVisible
                     )
                 }
                 if (!BuildConfig.IS_WATCH_BUILD) {

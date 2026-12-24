@@ -219,6 +219,9 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
         val currentTitle = if (selectScreen && !metrics.twoPane) defaultTitle else activeModule.title
 
         CosmicWaterBackdrop {
+            org.bxkr.octodiary.ui.cosmic.AnimatedModalSurface(
+                modifier = Modifier.fillMaxSize()
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -348,8 +351,10 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                     Box(Modifier.fillMaxSize()) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = !selectScreen,
-                            enter = slideInHorizontally(tween(260)) { it },
-                            exit = slideOutHorizontally(tween(220)) { it }
+                            enter = slideInHorizontally(tween(270, easing = org.bxkr.octodiary.ui.cosmic.EaseDrawer)) { it } +
+                                androidx.compose.animation.fadeIn(tween(200, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)),
+                            exit = slideOutHorizontally(tween(210, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) { it } +
+                                androidx.compose.animation.fadeOut(tween(150))
                         ) {
                             val detailScroll = rememberScrollState()
                             Column(
@@ -365,8 +370,10 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
 
                         androidx.compose.animation.AnimatedVisibility(
                             visible = selectScreen,
-                            enter = slideInHorizontally(tween(260)) { -it },
-                            exit = slideOutHorizontally(tween(220)) { -it }
+                            enter = slideInHorizontally(tween(250, easing = org.bxkr.octodiary.ui.cosmic.EaseDrawer)) { -it / 4 } +
+                                androidx.compose.animation.fadeIn(tween(200, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)),
+                            exit = slideOutHorizontally(tween(200, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) { -it / 4 } +
+                                androidx.compose.animation.fadeOut(tween(140))
                         ) {
                             val listScroll = rememberScrollState()
                             Column(
@@ -555,6 +562,7 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -124,11 +124,23 @@ fun MarksScreen() {
                 }
             }
         }
-        val marksViewMode = LocalAppCustomization.current.marksViewMode
+        val marksCustom = LocalAppCustomization.current
+        val marksViewMode = marksCustom.marksViewMode
+        val marksAnim = marksCustom.effects.animationsEnabled
         AnimatedContent(
             targetState = currentTab,
             transitionSpec = {
-                fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+                if (!marksAnim) {
+                    androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                } else {
+                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                    (androidx.compose.animation.slideInHorizontally(tween(240, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) { (it * 0.25f * dir).toInt() } +
+                        fadeIn(tween(200, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)))
+                        .togetherWith(
+                            androidx.compose.animation.slideOutHorizontally(tween(180, easing = org.bxkr.octodiary.ui.cosmic.EaseOutStrong)) { (it * -0.18f * dir).toInt() } +
+                                fadeOut(tween(140))
+                        )
+                }
             },
             label = "marks_tab_anim"
         ) { tab ->

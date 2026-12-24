@@ -83,6 +83,9 @@
     gdzBooks: {},
     gdzBookTitles: {},
     showMascot: true,
+    mascotRoamingEnabled: true,
+    mascotSpeechEnabled: true,
+    mascotScale: 1.0,
     minimizeToTray: false,
     performance: 'AUTO',
     effects: { liquidGlassEnabled: true, animationsEnabled: true, blackHoleStarsEnabled: true },
@@ -100,6 +103,9 @@
   let selectedLessonId = null;
   let hwFilter = 'all';
   let hwSearch = '';
+  let hwSelectedDay = null;
+  let hwUserPickedDay = false;
+  let activeTabName = 'home';
   let activeSettingsCat = 'appearance';
   let solarHandle = null;
   let bgTimer = null;
@@ -176,6 +182,9 @@
       out.gdzBookTitles = cleanTitles;
     }
     if (typeof incoming.showMascot === 'boolean') out.showMascot = incoming.showMascot;
+    if (typeof incoming.mascotRoamingEnabled === 'boolean') out.mascotRoamingEnabled = incoming.mascotRoamingEnabled;
+    if (typeof incoming.mascotSpeechEnabled === 'boolean') out.mascotSpeechEnabled = incoming.mascotSpeechEnabled;
+    if (Number.isFinite(Number(incoming.mascotScale))) out.mascotScale = Math.max(0.75, Math.min(1.35, Number(incoming.mascotScale)));
     if (typeof incoming.minimizeToTray === 'boolean') out.minimizeToTray = incoming.minimizeToTray;
     if (['AUTO', 'HIGH', 'ECO'].includes(incoming.performance)) out.performance = incoming.performance;
     if (incoming.effects && typeof incoming.effects === 'object') {
@@ -369,10 +378,23 @@
     solarHandle.setActive(marksActive && solarSub);
   }
 
+  const TAB_ORDER = ['home', 'lessons', 'homeworks', 'marks', 'focus', 'settings'];
   function switchTab(tab) {
+    const prevIdx = TAB_ORDER.indexOf(activeTabName);
+    const nextIdx = TAB_ORDER.indexOf(tab);
+    const fromLeft = prevIdx !== -1 && nextIdx !== -1 && nextIdx < prevIdx;
+    activeTabName = tab;
     document.querySelectorAll('.nav-item[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab}`));
+    document.querySelectorAll('.tab-pane').forEach((p) => {
+      const isTarget = p.id === `tab-${tab}`;
+      p.classList.toggle('active', isTarget);
+      p.classList.toggle('from-left', isTarget && fromLeft);
+    });
     if (tab === 'lessons') setTimeout(renderLessons, 30);
+    if (tab === 'homeworks') {
+      hwUserPickedDay = false;
+      renderHomeworks();
+    }
     if (tab === 'marks') renderMarksDynamicsChart();
     syncSolarActive();
   }
@@ -879,19 +901,39 @@
 
     if (cfg.lessonsView === 'list') {
       const wrap = document.createElement('div');
-      wrap.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:8px;';
+      wrap.style.cssText = 'padding:14px;display:flex;flex-direction:column;gap:10px;';
       dayLessons.forEach((l, idx) => {
         const card = document.createElement('div');
         card.className = `surface-card list-lesson-card ${l.id === selectedLessonId ? 'selected' : ''}`;
+        let hwPreview = (l.hw || '').trim();
+        let hwMatched = null;
+        if (!hwPreview && Array.isArray(storeData.homeworks)) {
+          hwMatched = storeData.homeworks.find((h) => h.date === key && h.subjectName && h.subjectName.toLowerCase() === (l.subjectName || '').toLowerCase());
+          if (hwMatched && hwMatched.homework) hwPreview = String(hwMatched.homework).trim();
+        }
+        const gdzHint = hwPreview && window.MySchoolAPI.resolveHomeworkGdz
+          ? window.MySchoolAPI.resolveHomeworkGdz(l.subjectName, hwPreview, storeData.profile, cfg)
+          : null;
+        const hasGdzTag = Boolean(gdzHint && gdzHint.tasks && gdzHint.tasks.length > 0);
+        const hwLabel = hwMatched && hwMatched.isDone ? 'ДЗ · Готово' : 'ДЗ';
         card.innerHTML = `
-          <div>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <strong>${String(idx + 1).padStart(2, '0')} · ${escapeHtml(l.subjectName)}</strong>
-              ${lessonTagsHtml(l)}
+          <div class="list-lesson-top">
+            <div class="list-lesson-left">
+              <span class="list-lesson-idx">${String(idx + 1).padStart(2, '0')}</span>
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:14px;">${escapeHtml(l.subjectName)}</strong>
+                  ${lessonTagsHtml(l)}
+                  ${hasGdzTag ? '<span class="tag-mini">ГДЗ</span>' : ''}
+                </div>
+                <div class="muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)} · каб. ${escapeHtml(l.room || '—')}${l.teacher ? ` · ${escapeHtml(l.teacher)}` : ''}</div>
+              </div>
             </div>
-            <div class="muted">${formatTimeHm(l.start)}–${formatTimeHm(l.finish)} · каб. ${escapeHtml(l.room || '—')}</div>
+            ${l.mark ? `<span class="list-lesson-grade">${escapeHtml(l.mark)}</span>` : ''}
           </div>
-          <span class="mono" style="font-weight:600;">${escapeHtml(l.mark || '')}</span>
+          ${hwPreview
+            ? `<div class="list-lesson-hw"><strong>${hwLabel}:</strong> ${escapeHtml(hwPreview)}</div>`
+            : (l.lessonTheme ? `<div class="list-lesson-topic">Тема: ${escapeHtml(l.lessonTheme)}</div>` : '')}
         `;
         card.onclick = () => { selectLessonInspector(l); renderLessons(); };
         wrap.appendChild(card);
@@ -1065,16 +1107,96 @@
     };
   }
 
+  function computeSmartHwDay(dayKeys) {
+    if (!Array.isArray(dayKeys) || dayKeys.length === 0) return 'all';
+    const now = new Date();
+    const todayIso = window.MySchoolAPI.isoDay(now);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomorrowIso = window.MySchoolAPI.isoDay(tomorrow);
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const todayLessons = (storeData.lessons || []).filter((l) => lessonDayKey(l.start) === todayIso);
+    let lastEndMin = 0;
+    todayLessons.forEach((l) => {
+      const m = parseMin(formatTimeHm(l.finish));
+      if (m != null && m > lastEndMin) lastEndMin = m;
+    });
+    if (lastEndMin === 0 && Array.isArray(bells) && bells.length) {
+      const m = parseMin(bells[bells.length - 1].end);
+      if (m != null) lastEndMin = m;
+    }
+    const finished = todayLessons.length > 0 ? nowMin > lastEndMin : now.getHours() >= 16;
+    const preferred = finished ? tomorrowIso : todayIso;
+    if (dayKeys.includes(preferred)) return preferred;
+    const next = dayKeys.find((k) => k >= preferred);
+    if (next) return next;
+    return dayKeys[dayKeys.length - 1];
+  }
+
   function renderHomeworks() {
     const list = document.getElementById('homeworks-list');
+    const strip = document.getElementById('hw-day-strip');
+    const prog = document.getElementById('hw-day-progress');
     list.innerHTML = '';
     const q = hwSearch.trim().toLowerCase();
-    const filtered = storeData.homeworks.filter((h) => {
+    const baseFiltered = storeData.homeworks.filter((h) => {
       if (hwFilter === 'active' && h.isDone) return false;
       if (hwFilter === 'done' && !h.isDone) return false;
       if (q && !h.subjectName.toLowerCase().includes(q) && !(h.homework || '').toLowerCase().includes(q)) return false;
       return true;
     });
+
+    const dayCounts = new Map();
+    baseFiltered.forEach((h) => {
+      const d = String(h.date || '').slice(0, 10);
+      if (d) dayCounts.set(d, (dayCounts.get(d) || 0) + 1);
+    });
+    const sortedDays = Array.from(dayCounts.keys()).sort();
+    if (!hwUserPickedDay && sortedDays.length > 0) {
+      hwSelectedDay = computeSmartHwDay(sortedDays);
+    } else if (hwSelectedDay && hwSelectedDay !== 'all' && !sortedDays.includes(hwSelectedDay)) {
+      hwSelectedDay = sortedDays.length > 0 ? computeSmartHwDay(sortedDays) : 'all';
+    }
+    if (!hwSelectedDay) hwSelectedDay = 'all';
+
+    if (strip) {
+      strip.innerHTML = '';
+      if (sortedDays.length > 0) {
+        const now = new Date();
+        const todayIso = window.MySchoolAPI.isoDay(now);
+        const tomorrowIso = window.MySchoolAPI.isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+        const allBtn = document.createElement('button');
+        allBtn.className = `pill-btn pill-btn-sm ${hwSelectedDay === 'all' ? 'active' : ''}`;
+        allBtn.dataset.hwday = 'all';
+        allBtn.textContent = `Все (${baseFiltered.length})`;
+        allBtn.onclick = () => { hwUserPickedDay = true; hwSelectedDay = 'all'; renderHomeworks(); };
+        strip.appendChild(allBtn);
+        sortedDays.forEach((d) => {
+          const btn = document.createElement('button');
+          btn.className = `pill-btn pill-btn-sm ${hwSelectedDay === d ? 'active' : ''}`;
+          btn.dataset.hwday = d;
+          const prefix = d === todayIso ? 'Сегодня · ' : (d === tomorrowIso ? 'Завтра · ' : '');
+          btn.textContent = `${prefix}${d.slice(5)} (${dayCounts.get(d)})`;
+          btn.onclick = () => { hwUserPickedDay = true; hwSelectedDay = d; renderHomeworks(); };
+          strip.appendChild(btn);
+        });
+      }
+    }
+
+    const filtered = hwSelectedDay === 'all'
+      ? baseFiltered
+      : baseFiltered.filter((h) => String(h.date || '').slice(0, 10) === hwSelectedDay);
+
+    if (prog) {
+      if (filtered.length > 0) {
+        const doneCnt = filtered.filter((h) => h.isDone).length;
+        const pct = Math.round((doneCnt / filtered.length) * 100);
+        prog.classList.remove('hidden');
+        prog.innerHTML = `<div class="hw-progress-track"><div class="hw-progress-fill" style="width:${pct}%"></div></div><span>Выполнено ${doneCnt} из ${filtered.length}</span>`;
+      } else {
+        prog.classList.add('hidden');
+      }
+    }
+
     if (filtered.length === 0) {
       list.innerHTML = '<div class="muted">Заданий нет</div>';
       return;
@@ -1638,7 +1760,10 @@
           <span>Сохранённые учебники GDZ.ru</span>
           <button id="s-gdz-clear" class="pill-btn pill-btn-sm">Сбросить</button>
         </div>
-        <div class="setting-row"><span>Маскот Люм в боковой панели</span><label class="switch"><input type="checkbox" id="s-mascot" ${cfg.showMascot ? 'checked' : ''}><span class="switch-track"></span></label></div>
+        <div class="setting-row"><span>Маскот «Ангел справедливости»</span><label class="switch"><input type="checkbox" id="s-mascot" ${cfg.showMascot ? 'checked' : ''}><span class="switch-track"></span></label></div>
+        <div class="setting-row"><span>Гуляет по низу экрана (можно тянуть и бросать)</span><label class="switch"><input type="checkbox" id="s-mascot-roam" ${cfg.mascotRoamingEnabled ? 'checked' : ''}><span class="switch-track"></span></label></div>
+        <div class="setting-row"><span>Реплики по текущему меню</span><label class="switch"><input type="checkbox" id="s-mascot-speech" ${cfg.mascotSpeechEnabled ? 'checked' : ''}><span class="switch-track"></span></label></div>
+        <div class="setting-row"><span>Размер маскота (<span id="s-mascot-sz-val" class="mono">${Math.round((cfg.mascotScale || 1) * 100)}</span>%)</span><input type="range" id="s-mascot-sz" min="0.75" max="1.35" step="0.05" value="${cfg.mascotScale || 1}"></div>
         <div class="setting-row"><span>Сворачивать в трей при закрытии</span><label class="switch"><input type="checkbox" id="s-tray" ${cfg.minimizeToTray ? 'checked' : ''}><span class="switch-track"></span></label></div>
       `;
       box.querySelectorAll('[data-lv]').forEach((b) => { b.onclick = () => { cfg.lessonsView = b.dataset.lv; saveCfg(); applyClasses(); renderSettingsDetail(); renderLessons(); }; });
@@ -1668,6 +1793,10 @@
         if (btn) { btn.textContent = 'Сброшено'; setTimeout(() => { btn.textContent = 'Сбросить'; }, 1200); }
       };
       document.getElementById('s-mascot').onchange = (e) => { cfg.showMascot = e.target.checked; document.getElementById('sidebar-mascot-card').classList.toggle('hidden', !cfg.showMascot); saveCfg(); };
+      document.getElementById('s-mascot-roam').onchange = (e) => { cfg.mascotRoamingEnabled = e.target.checked; saveCfg(); };
+      document.getElementById('s-mascot-speech').onchange = (e) => { cfg.mascotSpeechEnabled = e.target.checked; saveCfg(); };
+      document.getElementById('s-mascot-sz').oninput = (e) => { cfg.mascotScale = Number(e.target.value); document.getElementById('s-mascot-sz-val').textContent = String(Math.round(cfg.mascotScale * 100)); };
+      document.getElementById('s-mascot-sz').onchange = () => saveCfg();
       document.getElementById('s-tray').onchange = (e) => { cfg.minimizeToTray = e.target.checked; saveCfg(); };
     } else if (activeSettingsCat === 'effects') {
       box.innerHTML = `
@@ -1678,7 +1807,7 @@
         <div class="setting-row"><span>Профиль производительности</span><div class="segmented segmented-sm"><button class="seg-btn ${cfg.performance === 'AUTO' ? 'active' : ''}" data-pf="AUTO">Авто</button><button class="seg-btn ${cfg.performance === 'HIGH' ? 'active' : ''}" data-pf="HIGH">Макс</button><button class="seg-btn ${cfg.performance === 'ECO' ? 'active' : ''}" data-pf="ECO">Эко</button></div></div>
       `;
       document.getElementById('s-glass').onchange = (e) => { cfg.effects.liquidGlassEnabled = e.target.checked; document.body.classList.toggle('glass-on', e.target.checked); saveCfg(); };
-      document.getElementById('s-anim').onchange = (e) => { cfg.effects.animationsEnabled = e.target.checked; syncWeatherLoop(); saveCfg(); };
+      document.getElementById('s-anim').onchange = (e) => { cfg.effects.animationsEnabled = e.target.checked; applyClasses(); syncWeatherLoop(); saveCfg(); };
       document.getElementById('s-bh').onchange = (e) => { cfg.effects.blackHoleStarsEnabled = e.target.checked; saveCfg(); };
       box.querySelectorAll('[data-pf]').forEach((b) => { b.onclick = () => { cfg.performance = b.dataset.pf; syncWeatherLoop(); saveCfg(); renderSettingsDetail(); }; });
     } else if (activeSettingsCat === 'weather') {
@@ -1790,6 +1919,7 @@
   function saveCfg() { window.myschool.writeStore('config', cfg); }
   function applyClasses() {
     document.body.classList.toggle('glass-on', Boolean(cfg.effects.liquidGlassEnabled));
+    document.body.classList.toggle('no-anim', !cfg.effects.animationsEnabled);
     document.body.classList.toggle('density-compact', cfg.density === 'compact');
     document.getElementById('sidebar-mascot-card').classList.toggle('hidden', !cfg.showMascot);
     document.querySelectorAll('#lessons-view-seg .seg-btn').forEach((x) => {
@@ -2366,6 +2496,9 @@
         setTimeout(() => { if (sidebarLum) sidebarLum.refresh(); }, 3100);
       }
     });
+    if (window.MascotLum.mountRoamingAngel) {
+      window.MascotLum.mountRoamingAngel(() => activeTabName, () => cfg);
+    }
 
     const savedAuth = await window.myschool.readStore('auth');
     if (savedAuth && savedAuth.token) enterApp(savedAuth);

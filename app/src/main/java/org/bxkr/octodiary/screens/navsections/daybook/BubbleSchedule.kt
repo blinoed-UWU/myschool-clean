@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -667,21 +668,35 @@ fun ListSchedule(
     }
 
     val listMetrics = org.bxkr.octodiary.ui.adaptive.LocalAdaptiveMetrics.current
+    val isWatch = listMetrics.isWatch
+    val dataVer = org.bxkr.octodiary.DataService.dataVersion.intValue
+    val dayHomeworks = remember(dayKey, org.bxkr.octodiary.DataService.homeworks, dataVer) {
+        org.bxkr.octodiary.DataService.homeworks.filter { hw ->
+            hw.date.startsWith(dayKey) || hw.datePreparedFor.startsWith(dayKey)
+        }
+    }
+    val nowMs = remember(dayKey) { System.currentTimeMillis() }
     val listState = rememberLazyListState()
     LazyColumn(
         state = listState,
         modifier = modifier
             .fillMaxSize()
-            .then(if (listMetrics.isWatch) Modifier.watchRotaryLazyScroll(listState) else Modifier),
+            .then(if (isWatch) Modifier.watchRotaryLazyScroll(listState) else Modifier),
         contentPadding = PaddingValues(
             top = 6.dp,
-            bottom = if (listMetrics.isWatch) listMetrics.roundBottomPadding + 6.dp else 108.dp
+            bottom = if (isWatch) listMetrics.roundBottomPadding + 6.dp else 112.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(if (listMetrics.isWatch) 6.dp else 8.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isWatch) 6.dp else 10.dp)
     ) {
         itemsIndexed(sortedEvents, key = { idx, ev -> "${dayKey}_${ev.id}_$idx" }) { idx, ev ->
-            val startStr = ev.startAt.parseLongDateOrNull()?.formatToTime() ?: ""
-            val finishStr = ev.finishAt.parseLongDateOrNull()?.formatToTime() ?: ""
+            val startDate = ev.startAt.parseLongDateOrNull()
+            val finishDate = ev.finishAt.parseLongDateOrNull()
+            val startStr = startDate?.formatToTime() ?: ""
+            val finishStr = finishDate?.formatToTime() ?: ""
+            val isLiveNow = startDate != null && finishDate != null && nowMs in startDate.time until finishDate.time
+            val liveProgress = if (isLiveNow && startDate != null && finishDate != null) {
+                computeLessonProgress(startDate.time, finishDate.time, nowMs)
+            } else 0f
             val room = ev.roomNumber?.takeIf { it.isNotBlank() } ?: ev.place?.takeIf { it.isNotBlank() }
             val firstMark = ev.marks?.firstOrNull()?.value
             val isControl = isControlPresent(ev.control)
@@ -689,108 +704,211 @@ fun ListSchedule(
             val isCancelled = ev.cancelled == true
             val isReplaced = ev.replaced == true
 
+            val matchedHw = remember(ev.id, ev.subjectId, ev.subjectName, dayHomeworks) {
+                dayHomeworks.firstOrNull { hw ->
+                    (ev.subjectId != null && hw.subjectId == ev.subjectId) ||
+                        (!ev.subjectName.isNullOrBlank() && hw.subjectName.equals(ev.subjectName, ignoreCase = true))
+                }
+            }
+            val hwPreview = remember(ev.homework, matchedHw) {
+                val fromEvent = ev.homework?.descriptions.orEmpty()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .joinToString("; ")
+                when {
+                    fromEvent.isNotBlank() -> fromEvent
+                    matchedHw != null && matchedHw.homework.isNotBlank() -> matchedHw.homework.trim()
+                    matchedHw != null && matchedHw.description.isNotBlank() -> matchedHw.description.trim()
+                    else -> ""
+                }
+            }
+            val hwDone = matchedHw?.isDone == true
+            val hasGdzNumbers = remember(ev.subjectName, hwPreview, customization.showGdzHelper) {
+                !isWatch && customization.showGdzHelper && hwPreview.isNotBlank() &&
+                    org.bxkr.octodiary.domain.GdzResolver.mapSubjectToGdz(ev.subjectName) != null &&
+                    org.bxkr.octodiary.domain.GdzResolver.extractHomeworkTasks(hwPreview).isNotEmpty()
+            }
+            val themePreview = ev.lessonTheme?.trim().orEmpty()
+
             LiquidGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (!isWatch) Modifier.heightIn(min = 92.dp) else Modifier)
                     .chaosDetachable("list_${dayKey}_${ev.id}"),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(
+                    horizontal = if (isWatch) 12.dp else 16.dp,
+                    vertical = if (isWatch) 10.dp else 14.dp
+                ),
                 onClick = {
                     soundPlayer.play(CosmicSound.WaterSpread)
                     selectedEvent = ev
                 }
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(if (isWatch) 4.dp else 8.dp)
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (showLessonNumbers) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isCancelled) Color(0xFF2B1010) else Color.White)
-                                    .padding(2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (isWatch) 8.dp else 12.dp)
+                        ) {
+                            if (showLessonNumbers) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (isWatch) 26.dp else 34.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isCancelled) Color(0xFF2B1010) else Color.White)
+                                        .padding(2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = (idx + 1).toString().padStart(2, '0'),
+                                        style = (if (isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleSmall).copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = if (isCancelled) Color(0xFFE55353) else Color.Black
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    text = (idx + 1).toString().padStart(2, '0'),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = FontFamily.Monospace,
+                                    text = ev.subjectName ?: ev.title ?: stringResource(R.string.event),
+                                    style = (if (isWatch) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium).copy(
+                                        fontFamily = fontFamily,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = if (isCancelled) Color(0xFFE55353) else Color.Black
+                                    color = if (isCancelled) Color.White.copy(alpha = 0.55f) else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = ev.subjectName ?: ev.title ?: stringResource(R.string.event),
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = fontFamily,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = if (isCancelled) Color.White.copy(alpha = 0.55f) else Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val meta = listOfNotNull(
-                                "$startStr–$finishStr".takeIf { startStr.isNotBlank() && finishStr.isNotBlank() },
-                                room?.let { "каб. $it" }
-                            ).joinToString(" · ")
-                            if (meta.isNotBlank()) {
-                                Text(
-                                    text = meta,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = Color.White.copy(alpha = 0.62f)
-                                )
-                            }
-                            if (isControl || isMissed || isCancelled || isReplaced) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier.padding(top = 2.dp)
-                                ) {
-                                    if (isControl) {
-                                        ListScheduleBadge(text = "КР", danger = true)
-                                    }
-                                    if (isMissed) {
-                                        ListScheduleBadge(text = "Н", danger = true)
-                                    }
-                                    if (isCancelled) {
-                                        ListScheduleBadge(text = "Отменён", danger = true)
-                                    }
-                                    if (isReplaced) {
-                                        ListScheduleBadge(text = "Замена", danger = false)
+                                val meta = listOfNotNull(
+                                    "$startStr–$finishStr".takeIf { startStr.isNotBlank() && finishStr.isNotBlank() },
+                                    room?.let { "каб. $it" },
+                                    if (isLiveNow) "Сейчас" else null
+                                ).joinToString(" · ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = (if (isWatch) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium).copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = if (isLiveNow) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.65f)
+                                    )
+                                }
+                                if (isControl || isMissed || isCancelled || isReplaced || hasGdzNumbers) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        if (isControl) {
+                                            ListScheduleBadge(text = "КР", danger = true)
+                                        }
+                                        if (isMissed) {
+                                            ListScheduleBadge(text = "Н", danger = true)
+                                        }
+                                        if (isCancelled) {
+                                            ListScheduleBadge(text = "Отменён", danger = true)
+                                        }
+                                        if (isReplaced) {
+                                            ListScheduleBadge(text = "Замена", danger = false)
+                                        }
+                                        if (hasGdzNumbers) {
+                                            ListScheduleBadge(text = "ГДЗ", danger = false)
+                                        }
                                     }
                                 }
                             }
                         }
+
+                        if (!firstMark.isNullOrBlank()) {
+                            val isLowMark = firstMark.trim() == "2" || firstMark.trim() == "1"
+                            val markTint = if (isLowMark) Color(0xFFE55353) else Color.White
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isWatch) 26.dp else 32.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isLowMark) Color(0xFF2B1010) else Color.White.copy(alpha = 0.10f))
+                                    .border(1.1.dp, markTint, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = firstMark,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = markTint
+                                )
+                            }
+                        }
                     }
 
-                    if (!firstMark.isNullOrBlank()) {
-                        val isLowMark = firstMark.trim() == "2" || firstMark.trim() == "1"
-                        val markTint = if (isLowMark) Color(0xFFE55353) else Color.White
+                    if (isLiveNow && liveProgress > 0f) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .fillMaxWidth()
+                                .height(3.dp)
                                 .clip(CircleShape)
-                                .border(1.dp, markTint, CircleShape),
-                            contentAlignment = Alignment.Center
+                                .background(Color.White.copy(alpha = 0.14f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(liveProgress.coerceIn(0.04f, 1f))
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                        }
+                    }
+
+                    if (hwPreview.isNotBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = if (hwDone) 0.04f else 0.08f))
+                                .border(
+                                    width = 0.75.dp,
+                                    color = Color.White.copy(alpha = if (hwDone) 0.12f else 0.22f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = firstMark,
-                                style = MaterialTheme.typography.labelMedium.copy(
+                                text = if (hwDone) "ДЗ · Готово:" else "ДЗ:",
+                                style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = markTint
+                                color = if (hwDone) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.88f)
+                            )
+                            Text(
+                                text = hwPreview,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
+                                color = Color.White.copy(alpha = if (hwDone) 0.50f else 0.84f),
+                                maxLines = if (isWatch) 1 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                         }
+                    } else if (themePreview.isNotBlank() && !isWatch) {
+                        Text(
+                            text = "Тема: $themePreview",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = fontFamily),
+                            color = Color.White.copy(alpha = 0.48f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 2.dp)
+                        )
                     }
                 }
             }

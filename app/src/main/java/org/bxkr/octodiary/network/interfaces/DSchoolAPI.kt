@@ -58,6 +58,7 @@ interface DSchoolAPI {
         @Query("per_page") perPage: Int = 1000,
         @Query("types") types: String = "student",
         @Header("profile-type") profileType: String = "student",
+        @Header("Authorization") bearerToken: String = "Bearer $accessToken",
     ): Call<List<ClassMember>>
 
     @GET("ej/family/homework/launch")

@@ -638,32 +638,59 @@ object DataService {
             personId = child.contingentGuid,
             date = Date().formatToDay()
         ).baseEnqueue({ _, _, _ ->
-            ranking = emptyList()
+            if (ranking.isEmpty()) ranking = emptyList()
             hasRanking = true
             onPartDone()
         }, { _, _ ->
-            ranking = emptyList()
+            if (ranking.isEmpty()) ranking = emptyList()
             hasRanking = true
             onPartDone()
         }) {
             ranking = it
             hasRanking = true
+            dataVersion.intValue += 1
             onPartDone()
+        }
+
+        val tryParentMembers = {
+            dSchoolApi.classMembers(
+                accessToken = token,
+                studentId = child.studentId,
+                classUnitId = child.classUnitId,
+                profileType = "parent"
+            ).baseEnqueue({ _, _, _ ->
+                // Preserve previously cached classMembers on error
+                onPartDone()
+            }, { _, _ ->
+                onPartDone()
+            }) { list ->
+                if (list.isNotEmpty()) {
+                    classMembers = list
+                    hasClassMembers = true
+                    dataVersion.intValue += 1
+                }
+                onPartDone()
+            }
         }
 
         dSchoolApi.classMembers(
             accessToken = token,
             studentId = child.studentId,
-            classUnitId = child.classUnitId
+            classUnitId = child.classUnitId,
+            profileType = "student"
         ).baseEnqueue({ _, _, _ ->
-            classMembers = emptyList()
-            onPartDone()
+            tryParentMembers()
         }, { _, _ ->
-            classMembers = emptyList()
-            onPartDone()
-        }) {
-            classMembers = it
-            onPartDone()
+            tryParentMembers()
+        }) { list ->
+            if (list.isNotEmpty()) {
+                classMembers = list
+                hasClassMembers = true
+                dataVersion.intValue += 1
+                onPartDone()
+            } else {
+                tryParentMembers()
+            }
         }
     }
 

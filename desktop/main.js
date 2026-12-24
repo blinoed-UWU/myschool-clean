@@ -260,11 +260,14 @@ function createWindow() {
           (async () => {
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             document.querySelector('.nav-item[data-tab="homeworks"]').click();
-            await wait(150);
+            await wait(160);
+            const smartPillCount = document.querySelectorAll('#hw-day-strip .pill-btn').length;
+            const allPill = document.querySelector('#hw-day-strip [data-hwday="all"]');
+            if (allPill) { allPill.click(); await wait(80); }
             const hwCards = document.querySelectorAll('#homeworks-list .hw-card').length;
             const urgencyBadges = document.querySelectorAll('#homeworks-list .badge-overdue, #homeworks-list .badge-today').length;
             const gdzPills = document.querySelectorAll('#homeworks-list .btn-gdz-pill').length;
-            return { hwCards, urgencyBadges, gdzPills };
+            return { smartPillCount, hwCards, urgencyBadges, gdzPills };
           })();
         `);
         await snap('04_homeworks');
@@ -342,6 +345,21 @@ function createWindow() {
               '<a href="/class-9/algebra/makarichev-14/task-412/">412</a>',
               { kind: 'EXERCISE', number: '412' }
             ) === 'https://gdz.ru/class-9/algebra/makarichev-14/task-412/';
+            const gdzPrtOk = window.MySchoolAPI.findBestGdzTaskUrl(
+              '/class-6/matematika/vilenkin-13-23/',
+              '<a href="/class-6/matematika/vilenkin-13-23/1-prt-145/">145</a><a href="/class-6/matematika/vilenkin-13-23/2-prt-145/">145</a>',
+              { kind: 'EXERCISE', number: '145', partHint: 2 }
+            ) === 'https://gdz.ru/class-6/matematika/vilenkin-13-23/2-prt-145/';
+            const gdzPageOk = window.MySchoolAPI.findBestGdzTaskUrl(
+              '/class-9/english/reshebnik-spotlight-9-vaulina-yu-e/',
+              '<a href="/class-9/english/reshebnik-spotlight-9-vaulina-yu-e/42-s/">42</a>',
+              { kind: 'PAGE', number: '42' }
+            ) === 'https://gdz.ru/class-9/english/reshebnik-spotlight-9-vaulina-yu-e/42-s/';
+            const gdzRedirectOk = window.MySchoolAPI.findBestGdzTaskUrl(
+              '/class-7/russkii_yazik/baranov/',
+              '<a href="/class-7/russkii_yazik/baranova/1-nom/">1</a><a href="/class-7/russkii_yazik/baranova/12-nom/">12</a><a href="/class-7/russkii_yazik/baranova/13-nom/">13</a>',
+              { kind: 'EXERCISE', number: '12' }
+            ) === 'https://gdz.ru/class-7/russkii_yazik/baranova/12-nom/';
             const badProxy = await window.myschool.setProxy({ routeMode: 'CUSTOM_PROXY', proxyHost: 'evil.com;http://inject', proxyPort: 8080 });
             document.querySelector('.settings-nav-btn[data-cat="configs"]').click();
             await wait(80);
@@ -365,7 +383,7 @@ function createWindow() {
             const thresholdUpdated = document.getElementById('s-gpa-custom').value === '4.60';
             document.querySelector('[data-th="4.65"]').click();
             await wait(60);
-            return { settingsPanes, blockedStatus: blocked && blocked.status, blockedExtStatus: blockedExt && blockedExt.status, blockedYandexStatus: blockedYandex && blockedYandex.status, blockedGdzPathStatus: blockedGdzPath && blockedGdzPath.status, gdzDirectOk, proxyBlocked: badProxy && !badProxy.ok, xssClean, thresholdUpdated };
+            return { settingsPanes, blockedStatus: blocked && blocked.status, blockedExtStatus: blockedExt && blockedExt.status, blockedYandexStatus: blockedYandex && blockedYandex.status, blockedGdzPathStatus: blockedGdzPath && blockedGdzPath.status, gdzDirectOk, gdzPrtOk, gdzPageOk, gdzRedirectOk, proxyBlocked: badProxy && !badProxy.ok, xssClean, thresholdUpdated };
           })();
         `);
         await snap('07_settings');
@@ -393,7 +411,7 @@ function createWindow() {
         const summary = Object.assign({}, res1, res2, res2b, res3, res4, res5, res5c, res5b, res6, res7);
         clearTimeout(timer);
         if (
-          summary.verText !== 'v9.1.1' ||
+          summary.verText !== 'v9.2.0' ||
           !summary.mainActive ||
           summary.radarRows < 1 ||
           summary.testRows < 1 ||
@@ -401,6 +419,7 @@ function createWindow() {
           summary.bubbles < 4 ||
           !summary.icsOk ||
           summary.cableItems < 4 ||
+          summary.smartPillCount < 2 ||
           summary.hwCards < 1 ||
           summary.urgencyBadges < 1 ||
           summary.gdzPills < 3 ||
@@ -421,6 +440,9 @@ function createWindow() {
           summary.blockedYandexStatus !== 403 ||
           summary.blockedGdzPathStatus !== 403 ||
           !summary.gdzDirectOk ||
+          !summary.gdzPrtOk ||
+          !summary.gdzPageOk ||
+          !summary.gdzRedirectOk ||
           !summary.proxyBlocked ||
           !summary.xssClean ||
           !summary.thresholdUpdated ||
@@ -570,16 +592,18 @@ ipcMain.handle('gdz:fetch-page', async (_, relPath) => {
   }
   const cacheKey = clean.toLowerCase();
   if (gdzPageCache.has(cacheKey)) {
-    return { ok: true, status: 200, html: gdzPageCache.get(cacheKey) };
+    const cached = gdzPageCache.get(cacheKey);
+    return { ok: true, status: 200, html: cached.html, finalPath: cached.finalPath };
   }
   if (IS_SMOKE) {
     return { ok: false, status: 0, error: 'Offline smoke mode' };
   }
   const controller = new AbortController();
-  const tid = setTimeout(() => controller.abort(), 3500);
+  const tid = setTimeout(() => controller.abort(), 7500);
   try {
     const res = await net.fetch(`https://gdz.ru${clean}`, {
       method: 'GET',
+      redirect: 'follow',
       headers: {
         'Accept': 'text/html,application/xhtml+xml',
         'Accept-Language': 'ru-RU,ru;q=0.9',
@@ -590,15 +614,22 @@ ipcMain.handle('gdz:fetch-page', async (_, relPath) => {
     if (!res.ok) {
       return { ok: false, status: res.status };
     }
+    let finalPath = clean;
+    try {
+      const parsedFinal = new URL(res.url).pathname;
+      if (parsedFinal && GDZ_PAGE_PATH_RE.test(parsedFinal)) {
+        finalPath = parsedFinal;
+      }
+    } catch {}
     const html = await res.text();
     if (html && html.length <= 2 * 1024 * 1024) {
       if (gdzPageCache.size >= 64) {
         const firstKey = gdzPageCache.keys().next().value;
         if (firstKey) gdzPageCache.delete(firstKey);
       }
-      gdzPageCache.set(cacheKey, html);
+      gdzPageCache.set(cacheKey, { html, finalPath });
     }
-    return { ok: true, status: res.status, html };
+    return { ok: true, status: res.status, html, finalPath };
   } catch (err) {
     return { ok: false, status: 0, error: String(err) };
   } finally {
