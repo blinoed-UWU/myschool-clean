@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#08090B" />
+  <meta name="description" content="Спокойный минималистичный веб-дневник МЭШ и Моей школы МО с прямым подключением к официальным порталам." />
+  <title>Моя Школа</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=JetBrains+Mono:wght@400;500;600&family=Onest:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="light-soft motion-silk">
+  <!-- Ambient Black Light Layers -->
+  <div id="ambient-light" aria-hidden="true">
+    <div class="ambient-dome"></div>
+    <div class="ambient-vignette"></div>
+    <div class="ambient-grain"></div>
+    <div id="cursor-light" class="cursor-light"></div>
+  </div>
+
+  <!-- Minimal Floating Top Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button id="brand-home" class="brand" type="button" aria-label="На главную">
+        <svg class="brand-glyph" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-opacity="0.88" stroke-width="1.5" />
+          <circle cx="12" cy="12" r="2.6" fill="currentColor" />
+          <circle cx="18.2" cy="5.8" r="1.4" fill="currentColor" fill-opacity="0.52" />
+        </svg>
+        <span class="brand-word">Моя Школа</span>
+      </button>
+
+      <nav class="main-nav" aria-label="Разделы дневника">
+        <div id="nav-pill-bg" class="nav-pill-bg" aria-hidden="true"></div>
+        <button class="nav-link active" type="button" data-tab="diary">Дневник</button>
+        <button class="nav-link" type="button" data-tab="homeworks">Задания</button>
+        <button class="nav-link" type="button" data-tab="marks">Оценки</button>
+        <button class="nav-link" type="button" data-tab="finals">Итоги</button>
+        <button class="nav-link" type="button" data-tab="visits">Посещаемость</button>
+        <button class="nav-link" type="button" data-tab="ranking">Рейтинг</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="focus-anchor">
+          <button id="focus-pill" class="top-pill" type="button" title="Таймер фокуса" aria-expanded="false" aria-controls="focus-popover">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="13" r="8" />
+              <path d="M12 9v4l2.5 1.8" />
+              <path d="M9 2h6" />
+            </svg>
+            <span id="focus-pill-label" class="mono">Фокус</span>
+          </button>
+          <div id="focus-popover" class="popover-panel hidden" role="dialog" aria-label="Таймер фокуса">
+            <div class="popover-head">
+              <span class="popover-title">Фокус</span>
+              <span id="focus-mode-note" class="subtle-text">Тихая сессия</span>
+            </div>
+            <div id="focus-clock" class="focus-clock mono">25:00</div>
+            <div class="focus-presets">
+              <button class="chip-btn focus-preset" type="button" data-min="15">15 мин</button>
+              <button class="chip-btn focus-preset active" type="button" data-min="25">25 мин</button>
+              <button class="chip-btn focus-preset" type="button" data-min="45">45 мин</button>
+            </div>
+            <div class="focus-controls">
+              <button id="focus-toggle" class="btn-primary" type="button">Начать</button>
+              <button id="focus-reset" class="btn-quiet" type="button">Сбросить</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-cmd" class="icon-btn" type="button" title="Быстрый поиск (Ctrl+K)" aria-label="Быстрый поиск">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.8-3.8" />
+          </svg>
+        </button>
+
+        <button id="btn-sync" class="icon-btn" type="button" title="Обновить данные" aria-label="Обновить данные">
+          <svg class="sync-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.5 11.5a8.5 8.5 0 1 0-2.1 5.6" />
+            <path d="M20.5 5.5v6h-6" />
+          </svg>
+        </button>
+
+        <button id="btn-account" class="account-pill" type="button" title="Аккаунт и вход">
+          <span id="account-avatar" class="account-dot" aria-hidden="true">Д</span>
+          <span id="account-label" class="account-name">Войти</span>
+        </button>
+
+        <button id="btn-settings" class="icon-btn" type="button" title="Настройки" aria-label="Настройки">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Subtle Demo / Sync Status Strip -->
+  <div id="mode-banner" class="mode-banner hidden">
+    <span id="mode-banner-text">Демо-режим. Данные для ознакомления — войдите, чтобы увидеть свой настоящий дневник.</span>
+    <button id="mode-banner-login" class="inline-action" type="button">Подключить аккаунт</button>
+  </div>
+
+  <!-- Main Stage -->
+  <main id="view-stage" class="page-shell">
+    <!-- VIEW 1: DIARY (Classic Original-Portal Week Spread, Refined) -->
+    <section id="view-diary" class="view active" aria-labelledby="diary-title">
+      <div class="view-header">
+        <div class="heading-group">
+          <h1 id="diary-title" class="display-title">Дневник</h1>
+          <p id="diary-subtitle" class="subtitle-text">Учебная неделя</p>
+        </div>
+
+        <div class="header-controls">
+          <div class="week-nav" role="group" aria-label="Переключение недель">
+            <button id="week-prev" class="icon-btn icon-btn-sm" type="button" aria-label="Предыдущая неделя">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+            <span id="week-range-label" class="week-range mono"></span>
+            <button id="week-next" class="icon-btn icon-btn-sm" type="button" aria-label="Следующая неделя">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg>
+            </button>
+          </div>
+          <button id="btn-today" class="chip-btn" type="button">Сегодня</button>
+          <div class="segmented" id="diary-mode-seg" role="group" aria-label="Вид дневника">
+            <button class="seg-btn active" type="button" data-dmode="week">Неделя</button>
+            <button class="seg-btn" type="button" data-dmode="day">День</button>
+          </div>
+          <button id="btn-export-ics" class="icon-btn icon-btn-sm" type="button" title="Скачать расписание недели (.ics)" aria-label="Экспорт в календарь .ics">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4" /><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="diary-day-strip" class="day-strip hidden" role="tablist" aria-label="Дни недели"></div>
+
+      <div class="diary-layout">
+        <div id="diary-days" class="diary-days-col"></div>
+
+        <aside class="diary-rail">
+          <div class="card rail-card bell-card">
+            <div class="card-head">
+              <span class="card-label">Сейчас</span>
+              <span id="bell-clock-now" class="mono subtle-text"></span>
+            </div>
+            <div id="bell-headline" class="bell-headline">Загрузка расписания</div>
+            <div id="bell-detail" class="subtle-text"></div>
+            <div class="breath-track" aria-hidden="true">
+              <div id="bell-progress" class="breath-fill"></div>
+            </div>
+          </div>
+
+          <div class="card rail-card">
+            <div class="card-head">
+              <span class="card-label">Средний балл</span>
+              <button class="text-btn" type="button" data-jump="marks">Все оценки</button>
+            </div>
+            <div class="rail-gpa-row">
+              <span id="rail-gpa" class="display-num mono">—</span>
+              <span id="rail-hw-count" class="subtle-text"></span>
+            </div>
+            <div id="rail-sparkline" class="rail-sparkline"></div>
+          </div>
+
+          <div class="card rail-card">
+            <div class="card-head">
+              <span class="card-label">Ближайшие работы</span>
+              <span id="rail-tests-count" class="subtle-text mono">0</span>
+            </div>
+            <div id="rail-tests" class="rail-list"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 2: HOMEWORKS -->
+    <section id="view-homeworks" class="view" aria-labelledby="hw-title">
+      <div class="view-header">
+        <div class="heading-group">
+          <h1 id="hw-title" class="display-title">Задания</h1>
+          <p id="hw-subtitle" class="subtitle-text">Умный переход к актуальному учебному дню</p>
+        </div>
+
+        <div class="header-controls">
+          <div class="search-field">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.8-3.8" />
+            </svg>
+            <input id="hw-search" type="search" placeholder="Найти предмет или задание" aria-label="Поиск по заданиям" />
+          </div>
+          <div class="segmented" id="hw-filter-seg" role="group" aria-label="Фильтр заданий">
+            <button class="seg-btn active" type="button" data-hfilter="all">Все</button>
+            <button class="seg-btn" type="button" data-hfilter="active">Активные</button>
+            <button class="seg-btn" type="button" data-hfilter="done">Готово</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="hw-day-strip" class="day-strip" role="tablist" aria-label="Дни заданий"></div>
+
+      <div id="hw-progress-wrap" class="progress-ribbon hidden">
+        <div class="breath-track">
+          <div id="hw-progress-fill" class="breath-fill"></div>
+        </div>
+        <span id="hw-progress-text" class="mono subtle-text"></span>
+      </div>
+
+      <div id="hw-list" class="hw-list"></div>
+    </section>
+
+    <!-- VIEW 3: MARKS & WHAT-IF CALCULATOR -->
+    <section id="view-marks" class="view" aria-labelledby="marks-title">
+      <div class="view-header">
+        <div class="heading-group">
+          <h1 id="marks-title" class="display-title">Оценки</h1>
+          <p class="subtitle-text">Динамика среднего балла и спокойный расчёт цели</p>
+        </div>
+        <div class="header-controls">
+          <div class="segmented" id="marks-period-seg" role="group" aria-label="Период оценок"></div>
+        </div>
+      </div>
+
+      <div id="marks-kpi-strip" class="kpi-strip"></div>
+
+      <div class="card chart-card">
+        <div class="card-head">
+          <div>
+            <span class="card-label">Динамика взвешенного балла</span>
+            <p class="subtle-text">Наведите курсор на точку, чтобы увидеть оценку и дату</p>
+          </div>
+          <div id="marks-chart-target-label" class="mono subtle-text"></div>
+        </div>
+        <div id="marks-chart-wrap" class="chart-wrap">
+          <div id="marks-chart"></div>
+          <div id="marks-chart-tooltip" class="chart-tooltip hidden"></div>
+        </div>
+      </div>
+
+      <div id="marks-subjects" class="subjects-grid"></div>
+    </section>
+
+    <!-- VIEW 4: FINALS -->
+    <section id="view-finals" class="view" aria-labelledby="finals-title">
+      <div class="view-header">
+        <div class="heading-group">
+          <h1 id="finals-title" class="display-title">Итоги</h1>
+          <p class="subtitle-text">Сравнение четвертей и предварительный годовой балл</p>
+        </div>
+        <div class="header-controls">
+          <div class="segmented" id="finals-filter-seg" role="group" aria-label="Фильтр предметов">
+            <button class="seg-btn active" type="button" data-ffilter="all">Все</button>
+            <button class="seg-btn" type="button" data-ffilter="risk">Риск</button>
+            <button class="seg-btn" type="button" data-ffilter="top">Отличные</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="finals-summary" class="kpi-strip"></div>
+      <div class="card table-card">
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead id="finals-thead"></thead>
+            <tbody id="finals-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: VISITS & ATTENDANCE -->
+    <section id="view-visits" class="view" aria-labelledby="visits-title">
+      <div class="view-header">
+        <div class="heading-group">
+          <h1 id="visits-title" class="display-title">Посещаемость</h1>
+          <p class="subtitle-text">Отметки проходной и пропущенные уроки</p>
+        </div>
+      </div>
+
+      <div id="visits-summary" class="kpi-strip"></div>
+      <div id="visits-list" class="visits-timeline"></div>
+    </section>
+
+    <!-- VIEW 6: CLASS RANKING -->
+    <section id="view-ranking" class="view" aria-labelledby="ranking-title">
+      <div class="view-header">
+        <div class="heading-group">
+          <h1 id="ranking-title" class="display-title">Рейтинг класса</h1>
+          <p id="ranking-subtitle" class="subtitle-text">Средний балл среди одноклассников</p>
+        </div>
+      </div>
+
+      <div id="ranking-podium" class="podium-row"></div>
+      <p id="ranking-note" class="subtle-text note-line hidden"></p>
+      <div id="ranking-list" class="ranking-list"></div>
+    </section>
+  </main>
+
+  <!-- Calm Auth Modal -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-panel auth-panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="auth-modal-title" class="modal-title">Подключение дневника</h2>
+          <p class="subtle-text">Прямой запрос в официальный портал по HTTPS. Токен хранится только в вашем браузере.</p>
+        </div>
+        <button id="auth-close" class="icon-btn icon-btn-sm" type="button" aria-label="Закрыть">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      </div>
+
+      <div class="segmented segmented-full" id="auth-platform-seg">
+        <button class="seg-btn active" type="button" data-diary="mosreg">Моя школа МО</button>
+        <button class="seg-btn" type="button" data-diary="mes">МЭШ (school.mos.ru)</button>
+      </div>
+
+      <div class="auth-block">
+        <div class="auth-block-head">
+          <span class="card-label">Способ 1. Вход в 1 клик через закладку</span>
+          <span class="subtle-text">Удобнее всего для ПК</span>
+        </div>
+        <p class="auth-desc">Перетащите кнопку ниже на панель закладок браузера. Затем откройте официальный сайт дневника, войдите через Госуслуги и нажмите эту закладку.</p>
+        <div class="bookmarklet-row">
+          <a id="bookmarklet-link" class="bookmarklet-pill" href="#" draggable="true" title="Перетащите на панель закладок">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /></svg>
+            <span>Войти в Мою Школу</span>
+          </a>
+          <button id="btn-open-portal" class="chip-btn" type="button">Открыть портал</button>
+        </div>
+      </div>
+
+      <div class="auth-block">
+        <div class="auth-block-head">
+          <span class="card-label">Способ 2. Вставить токен вручную</span>
+          <button id="btn-copy-console" class="text-btn" type="button">Скопировать команду для F12</button>
+        </div>
+        <div class="token-row">
+          <input id="auth-token-input" class="text-input mono" type="password" autocomplete="off" placeholder="eyJhbGciOi..." aria-label="Токен доступа" />
+          <button id="btn-auth-submit" class="btn-primary" type="button">Войти</button>
+        </div>
+        <p id="auth-error" class="error-line hidden"></p>
+      </div>
+
+      <div class="modal-foot">
+        <button id="btn-auth-demo" class="btn-quiet" type="button">Открыть демо-дневник</button>
+        <button id="btn-auth-logout" class="btn-quiet danger-text hidden" type="button">Выйти из аккаунта</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ranking Alias Modal -->
+  <div id="alias-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="alias-modal-title">
+    <div class="modal-panel small-panel">
+      <div class="modal-head">
+        <h2 id="alias-modal-title" class="modal-title">Подписать участника</h2>
+        <button id="alias-close" class="icon-btn icon-btn-sm" type="button" aria-label="Закрыть">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      </div>
+      <p class="subtle-text">Имя сохранится только в этом браузере.</p>
+      <input id="alias-input" class="text-input" type="text" maxlength="64" placeholder="Например: Алексей К." />
+      <div class="modal-foot">
+        <button id="alias-clear" class="btn-quiet" type="button">Сбросить</button>
+        <button id="alias-save" class="btn-primary" type="button">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-Over Settings Drawer -->
+  <div id="settings-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="settings-drawer" class="settings-drawer hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="drawer-head">
+      <h2 id="settings-title" class="modal-title">Настройки</h2>
+      <button id="settings-close" class="icon-btn icon-btn-sm" type="button" aria-label="Закрыть настройки">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="setting-group">
+        <span class="card-label">Чёрный свет</span>
+        <div class="segmented segmented-full" id="pref-light">
+          <button class="seg-btn active" type="button" data-val="soft">Мягкий</button>
+          <button class="seg-btn" type="button" data-val="calm">Спокойный</button>
+          <button class="seg-btn" type="button" data-val="off">Выкл</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <span class="card-label">Анимации</span>
+        <div class="segmented segmented-full" id="pref-motion">
+          <button class="seg-btn active" type="button" data-val="silk">Плавные</button>
+          <button class="seg-btn" type="button" data-val="crisp">Быстрые</button>
+          <button class="seg-btn" type="button" data-val="minimal">Минимум</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-label-row">
+          <span class="card-label">Порог на пятёрку</span>
+          <span id="pref-gpa-val" class="mono subtle-text">4.65</span>
+        </div>
+        <div class="chip-row" id="pref-gpa-presets">
+          <button class="chip-btn" type="button" data-th="4.50">4.50</button>
+          <button class="chip-btn" type="button" data-th="4.60">4.60</button>
+          <button class="chip-btn active" type="button" data-th="4.65">4.65</button>
+          <button class="chip-btn" type="button" data-th="4.70">4.70</button>
+        </div>
+        <input id="pref-gpa-slider" class="range-input" type="range" min="4.50" max="4.90" step="0.05" value="4.65" />
+      </div>
+
+      <div class="setting-group">
+        <span class="card-label">Расписание звонков</span>
+        <div class="chip-row" id="pref-bells">
+          <button class="chip-btn active" type="button" data-bell="standard">08:30</button>
+          <button class="chip-btn" type="button" data-bell="early">08:00</button>
+          <button class="chip-btn" type="button" data-bell="short">35 мин</button>
+          <button class="chip-btn" type="button" data-bell="second">2-я смена</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <label class="switch-row">
+          <span>Авто-ссылки GDZ.ru в заданиях</span>
+          <input id="pref-gdz" type="checkbox" checked />
+          <span class="switch-ui" aria-hidden="true"></span>
+        </label>
+        <div class="setting-inline">
+          <span class="subtle-text">Класс для ГДЗ (0 = авто)</span>
+          <input id="pref-gdz-grade" class="text-input compact mono" type="number" min="0" max="11" value="0" />
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <span class="card-label">Данные и аккаунт</span>
+        <div class="stack-actions">
+          <button id="drawer-open-auth" class="btn-secondary" type="button">Управление входом</button>
+          <button id="drawer-clear-cache" class="btn-quiet danger-text" type="button">Очистить локальный кэш</button>
+        </div>
+        <p class="subtle-text version-note">MySchool Web · прямое HTTPS-соединение без посредников</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Command Palette (Ctrl+K — instant, no animation) -->
+  <div id="cmd-backdrop" class="cmd-backdrop hidden" role="dialog" aria-modal="true" aria-label="Быстрый поиск">
+    <div class="cmd-panel">
+      <div class="cmd-head">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.8-3.8" />
+        </svg>
+        <input id="cmd-input" type="text" placeholder="Перейти к разделу, предмету или заданию..." autocomplete="off" />
+        <kbd class="kbd">Esc</kbd>
+      </div>
+      <div id="cmd-results" class="cmd-results"></div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -33,6 +33,7 @@
 
 | Платформа | Идентификатор / Тип | Файл релиза (`v9.2.0`) | Требования |
 | --- | --- | --- | --- |
+| **Web (Браузер ПК / PWA)** | Статический SPA | [blinoed-uwu.github.io/myschool-clean](https://blinoed-uwu.github.io/myschool-clean/) | Любой современный браузер |
 | **Android (Смартфоны и планшеты)** | `ru.myschool.clean` (`phone`) | `myschool-clean-9.2.0.apk` | Android 8.0+ (API 26+) |
 | **Wear OS (Смарт-часы)** | `ru.myschool.clean.wear` (`watch`) | `myschool-clean-watch-9.2.0.apk` (`9.2.0-watch`) | Wear OS 4+ / API 26+, круглый AMOLED |
 | **Linux — AppImage** | Портативный образ | `MySchool-Clean-9.2.0.AppImage` | x86_64 Linux |
