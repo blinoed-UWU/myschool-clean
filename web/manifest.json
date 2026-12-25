@@ -1,11 +1,11 @@
 {
   "name": "Моя Школа — Веб",
   "short_name": "Моя Школа",
-  "description": "Тихий минималистичный веб-дневник МЭШ и Моей школы МО",
+  "description": "Спокойный минималистичный веб-дневник МЭШ и Моей школы МО",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#08090B",
-  "theme_color": "#08090B",
+  "background_color": "#07080A",
+  "theme_color": "#07080A",
   "lang": "ru",
   "icons": [
     {
