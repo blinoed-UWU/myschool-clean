@@ -7,13 +7,58 @@
     'технолог', 'разговоры о важном', 'орксэ', 'основы религиоз',
     'обж', 'основы безопасности', 'хореограф', 'ритмик', 'проектная деятельн'
   ];
+  const GDZ_SUPPLEMENTAL_TOKENS = [
+    'рабочая тетрадь', 'тетрадь', 'workbook', 'контрольные', 'самостоятельные',
+    'дидактические', 'проверочные', 'тесты', 'тренажер', 'тренажёр',
+    'контурные карты', 'атлас', 'методическое пособие'
+  ];
+  const GDZ_BOOK_PATH_RE = /^\/class-(?:1[01]|[1-9])\/[a-z0-9_-]+\/[a-z0-9_-]+\/$/i;
+  const GDZ_CHAPTER_EX_RE = /^(\d+)-(?:prt|ch|chapter|par|p|part|glava|section|v|u|r)-(\d+)$/i;
+  const GDZ_PAGE_COMP_RE = /^\d+-page-(\d+)$/i;
+
+  let bridgeUrl = null;
+  let bridgeChecked = false;
+  const gdzBooksCache = new Map();
+  const gdzBookHtmlCache = new Map();
+
+  function getBridgeUrl() {
+    return bridgeUrl;
+  }
+
+  async function probeHealth(base) {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 500);
+    try {
+      const res = await fetch(`${base}/health`, { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+      if (!res.ok) return false;
+      const json = await res.json().catch(() => null);
+      return Boolean(json && json.ok && json.service === 'myschool-web');
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  async function detectBridge(force = false) {
+    if (bridgeChecked && !force) return bridgeUrl;
+    bridgeChecked = true;
+    const isLocalHost = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+    if (isLocalHost && await probeHealth('')) {
+      bridgeUrl = '';
+      return bridgeUrl;
+    }
+    if (await probeHealth('http://127.0.0.1:4173')) {
+      bridgeUrl = 'http://127.0.0.1:4173';
+      return bridgeUrl;
+    }
+    bridgeUrl = null;
+    return bridgeUrl;
+  }
 
   function isoDay(d) {
     const dt = d instanceof Date ? d : new Date(d);
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const day = String(dt.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
   }
 
   function shiftDays(base, delta) {
@@ -61,43 +106,54 @@
     return diary === 'mes' ? 'https://school.mos.ru/' : 'https://authedu.mosreg.ru/';
   }
 
+  function dnevnikBase(diary) {
+    return diary === 'mes' ? 'https://dnevnik.mos.ru/' : 'https://myschool.mosreg.ru/';
+  }
+
   function makeWebHeaders(token, extra) {
     const clean = sanitizeToken(token);
     return Object.assign({
       'Accept': 'application/json',
       'auth-token': clean,
       'Authorization': `Bearer ${clean}`,
-      'x-mes-subsystem': 'familyweb'
+      'x-mes-subsystem': bridgeUrl !== null ? 'familymp' : 'familyweb'
     }, extra || {});
   }
 
-  async function fetchJson(url, opts) {
-    const res = await fetch(url, opts);
-    let json = null;
+  async function apiRequest(url, opts) {
+    const method = (opts && opts.method) || 'GET';
+    const headers = (opts && opts.headers) || {};
+    const body = opts && opts.body;
+    if (bridgeUrl !== null) {
+      const res = await fetch(`${bridgeUrl}/api/proxy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, method, headers, body })
+      });
+      return res.json();
+    }
+    const res = await fetch(url, { method, headers, body });
     const text = await res.text().catch(() => '');
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {}
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch {}
     return { ok: res.ok, status: res.status, json, text };
   }
 
   async function tryRefreshMosregToken(auth) {
     if (!auth || auth.diary !== 'mosreg' || !auth.token) return null;
     try {
-      const res = await fetch('https://authedu.mosreg.ru/v2/token/refresh', {
+      const res = await apiRequest('https://authedu.mosreg.ru/v2/token/refresh', {
         method: 'GET',
         headers: { 'Authorization': `Bearer ${sanitizeToken(auth.token)}` }
       });
-      if (!res.ok) return null;
-      const raw = (await res.text()).trim().replace(/^"|"$/g, '');
+      if (!res || !res.ok) return null;
+      const raw = String(res.text || '').trim().replace(/^"|"$/g, '');
       let nextToken = raw;
       if (raw.startsWith('{')) {
         const parsed = JSON.parse(raw);
         nextToken = parsed.token || parsed.access_token || parsed.jwt || '';
       }
-      if (nextToken && nextToken.split('.').length >= 3) {
-        return nextToken;
-      }
+      if (nextToken && nextToken.split('.').length >= 3) return nextToken;
     } catch {}
     return null;
   }
@@ -125,10 +181,7 @@
       let currentIdx = mappedPeriods.findIndex((p) => p.startIso && p.endIso && todayIso >= p.startIso && todayIso <= p.endIso);
       if (currentIdx < 0) {
         for (let i = mappedPeriods.length - 1; i >= 0; i--) {
-          if (mappedPeriods[i].marks.length > 0 || mappedPeriods[i].avg > 0) {
-            currentIdx = i;
-            break;
-          }
+          if (mappedPeriods[i].marks.length > 0 || mappedPeriods[i].avg > 0) { currentIdx = i; break; }
         }
       }
       if (currentIdx < 0) currentIdx = Math.max(0, mappedPeriods.length - 1);
@@ -205,20 +258,34 @@
   }
 
   async function fetchLiveData(auth, prevData, onTokenRefreshed) {
+    await detectBridge();
     const base = portalBase(auth.diary);
-    const apiBase = `${base}api/`;
+    const dBase = dnevnikBase(auth.diary);
+    const ver = bridgeUrl !== null ? 'mobile' : 'web';
+    const apiBase = `${base}api/family/${ver}/v1/`;
     let token = sanitizeToken(auth.token);
-    let headers = makeWebHeaders(token);
 
-    let profRes = await fetchJson(`${apiBase}family/web/v1/profile`, { headers });
+    if (bridgeUrl !== null) {
+      await apiRequest(`${dBase}acl/api/users/profile_info`, {
+        headers: { 'auth-token': token, 'partner-source-id': 'MOBILE', 'Accept': 'application/json' }
+      }).catch(() => {});
+    }
+
+    let headers = makeWebHeaders(token);
+    let profRes = await apiRequest(`${apiBase}profile`, { headers });
 
     if ((profRes.status === 401 || profRes.status === 403) && auth.diary === 'mosreg') {
       const refreshed = await tryRefreshMosregToken({ diary: auth.diary, token });
       if (refreshed) {
         token = refreshed;
         if (typeof onTokenRefreshed === 'function') onTokenRefreshed(token);
+        if (bridgeUrl !== null) {
+          await apiRequest(`${dBase}acl/api/users/profile_info`, {
+            headers: { 'auth-token': token, 'partner-source-id': 'MOBILE', 'Accept': 'application/json' }
+          }).catch(() => {});
+        }
         headers = makeWebHeaders(token);
-        profRes = await fetchJson(`${apiBase}family/web/v1/profile`, { headers });
+        profRes = await apiRequest(`${apiBase}profile`, { headers });
       }
     }
 
@@ -231,6 +298,7 @@
 
     const child = (profRes.json.children && profRes.json.children[0]) || {};
     const studentId = child.studentId || child.id;
+    const classUnitId = child.class_unit_id || child.classUnitId || 0;
     const personId = child.contingent_guid || child.contingentGuid || child.person_id || child.personId || String(studentId);
     const profileId = (profRes.json.profile && profRes.json.profile.id) || studentId;
     const profType = String((profRes.json.profile && profRes.json.profile.type) || '').toLowerCase();
@@ -245,29 +313,35 @@
     const reqHeaders = makeWebHeaders(token, { 'profile-id': String(profileId), 'x-mes-role': mesRole });
 
     const [evRes, hwRes, mkRes, subjRes, perRes] = await Promise.all([
-      fetchJson(`${base}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(personId)}&begin_date=${isoDay(fromEv)}&end_date=${isoDay(toEv)}&expand=homework,marks`, { headers: reqHeaders }),
-      fetchJson(`${apiBase}family/web/v1/homeworks?student_id=${studentId}&from=${isoDay(fromEv)}&to=${isoDay(toEv)}`, { headers: reqHeaders }),
-      fetchJson(`${apiBase}family/web/v1/marks?student_id=${studentId}&from=${isoDay(fromMarks)}&to=${isoDay(now)}`, { headers: reqHeaders }),
-      fetchJson(`${apiBase}family/web/v1/subject_marks?student_id=${studentId}`, { headers: reqHeaders }),
-      fetchJson(`${apiBase}family/web/v1/periods_schedules?student_id=${studentId}&from=${isoDay(now)}&to=${isoDay(shiftDays(now, 90))}`, { headers: reqHeaders })
+      apiRequest(`${base}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(personId)}&begin_date=${isoDay(fromEv)}&end_date=${isoDay(toEv)}&expand=homework,marks`, { headers: reqHeaders }),
+      apiRequest(`${apiBase}homeworks?student_id=${studentId}&from=${isoDay(fromEv)}&to=${isoDay(toEv)}`, { headers: reqHeaders }),
+      apiRequest(`${apiBase}marks?student_id=${studentId}&from=${isoDay(fromMarks)}&to=${isoDay(now)}`, { headers: reqHeaders }),
+      apiRequest(`${apiBase}subject_marks?student_id=${studentId}`, { headers: reqHeaders }),
+      apiRequest(`${apiBase}periods_schedules?student_id=${studentId}&from=${isoDay(now)}&to=${isoDay(shiftDays(now, 90))}`, { headers: reqHeaders })
     ]);
 
     let finalSubjRes = subjRes;
     if (!finalSubjRes.ok || !finalSubjRes.json) {
-      finalSubjRes = await fetchJson(`${apiBase}family/web/v1/subject_marks/short?student_id=${studentId}`, { headers: reqHeaders }).catch(() => ({ ok: false }));
+      finalSubjRes = await apiRequest(`${apiBase}subject_marks/short?student_id=${studentId}`, { headers: reqHeaders }).catch(() => ({ ok: false }));
     }
 
     let visits = null;
     try {
-      const contractId = (profRes.json.profile && profRes.json.profile.contract_id) || child.contract_id || null;
+      let contractId = (profRes.json.profile && profRes.json.profile.contract_id) || child.contract_id || null;
+      if (!contractId && bridgeUrl !== null && auth.diary === 'mes') {
+        const mRes = await apiRequest(`${base}api/meals/v2/clients?personId=${encodeURIComponent(personId)}`, { headers: reqHeaders });
+        if (mRes && mRes.ok && mRes.json) {
+          const cid = mRes.json.clientId || mRes.json.client_id || {};
+          contractId = cid.contractId || cid.contract_id || null;
+        }
+      }
       if (contractId) {
-        const vRes = await fetchJson(`${apiBase}family/web/v1/visits?contract_id=${encodeURIComponent(contractId)}&from=${isoDay(fromVisits)}&to=${isoDay(now)}`, { headers: reqHeaders });
+        const vRes = await apiRequest(`${apiBase}visits?contract_id=${encodeURIComponent(contractId)}&from=${isoDay(fromVisits)}&to=${isoDay(now)}`, { headers: reqHeaders });
         if (vRes.ok && vRes.json && Array.isArray(vRes.json.payload)) {
           const flat = [];
           for (const dayEntry of vRes.json.payload) {
             const dStr = String(dayEntry.date || '').slice(0, 10);
-            const list = Array.isArray(dayEntry.visits) ? dayEntry.visits : [];
-            for (const v of list) {
+            for (const v of (dayEntry.visits || [])) {
               flat.push({
                 date: dStr,
                 inTime: String(v.in || '').slice(0, 5) || '—',
@@ -286,8 +360,9 @@
     } catch {}
 
     let ranking = null;
+    let classMembers = null;
     try {
-      const rankRes = await fetchJson(`${base}api/ej/rating/v1/rank/class?personId=${encodeURIComponent(personId)}&date=${isoDay(now)}`, { headers: reqHeaders });
+      const rankRes = await apiRequest(`${base}api/ej/rating/v1/rank/class?personId=${encodeURIComponent(personId)}&date=${isoDay(now)}`, { headers: reqHeaders });
       if (rankRes.ok && Array.isArray(rankRes.json)) {
         ranking = rankRes.json.map((r) => ({
           personId: String(r.personId || r.person_id || ''),
@@ -298,6 +373,25 @@
         })).filter((r) => r.place > 0).sort((a, b) => a.place - b.place);
       }
     } catch {}
+
+    if (bridgeUrl !== null && classUnitId > 0) {
+      try {
+        for (const pType of ['student', 'parent']) {
+          const cmRes = await apiRequest(
+            `${dBase}core/api/profiles?class_unit_id=${classUnitId}&per_page=1000&types=student`,
+            { headers: { 'auth-token': token, 'Authorization': `Bearer ${token}`, 'profile-id': String(studentId), 'profile-type': pType, 'Accept': 'application/json' } }
+          );
+          if (cmRes && cmRes.ok && Array.isArray(cmRes.json) && cmRes.json.length > 0) {
+            classMembers = cmRes.json.map((cm) => {
+              const u = cm.user || {};
+              const fio = [u.last_name, u.first_name, u.middle_name].filter(Boolean).join(' ').trim();
+              return { personId: String(cm.person_id || ''), fio };
+            }).filter((cm) => cm.fio);
+            break;
+          }
+        }
+      } catch {}
+    }
 
     const prev = prevData || {};
     const rawEvents = evRes.ok ? ((evRes.json && (evRes.json.response || evRes.json.events || evRes.json)) || []) : null;
@@ -356,6 +450,7 @@
       subjectMarks,
       visits: visits !== null ? visits : (prev.visits || []),
       ranking: ranking !== null ? ranking : (prev.ranking || []),
+      classMembers: classMembers !== null ? classMembers : (prev.classMembers || []),
       holidays,
       loadedRange: { from: isoDay(fromEv), to: isoDay(toEv) }
     };
@@ -370,18 +465,14 @@
       'profile-id': String(profile.profileId || profile.studentId || ''),
       'x-mes-role': profile.mesRole || 'student'
     });
-    const res = await fetchJson(
+    const res = await apiRequest(
       `${base}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(profile.personId)}&begin_date=${isoDay(mon)}&end_date=${isoDay(sun)}&expand=homework,marks`,
       { headers }
     );
     if (!res.ok || !res.json) return null;
     const raw = res.json.response || res.json.events || res.json;
     if (!Array.isArray(raw)) return null;
-    return {
-      from: isoDay(mon),
-      to: isoDay(sun),
-      lessons: raw.map(mapRawEvent)
-    };
+    return { from: isoDay(mon), to: isoDay(sun), lessons: raw.map(mapRawEvent) };
   }
 
   async function toggleHomeworkDone(auth, homeworkId, makeDone) {
@@ -389,15 +480,16 @@
     const numId = Number(homeworkId);
     if (!Number.isInteger(numId) || numId <= 0) return false;
     const base = portalBase(auth.diary);
-    const res = await fetch(`${base}api/family/web/v1/homeworks/${numId}/done`, {
+    const ver = bridgeUrl !== null ? 'mobile' : 'web';
+    const res = await apiRequest(`${base}api/family/${ver}/v1/homeworks/${numId}/done`, {
       method: makeDone ? 'POST' : 'DELETE',
       headers: makeWebHeaders(auth.token)
     });
-    return res.ok;
+    return Boolean(res && res.ok);
   }
 
   /* =========================
-     AUTO-GDZ HELPER
+     AUTO-GDZ + DIRECT LINK RESOLVER
      ========================= */
   function mapSubjectToGdz(rawSubject) {
     const lower = String(rawSubject || '').toLowerCase().replace(/ё/g, 'е').trim();
@@ -470,9 +562,9 @@
   function extractHomeworkTasks(text) {
     const combined = String(text || '').trim();
     if (!combined) return [];
-    const scrubbed = combined
-      .replace(/\b\d{1,2}\.\d{1,2}(?:\.\d{2,4})?\b/g, ' ')
-      .replace(/\b\d{1,2}:\d{2}\b/g, ' ');
+    const scrubbed = combined.replace(/\b\d{1,2}\.\d{1,2}(?:\.\d{2,4})?\b/g, ' ').replace(/\b\d{1,2}:\d{2}\b/g, ' ');
+    const partM = combined.match(/(?:ч(?:асть)?\.?\s*([1-4])|([1-4])\s*ч(?:асть)?\.?|part\s*([1-4]))/i);
+    const partHint = partM ? (Number(partM[1] || partM[2] || partM[3]) || null) : null;
     const tasks = [];
     const seen = new Set();
 
@@ -486,32 +578,179 @@
       for (const n of expandGdzNumbers(m[1])) {
         const num = Number(n);
         if (num >= 1900 && num <= 2100) continue;
-        const k = `ex:${n}`;
-        if (!seen.has(k)) {
-          seen.add(k);
-          tasks.push({ kind: 'ex', number: n, label: isUpr ? `Упр. ${n}` : `№ ${n}` });
-        }
+        const k = `EXERCISE:${n}`;
+        if (!seen.has(k)) { seen.add(k); tasks.push({ kind: 'EXERCISE', number: n, partHint, label: isUpr ? `Упр. ${n}` : `№ ${n}` }); }
       }
     }
     while ((m = pgRe.exec(scrubbed)) !== null) {
       for (const n of expandGdzNumbers(m[1])) {
-        const k = `pg:${n}`;
-        if (!seen.has(k)) {
-          seen.add(k);
-          tasks.push({ kind: 'pg', number: n, label: `Стр. ${n}` });
-        }
+        const k = `PAGE:${n}`;
+        if (!seen.has(k)) { seen.add(k); tasks.push({ kind: 'PAGE', number: n, partHint, label: `Стр. ${n}` }); }
       }
     }
     while ((m = prRe.exec(scrubbed)) !== null) {
       for (const n of expandGdzNumbers(m[1])) {
-        const k = `pr:${n}`;
-        if (!seen.has(k)) {
-          seen.add(k);
-          tasks.push({ kind: 'pr', number: n, label: `§ ${n}` });
-        }
+        const k = `PARAGRAPH:${n}`;
+        if (!seen.has(k)) { seen.add(k); tasks.push({ kind: 'PARAGRAPH', number: n, partHint, label: `§ ${n}` }); }
       }
     }
     return tasks.slice(0, 6);
+  }
+
+  function normalizeBookPath(raw) {
+    const clean = String(raw || '').trim().replace(/^https?:\/\/(?:www\.)?gdz\.ru/i, '').split('?')[0].split('#')[0].replace(/^\/+|\/+$/g, '');
+    if (!clean) return null;
+    const norm = `/${clean}/`;
+    return GDZ_BOOK_PATH_RE.test(norm) ? norm : null;
+  }
+
+  function parseBooksFromHtml(html, slug) {
+    if (!html) return [];
+    const seen = new Set();
+    const out = [];
+    const needle = `/${String(slug || '').toLowerCase()}/`;
+    const tagRe = /<a\b[^>]*>/gi;
+    let m;
+    while ((m = tagRe.exec(html)) !== null) {
+      const tag = m[0];
+      const cls = tag.match(/class\s*=\s*"([^"]+)"/i);
+      if (!cls || !cls[1].toLowerCase().includes('book__link')) continue;
+      const href = tag.match(/href\s*=\s*"([^"]+)"/i);
+      if (!href) continue;
+      const bp = normalizeBookPath(href[1]);
+      if (!bp || !bp.toLowerCase().includes(needle) || seen.has(bp)) continue;
+      seen.add(bp);
+      const titleM = tag.match(/title\s*=\s*"([^"]+)"/i);
+      const title = (titleM ? titleM[1] : '').replace(/^ГДЗ\s+/i, '').replace(/\s+/g, ' ').trim() || bp;
+      const lower = `${title} ${bp}`.toLowerCase();
+      out.push({ path: bp, title, isSupplemental: GDZ_SUPPLEMENTAL_TOKENS.some((t) => lower.includes(t)) });
+    }
+    return out;
+  }
+
+  function extractDominantPrefix(html) {
+    const counts = new Map();
+    const re = /href\s*=\s*"(\/class-(?:1[01]|[1-9])\/[a-z0-9_-]+\/[a-z0-9_-]+\/)[^"/]+/gi;
+    let m;
+    while ((m = re.exec(html || '')) !== null) {
+      const p = m[1].toLowerCase();
+      counts.set(p, (counts.get(p) || 0) + 1);
+    }
+    let best = null, bestCnt = 0;
+    for (const [k, v] of counts.entries()) {
+      if (v > bestCnt) { bestCnt = v; best = k; }
+    }
+    return bestCnt >= 3 ? best : null;
+  }
+
+  function findBestGdzTaskUrl(bookPath, html, task) {
+    let cleanPath = normalizeBookPath(bookPath);
+    if (!cleanPath || !html || !task || !task.number) return null;
+    const n = String(task.number).trim();
+    const collect = (prefix) => {
+      const pl = prefix.toLowerCase();
+      const set = new Set();
+      const re = /href\s*=\s*"([^"]+)"/gi;
+      let m;
+      while ((m = re.exec(html)) !== null) {
+        const raw = m[1].split('?')[0].split('#')[0];
+        if (!raw.toLowerCase().startsWith(pl)) continue;
+        const rest = raw.slice(prefix.length).replace(/^\/+|\/+$/g, '');
+        if (!rest || rest.includes('/')) continue;
+        set.add(rest);
+      }
+      return set;
+    };
+    let tails = collect(cleanPath);
+    if (!tails.size) {
+      const dom = extractDominantPrefix(html);
+      if (dom && dom !== cleanPath.toLowerCase()) { cleanPath = dom; tails = collect(cleanPath); }
+    }
+    if (!tails.size) return null;
+
+    let bestTail = null, bestScore = Infinity;
+    const partHint = task.partHint ? String(task.partHint) : null;
+    const parRe1 = new RegExp(`^\\d+-${n}-1$`);
+    const parRe2 = new RegExp(`^${n}-1$`);
+
+    for (const tail of tails) {
+      const lower = tail.toLowerCase();
+      let score = null;
+      if (task.kind === 'EXERCISE') {
+        const ch = lower.match(GDZ_CHAPTER_EX_RE);
+        if (lower === `task-${n}` || lower === `${n}-nom` || lower === n) score = 1;
+        else if ([`${n}-task`, `${n}-item`, `item-${n}`, `upr-${n}`, `${n}-upr`, `nom-${n}`].includes(lower)) score = 2;
+        else if (ch && ch[2] === n) score = (partHint && ch[1] === partHint) ? 1 : (partHint ? 4 : 3);
+        else if (!ch && lower.endsWith(`-${n}`) && !lower.includes('-str') && !lower.includes('-page')) score = 5;
+      } else if (task.kind === 'PAGE') {
+        const pg = lower.match(GDZ_PAGE_COMP_RE);
+        if ([`${n}-str`, `str-${n}`, `page-${n}`, `${n}-page`, `s-${n}`, `${n}-s`].includes(lower)) score = 1;
+        else if (pg && pg[1] === n) score = 2;
+      } else if (task.kind === 'PARAGRAPH') {
+        if ([`${n}-par`, `par-${n}`, `p-${n}`, `${n}-p`, `paragraph-${n}`].includes(lower)) score = 1;
+        else if (parRe1.test(lower)) score = 2;
+        else if (parRe2.test(lower)) score = 3;
+      }
+      if (score !== null && score < bestScore) {
+        bestScore = score;
+        bestTail = tail;
+        if (bestScore === 1 && !partHint) break;
+      }
+    }
+    return bestTail ? `https://gdz.ru${cleanPath}${bestTail}/` : null;
+  }
+
+  async function fetchGdzPage(relPath) {
+    if (bridgeUrl === null) return null;
+    try {
+      const res = await fetch(`${bridgeUrl}/api/gdz-page?path=${encodeURIComponent(relPath)}`);
+      if (!res.ok) return null;
+      const json = await res.json();
+      return (json && json.ok && json.html) ? json : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function resolveDirectGdzUrl(match, task) {
+    if (!match) return 'https://gdz.ru/';
+    if (bridgeUrl === null || !match.grade) return match.catalogUrl;
+    const key = `${match.grade}:${match.slug}`;
+    let books = gdzBooksCache.get(key);
+    if (!books) {
+      const page = await fetchGdzPage(`/class-${match.grade}/${match.slug}/`);
+      if (page && page.html) {
+        books = parseBooksFromHtml(page.html, match.slug);
+        if (books.length) gdzBooksCache.set(key, books);
+      }
+    }
+    if (!books || !books.length) return match.catalogUrl;
+    const picked = (match.isWorkbook ? books.find((b) => b.isSupplemental) : null)
+      || (match.canonical === 'Вероятность и статистика' ? books.find((b) => b.title.toLowerCase().includes('вероятност')) : null)
+      || books.find((b) => !b.isSupplemental)
+      || books[0];
+    if (!picked) return match.catalogUrl;
+
+    if (task) {
+      let bPage = gdzBookHtmlCache.get(picked.path);
+      if (!bPage) {
+        bPage = await fetchGdzPage(picked.path);
+        if (bPage) gdzBookHtmlCache.set(picked.path, bPage);
+      }
+      if (bPage && bPage.html) {
+        const eff = bPage.finalPath || picked.path;
+        const exact = findBestGdzTaskUrl(eff, bPage.html, task);
+        if (exact) return exact;
+        for (const sib of (match.tasks || [])) {
+          if (sib.kind === 'PAGE' || sib.kind === 'PARAGRAPH') {
+            const sibUrl = findBestGdzTaskUrl(eff, bPage.html, sib);
+            if (sibUrl) return sibUrl;
+          }
+        }
+        return `https://gdz.ru${eff}`;
+      }
+    }
+    return `https://gdz.ru${picked.path}`;
   }
 
   function resolveHomeworkGdz(subjectName, hwText, profile, gradeOverride) {
@@ -521,19 +760,9 @@
     const catalogUrl = grade ? `https://gdz.ru/class-${grade}/${mapped.slug}/` : 'https://gdz.ru/';
     const tasks = extractHomeworkTasks(hwText);
     const isWorkbook = /(?:рабоч(?:ая|ей)\s*тетрад|workbook|(?<![а-яёa-z])рт(?![а-яёa-z])|(?<![a-z])wb(?![a-z]))/i.test(String(hwText || ''));
-    return {
-      canonical: mapped.canonical,
-      slug: mapped.slug,
-      grade,
-      catalogUrl,
-      isWorkbook,
-      tasks
-    };
+    return { canonical: mapped.canonical, slug: mapped.slug, grade, catalogUrl, isWorkbook, tasks };
   }
 
-  /* =========================
-     ICS EXPORT
-     ========================= */
   function buildWeekIcs(lessons, anchorDate) {
     const mon = getMonday(anchorDate);
     const sun = shiftDays(mon, 6);
@@ -546,39 +775,21 @@
       return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
     };
     const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
-    const lines = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//MySchool Clean//Web//RU',
-      'CALSCALE:GREGORIAN'
-    ];
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MySchool Clean//Web//RU', 'CALSCALE:GREGORIAN'];
     let count = 0;
     (lessons || []).forEach((l) => {
       if (l.cancelled) return;
       const dayKey = String(l.start || '').slice(0, 10);
       if (dayKey < fromKey || dayKey > toKey) return;
-      const dtStart = toUtc(l.start);
-      const dtEnd = toUtc(l.finish);
-      if (!dtStart || !dtEnd) return;
+      const s = toUtc(l.start), e = toUtc(l.finish);
+      if (!s || !e) return;
       count++;
-      lines.push(
-        'BEGIN:VEVENT',
-        `UID:${l.id}-${dayKey}@myschool-web`,
-        `DTSTART:${dtStart}`,
-        `DTEND:${dtEnd}`,
-        `SUMMARY:${esc(l.subjectName)}`,
-        `LOCATION:${esc(l.room ? `Каб. ${l.room}` : '')}`,
-        `DESCRIPTION:${esc([l.lessonTheme, l.hw ? `ДЗ: ${l.hw}` : ''].filter(Boolean).join('\n'))}`,
-        'END:VEVENT'
-      );
+      lines.push('BEGIN:VEVENT', `UID:${l.id}-${dayKey}@myschool-web`, `DTSTART:${s}`, `DTEND:${e}`, `SUMMARY:${esc(l.subjectName)}`, `LOCATION:${esc(l.room ? `Каб. ${l.room}` : '')}`, `DESCRIPTION:${esc([l.lessonTheme, l.hw ? `ДЗ: ${l.hw}` : ''].filter(Boolean).join('\n'))}`, 'END:VEVENT');
     });
     lines.push('END:VCALENDAR');
     return { content: lines.join('\r\n') + '\r\n', count, filename: `raspisanie-${fromKey}.ics` };
   }
 
-  /* =========================
-     REALISTIC DEMO DATA
-     ========================= */
   function buildDemoData() {
     const today = new Date();
     const monday = getMonday(today);
@@ -612,8 +823,7 @@
       if (d === 5 || d === 6) continue;
       const dt = shiftDays(monday, d);
       const dayKey = isoDay(dt);
-      const list = templates[d % templates.length];
-      list.forEach((item, idx) => {
+      templates[d % templates.length].forEach((item, idx) => {
         const isBigCtrl = d === 8 && idx === 0;
         lessons.push({
           id: (d + 1) * 100 + idx,
@@ -641,137 +851,57 @@
     const tomorrowStr = isoDay(shiftDays(today, 1));
     const in3Str = isoDay(shiftDays(today, 3));
 
-    const homeworks = [
-      { id: 201, subjectName: 'Алгебра', homework: 'Номера 412 и 415 — подготовка к контрольной работе', date: todayStr, isDone: false },
-      { id: 202, subjectName: 'Русский язык', homework: 'Упр. 88 (а, б), синтаксический разбор предложений', date: todayStr, isDone: true },
-      { id: 203, subjectName: 'Физика', homework: 'Параграф 19, задачи 1-3 на закон Ома', date: yesterdayStr, isDone: false },
-      { id: 204, subjectName: 'Геометрия', homework: '№ 1025, № 1027 с чертежом и доказательством', date: tomorrowStr, isDone: false },
-      { id: 205, subjectName: 'Английский язык', homework: 'РТ стр. 14, упр. 3 — подготовить короткое эссе', date: tomorrowStr, isDone: false },
-      { id: 206, subjectName: 'Информатика', homework: 'Решить 2 задачи на поиск в ширину (BFS)', date: tomorrowStr, isDone: true },
-      { id: 207, subjectName: 'Химия', homework: 'Уравнять 5 реакций методом электронного баланса', date: in3Str, isDone: false }
-    ];
-
-    const marks = [
-      { id: 301, subjectId: 1, subjectName: 'Алгебра', value: 5, weight: 2, date: todayStr, comment: 'Контрольная работа' },
-      { id: 302, subjectId: 3, subjectName: 'Физика', value: 5, weight: 3, date: isoDay(shiftDays(today, -1)), comment: 'Лабораторная работа' },
-      { id: 303, subjectId: 4, subjectName: 'История', value: 4, weight: 1, date: isoDay(shiftDays(today, -2)), comment: 'Устный ответ' },
-      { id: 304, subjectId: 6, subjectName: 'Английский язык', value: 5, weight: 2, date: isoDay(shiftDays(today, -4)), comment: 'Проверочная работа' },
-      { id: 305, subjectId: 1, subjectName: 'Алгебра', value: 4, weight: 2, date: isoDay(shiftDays(today, -6)), comment: 'Самостоятельная работа' },
-      { id: 306, subjectId: 2, subjectName: 'Русский язык', value: 5, weight: 2, date: isoDay(shiftDays(today, -7)), comment: 'Диктант' },
-      { id: 307, subjectId: 3, subjectName: 'Физика', value: 4, weight: 2, date: isoDay(shiftDays(today, -9)), comment: 'Решение задач' },
-      { id: 308, subjectId: 4, subjectName: 'История', value: 3, weight: 1, date: isoDay(shiftDays(today, -12)), comment: 'Тест по датам' },
-      { id: 309, subjectId: 5, subjectName: 'Информатика', value: 5, weight: 2, date: isoDay(shiftDays(today, -15)), comment: 'Практическая работа' },
-      { id: 310, subjectId: 1, subjectName: 'Алгебра', value: 5, weight: 1, date: isoDay(shiftDays(today, -17)), comment: 'Работа у доски' },
-      { id: 311, subjectId: 2, subjectName: 'Русский язык', value: 5, weight: 1, date: isoDay(shiftDays(today, -20)), comment: 'Упражнение' },
-      { id: 312, subjectId: 6, subjectName: 'Английский язык', value: 4, weight: 1, date: isoDay(shiftDays(today, -24)), comment: 'Аудирование' }
-    ];
-
-    const subjectMarks = [
-      {
-        subjectId: 1, subjectName: 'Алгебра', avg: 4.6, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1,
-        periods: [
-          { title: 'I четв.', avg: 4.4, fixedValue: '4', marks: [] },
-          { title: 'II четв.', avg: 4.6, fixedValue: '', marks: [] }
-        ],
-        marks: [
-          { id: 11, value: 5, weight: 1, date: isoDay(shiftDays(today, -17)), comment: 'Работа у доски' },
-          { id: 12, value: 4, weight: 2, date: isoDay(shiftDays(today, -6)), comment: 'Самостоятельная' },
-          { id: 13, value: 5, weight: 2, date: todayStr, comment: 'Контрольная' }
-        ]
-      },
-      {
-        subjectId: 2, subjectName: 'Русский язык', avg: 4.8, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1,
-        periods: [
-          { title: 'I четв.', avg: 4.65, fixedValue: '5', marks: [] },
-          { title: 'II четв.', avg: 4.8, fixedValue: '', marks: [] }
-        ],
-        marks: [
-          { id: 21, value: 5, weight: 1, date: isoDay(shiftDays(today, -20)), comment: 'Упражнение' },
-          { id: 22, value: 4, weight: 1, date: isoDay(shiftDays(today, -11)), comment: 'Изложение' },
-          { id: 23, value: 5, weight: 2, date: isoDay(shiftDays(today, -7)), comment: 'Диктант' }
-        ]
-      },
-      {
-        subjectId: 3, subjectName: 'Физика', avg: 4.6, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1,
-        periods: [
-          { title: 'I четв.', avg: 4.35, fixedValue: '4', marks: [] },
-          { title: 'II четв.', avg: 4.6, fixedValue: '', marks: [] }
-        ],
-        marks: [
-          { id: 31, value: 4, weight: 2, date: isoDay(shiftDays(today, -9)), comment: 'Задачи' },
-          { id: 32, value: 5, weight: 3, date: isoDay(shiftDays(today, -1)), comment: 'Лабораторная' }
-        ]
-      },
-      {
-        subjectId: 4, subjectName: 'История', avg: 3.75, dynamic: 'DOWN', yearMark: '4', currentPeriodIdx: 1,
-        periods: [
-          { title: 'I четв.', avg: 4.2, fixedValue: '4', marks: [] },
-          { title: 'II четв.', avg: 3.75, fixedValue: '', marks: [] }
-        ],
-        marks: [
-          { id: 41, value: 3, weight: 1, date: isoDay(shiftDays(today, -12)), comment: 'Тест по датам' },
-          { id: 42, value: 4, weight: 1, date: isoDay(shiftDays(today, -2)), comment: 'Устный ответ' },
-          { id: 43, value: 4, weight: 2, date: isoDay(shiftDays(today, -14)), comment: 'Семинар' }
-        ]
-      },
-      {
-        subjectId: 5, subjectName: 'Информатика', avg: 5.0, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1,
-        periods: [
-          { title: 'I четв.', avg: 4.9, fixedValue: '5', marks: [] },
-          { title: 'II четв.', avg: 5.0, fixedValue: '', marks: [] }
-        ],
-        marks: [
-          { id: 51, value: 5, weight: 2, date: isoDay(shiftDays(today, -15)), comment: 'Практическая' },
-          { id: 52, value: 5, weight: 1, date: isoDay(shiftDays(today, -5)), comment: 'Опрос' }
-        ]
-      },
-      {
-        subjectId: 6, subjectName: 'Английский язык', avg: 4.67, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1,
-        periods: [
-          { title: 'I четв.', avg: 4.55, fixedValue: '5', marks: [] },
-          { title: 'II четв.', avg: 4.67, fixedValue: '', marks: [] }
-        ],
-        marks: [
-          { id: 61, value: 4, weight: 1, date: isoDay(shiftDays(today, -24)), comment: 'Аудирование' },
-          { id: 62, value: 5, weight: 2, date: isoDay(shiftDays(today, -4)), comment: 'Проверочная' }
-        ]
-      }
-    ];
-
-    const visits = [
-      { date: todayStr, inTime: '08:14', outTime: '13:22', duration: '5 ч 08 м', building: 'Главный корпус', isWarning: false, note: 'Вход и выход' },
-      { date: isoDay(shiftDays(today, -1)), inTime: '08:19', outTime: '14:05', duration: '5 ч 46 м', building: 'Главный корпус', isWarning: false, note: 'Вход и выход' },
-      { date: isoDay(shiftDays(today, -2)), inTime: '08:37', outTime: '13:18', duration: '4 ч 41 м', building: 'Главный корпус', isWarning: true, note: 'Опоздание 7 мин' },
-      { date: isoDay(shiftDays(today, -3)), inTime: '08:12', outTime: '13:25', duration: '5 ч 13 м', building: 'Главный корпус', isWarning: false, note: 'Вход и выход' },
-      { date: isoDay(shiftDays(today, -4)), inTime: '08:21', outTime: '12:30', duration: '4 ч 09 м', building: 'Главный корпус', isWarning: false, note: 'Вход и выход' }
-    ];
-
-    const ranking = [
-      { personId: 'demo-p1', place: 1, prevPlace: 1, avg: 4.92, isSelf: false, demoName: 'Алина Соколова' },
-      { personId: 'demo-p2', place: 2, prevPlace: 3, avg: 4.78, isSelf: false, demoName: 'Дмитрий Орлов' },
-      { personId: 'demo-self', place: 3, prevPlace: 4, avg: 4.64, isSelf: true, demoName: 'Демо Ученик' },
-      { personId: 'demo-p4', place: 4, prevPlace: 2, avg: 4.55, isSelf: false, demoName: 'София Морозова' },
-      { personId: 'demo-p5', place: 5, prevPlace: 5, avg: 4.41, isSelf: false, demoName: 'Артём Волков' },
-      { personId: 'demo-p6', place: 6, prevPlace: 7, avg: 4.28, isSelf: false, demoName: 'Екатерина Лебедева' },
-      { personId: 'demo-p7', place: 7, prevPlace: 6, avg: 4.12, isSelf: false, demoName: 'Максим Новиков' }
-    ];
-
     return {
-      profile: {
-        name: 'Демо Ученик',
-        fullName: 'Демо Ученик',
-        className: '9А',
-        classLevelId: 9,
-        school: 'Лицей № 1',
-        personId: 'demo-self',
-        mesRole: 'student'
-      },
+      profile: { name: 'Демо Ученик', fullName: 'Демо Ученик', className: '9А', classLevelId: 9, school: 'Лицей № 1', personId: 'demo-self', mesRole: 'student' },
       lessons,
-      homeworks,
-      marks,
-      subjectMarks,
-      visits,
-      ranking,
+      homeworks: [
+        { id: 201, subjectName: 'Алгебра', homework: 'Номера 412 и 415 — подготовка к контрольной работе', date: todayStr, isDone: false },
+        { id: 202, subjectName: 'Русский язык', homework: 'Упр. 88 (а, б), синтаксический разбор предложений', date: todayStr, isDone: true },
+        { id: 203, subjectName: 'Физика', homework: 'Параграф 19, задачи 1-3 на закон Ома', date: yesterdayStr, isDone: false },
+        { id: 204, subjectName: 'Геометрия', homework: '№ 1025, № 1027 с чертежом и доказательством', date: tomorrowStr, isDone: false },
+        { id: 205, subjectName: 'Английский язык', homework: 'РТ стр. 14, упр. 3 — подготовить короткое эссе', date: tomorrowStr, isDone: false },
+        { id: 206, subjectName: 'Информатика', homework: 'Решить 2 задачи на поиск в ширину (BFS)', date: tomorrowStr, isDone: true },
+        { id: 207, subjectName: 'Химия', homework: 'Уравнять 5 реакций методом электронного баланса', date: in3Str, isDone: false }
+      ],
+      marks: [
+        { id: 301, subjectId: 1, subjectName: 'Алгебра', value: 5, weight: 2, date: todayStr, comment: 'Контрольная работа' },
+        { id: 302, subjectId: 3, subjectName: 'Физика', value: 5, weight: 3, date: isoDay(shiftDays(today, -1)), comment: 'Лабораторная работа' },
+        { id: 303, subjectId: 4, subjectName: 'История', value: 4, weight: 1, date: isoDay(shiftDays(today, -2)), comment: 'Устный ответ' },
+        { id: 304, subjectId: 6, subjectName: 'Английский язык', value: 5, weight: 2, date: isoDay(shiftDays(today, -4)), comment: 'Проверочная работа' },
+        { id: 305, subjectId: 1, subjectName: 'Алгебра', value: 4, weight: 2, date: isoDay(shiftDays(today, -6)), comment: 'Самостоятельная работа' },
+        { id: 306, subjectId: 2, subjectName: 'Русский язык', value: 5, weight: 2, date: isoDay(shiftDays(today, -7)), comment: 'Диктант' },
+        { id: 307, subjectId: 3, subjectName: 'Физика', value: 4, weight: 2, date: isoDay(shiftDays(today, -9)), comment: 'Решение задач' },
+        { id: 308, subjectId: 4, subjectName: 'История', value: 3, weight: 1, date: isoDay(shiftDays(today, -12)), comment: 'Тест по датам' },
+        { id: 309, subjectId: 5, subjectName: 'Информатика', value: 5, weight: 2, date: isoDay(shiftDays(today, -15)), comment: 'Практическая работа' },
+        { id: 310, subjectId: 1, subjectName: 'Алгебра', value: 5, weight: 1, date: isoDay(shiftDays(today, -17)), comment: 'Работа у доски' },
+        { id: 311, subjectId: 2, subjectName: 'Русский язык', value: 5, weight: 1, date: isoDay(shiftDays(today, -20)), comment: 'Упражнение' },
+        { id: 312, subjectId: 6, subjectName: 'Английский язык', value: 4, weight: 1, date: isoDay(shiftDays(today, -24)), comment: 'Аудирование' }
+      ],
+      subjectMarks: [
+        { subjectId: 1, subjectName: 'Алгебра', avg: 4.6, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1, periods: [{ title: 'I четв.', avg: 4.4, fixedValue: '4', marks: [] }, { title: 'II четв.', avg: 4.6, fixedValue: '', marks: [] }], marks: [{ id: 11, value: 5, weight: 1, date: isoDay(shiftDays(today, -17)), comment: 'Работа у доски' }, { id: 12, value: 4, weight: 2, date: isoDay(shiftDays(today, -6)), comment: 'Самостоятельная' }, { id: 13, value: 5, weight: 2, date: todayStr, comment: 'Контрольная' }] },
+        { subjectId: 2, subjectName: 'Русский язык', avg: 4.8, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1, periods: [{ title: 'I четв.', avg: 4.65, fixedValue: '5', marks: [] }, { title: 'II четв.', avg: 4.8, fixedValue: '', marks: [] }], marks: [{ id: 21, value: 5, weight: 1, date: isoDay(shiftDays(today, -20)), comment: 'Упражнение' }, { id: 22, value: 4, weight: 1, date: isoDay(shiftDays(today, -11)), comment: 'Изложение' }, { id: 23, value: 5, weight: 2, date: isoDay(shiftDays(today, -7)), comment: 'Диктант' }] },
+        { subjectId: 3, subjectName: 'Физика', avg: 4.6, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1, periods: [{ title: 'I четв.', avg: 4.35, fixedValue: '4', marks: [] }, { title: 'II четв.', avg: 4.6, fixedValue: '', marks: [] }], marks: [{ id: 31, value: 4, weight: 2, date: isoDay(shiftDays(today, -9)), comment: 'Задачи' }, { id: 32, value: 5, weight: 3, date: isoDay(shiftDays(today, -1)), comment: 'Лабораторная' }] },
+        { subjectId: 4, subjectName: 'История', avg: 3.75, dynamic: 'DOWN', yearMark: '4', currentPeriodIdx: 1, periods: [{ title: 'I четв.', avg: 4.2, fixedValue: '4', marks: [] }, { title: 'II четв.', avg: 3.75, fixedValue: '', marks: [] }], marks: [{ id: 41, value: 3, weight: 1, date: isoDay(shiftDays(today, -12)), comment: 'Тест по датам' }, { id: 42, value: 4, weight: 1, date: isoDay(shiftDays(today, -2)), comment: 'Устный ответ' }, { id: 43, value: 4, weight: 2, date: isoDay(shiftDays(today, -14)), comment: 'Семинар' }] },
+        { subjectId: 5, subjectName: 'Информатика', avg: 5.0, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1, periods: [{ title: 'I четв.', avg: 4.9, fixedValue: '5', marks: [] }, { title: 'II четв.', avg: 5.0, fixedValue: '', marks: [] }], marks: [{ id: 51, value: 5, weight: 2, date: isoDay(shiftDays(today, -15)), comment: 'Практическая' }, { id: 52, value: 5, weight: 1, date: isoDay(shiftDays(today, -5)), comment: 'Опрос' }] },
+        { subjectId: 6, subjectName: 'Английский язык', avg: 4.67, dynamic: 'UP', yearMark: '5', currentPeriodIdx: 1, periods: [{ title: 'I четв.', avg: 4.55, fixedValue: '5', marks: [] }, { title: 'II четв.', avg: 4.67, fixedValue: '', marks: [] }], marks: [{ id: 61, value: 4, weight: 1, date: isoDay(shiftDays(today, -24)), comment: 'Аудирование' }, { id: 62, value: 5, weight: 2, date: isoDay(shiftDays(today, -4)), comment: 'Проверочная' }] }
+      ],
+      visits: [
+        { date: todayStr, inTime: '08:14', outTime: '13:22', duration: '5 ч 08 м', building: 'Главный корпус', isWarning: false, note: 'Вход и выход' },
+        { date: isoDay(shiftDays(today, -1)), inTime: '08:19', outTime: '14:05', duration: '5 ч 46 м', building: 'Главный корпус', isWarning: false, note: 'Вход и выход' },
+        { date: isoDay(shiftDays(today, -2)), inTime: '08:37', outTime: '13:18', duration: '4 ч 41 м', building: 'Главный корпус', isWarning: true, note: 'Опоздание 7 мин' },
+        { date: isoDay(shiftDays(today, -3)), inTime: '08:12', outTime: '13:25', duration: '5 ч 13 м', building: 'Главный корпус', isWarning: false, note: 'Вход и выход' },
+        { date: isoDay(shiftDays(today, -4)), inTime: '08:21', outTime: '12:30', duration: '4 ч 09 м', building: 'Главный корпус', isWarning: false, note: 'Вход и выход' }
+      ],
+      ranking: [
+        { personId: 'demo-p1', place: 1, prevPlace: 1, avg: 4.92, isSelf: false, demoName: 'Алина Соколова' },
+        { personId: 'demo-p2', place: 2, prevPlace: 3, avg: 4.78, isSelf: false, demoName: 'Дмитрий Орлов' },
+        { personId: 'demo-self', place: 3, prevPlace: 4, avg: 4.64, isSelf: true, demoName: 'Демо Ученик' },
+        { personId: 'demo-p4', place: 4, prevPlace: 2, avg: 4.55, isSelf: false, demoName: 'София Морозова' },
+        { personId: 'demo-p5', place: 5, prevPlace: 5, avg: 4.41, isSelf: false, demoName: 'Артём Волков' },
+        { personId: 'demo-p6', place: 6, prevPlace: 7, avg: 4.28, isSelf: false, demoName: 'Екатерина Лебедева' },
+        { personId: 'demo-p7', place: 7, prevPlace: 6, avg: 4.12, isSelf: false, demoName: 'Максим Новиков' }
+      ],
+      classMembers: [],
       holidays: [{ title: 'Зимние каникулы', date: isoDay(shiftDays(today, 9)) }],
       loadedRange: { from: isoDay(monday), to: isoDay(shiftDays(monday, 14)) }
     };
@@ -779,6 +909,8 @@
 
   window.MySchoolWebAPI = {
     TEST_KEYWORDS_RE,
+    detectBridge,
+    getBridgeUrl,
     isoDay,
     shiftDays,
     getMonday,
@@ -789,6 +921,8 @@
     fetchWeekEvents,
     toggleHomeworkDone,
     resolveHomeworkGdz,
+    resolveDirectGdzUrl,
+    findBestGdzTaskUrl,
     buildWeekIcs,
     buildDemoData
   };

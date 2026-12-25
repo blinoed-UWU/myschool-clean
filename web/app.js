@@ -332,42 +332,111 @@
   }
 
   /* =========================
-     BOOKMARKLET & AUTH
+     OAUTH & AUTH
      ========================= */
-  function updateBookmarkletHref() {
-    const link = document.getElementById('bookmarklet-link');
-    if (!link) return;
-    const appOrigin = window.location.href.split('#')[0].split('?')[0];
-    const code = `(function(){var h=location.hostname;if(h.indexOf('mosreg.ru')===-1&&h.indexOf('mos.ru')===-1){alert('Откройте сначала myschool.mosreg.ru или school.mos.ru, войдите через Госуслуги, а затем нажмите эту закладку.');return;}var jwtRe=/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/;var m=document.cookie.match(/(?:aupd_token|auth_token|access_token)=([^;]+)/);var t=m?decodeURIComponent(m[1]):'';if(!t){var cm=document.cookie.match(jwtRe);if(cm)t=cm[0];}function scan(st){if(t||!st)return;try{for(var i=0;i<st.length;i++){var v=st.getItem(st.key(i))||'';var j=v.match(jwtRe);if(j){t=j[0];return;}}}catch(e){}}scan(window.localStorage);scan(window.sessionStorage);if(!t){alert('Токен не найден. Убедитесь, что вы вошли в аккаунт на странице дневника, и нажмите закладку ещё раз.');return;}var d=h.indexOf('mosreg')!==-1?'mosreg':'mes';location.href=${JSON.stringify(appOrigin)}+'#auth='+btoa(JSON.stringify({diary:d,token:t})).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');})();`;
-    link.setAttribute('href', `javascript:${encodeURIComponent(code)}`);
+  function currentReturnUrl() {
+    const base = window.location.href.split('#')[0].split('?')[0];
+    return base.endsWith('/') ? base : `${base}/`;
   }
 
-  function intakeAuthFromHash() {
-    const h = window.location.hash || '';
-    if (!h.startsWith('#auth=')) return false;
-    try {
-      const b64 = h.slice(6).replace(/-/g, '+').replace(/_/g, '/');
-      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
-      const parsed = JSON.parse(atob(padded));
-      const cleanToken = API.sanitizeToken(parsed && parsed.token);
-      if (cleanToken && cleanToken.split('.').length >= 3) {
-        const diary = parsed.diary === 'mes' ? 'mes' : API.detectDiaryFromToken(cleanToken, 'mosreg');
-        auth = { diary, token: cleanToken, demo: false };
-        saveJson(STORAGE.auth, auth);
-        history.replaceState(null, '', window.location.pathname + window.location.search);
-        toast('Вход выполнен, загружаю дневник');
-        return true;
+  function updateAuthModalUi() {
+    const bridge = API.getBridgeUrl();
+    const badge = document.getElementById('auth-bridge-badge');
+    const note = document.getElementById('auth-bridge-note');
+    const pwBtn = document.getElementById('btn-oauth-password');
+    if (badge) {
+      if (bridge !== null) {
+        badge.textContent = 'Прямой вход готов';
+        badge.className = 'status-tag ready';
+        if (note) note.textContent = 'Работает локальный помощник 127.0.0.1:4173';
+      } else {
+        badge.textContent = 'Автономный режим';
+        badge.className = 'status-tag';
+        if (note) note.textContent = 'Без локального помощника';
       }
-    } catch {}
-    history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    if (pwBtn) {
+      pwBtn.classList.toggle('hidden', authDiaryChoice === 'mes');
+    }
+  }
+
+  function startOAuth(mode) {
+    const bridge = API.getBridgeUrl();
+    const returnTo = currentReturnUrl();
+    if (bridge !== null) {
+      const startUrl = `${bridge}/auth/start?diary=${encodeURIComponent(authDiaryChoice)}&mode=${encodeURIComponent(mode)}&return_to=${encodeURIComponent(returnTo)}`;
+      window.location.href = startUrl;
+      return;
+    }
+    if (authDiaryChoice === 'mosreg') {
+      const st = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+      const ep = mode === 'password'
+        ? 'https://authedu.mosreg.ru/v3/auth/kauth/login'
+        : 'https://authedu.mosreg.ru/v3/auth/esia/login';
+      window.location.href = `${ep}?redirect_url=${encodeURIComponent(returnTo)}&state=${encodeURIComponent(st)}`;
+      return;
+    }
+    const details = document.querySelector('.auth-details');
+    if (details) details.open = true;
+    const errEl = document.getElementById('auth-error');
+    if (errEl) {
+      errEl.textContent = 'Для входа в МЭШ без локального помощника вставьте JWT-токен вручную.';
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  function intakeAuthFromUrl() {
+    const h = window.location.hash || '';
+    if (h.startsWith('#auth=')) {
+      try {
+        const b64 = h.slice(6).replace(/-/g, '+').replace(/_/g, '/');
+        const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+        const parsed = JSON.parse(atob(padded));
+        const cleanToken = API.sanitizeToken(parsed && parsed.token);
+        if (cleanToken && cleanToken.split('.').length >= 3) {
+          const diary = parsed.diary === 'mes' ? 'mes' : API.detectDiaryFromToken(cleanToken, 'mosreg');
+          auth = { diary, token: cleanToken, demo: false };
+          saveJson(STORAGE.auth, auth);
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+          toast('Вход выполнен, загружаю дневник');
+          return true;
+        }
+      } catch {}
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      return false;
+    }
+    if (h.startsWith('#auth_error=')) {
+      const msg = decodeURIComponent(h.slice(12));
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      toast(msg || 'Ошибка входа', true);
+      openAuthModal();
+      const errEl = document.getElementById('auth-error');
+      if (errEl) { errEl.textContent = msg; errEl.classList.remove('hidden'); }
+      return false;
+    }
+    const sp = new URLSearchParams(window.location.search);
+    const code = sp.get('code');
+    const st = sp.get('state');
+    if (code && st) {
+      const exchangeUrl = `https://authedu.mosreg.ru/v3/auth/token?code=${encodeURIComponent(code)}&state=${encodeURIComponent(st)}`;
+      history.replaceState(null, '', window.location.pathname);
+      openAuthModal();
+      const codeBox = document.getElementById('oauth-code-box');
+      const exLink = document.getElementById('oauth-exchange-link');
+      const details = document.querySelector('.auth-details');
+      if (codeBox && exLink) {
+        exLink.href = exchangeUrl;
+        codeBox.classList.remove('hidden');
+      }
+      if (details) details.open = true;
+    }
     return false;
   }
 
   function openAuthModal() {
     document.getElementById('auth-error').classList.add('hidden');
-    document.getElementById('bookmarklet-click-hint').classList.add('hidden');
     document.getElementById('auth-token-input').value = '';
-    updateBookmarkletHref();
+    updateAuthModalUi();
     document.getElementById('auth-modal').classList.remove('hidden');
   }
 
@@ -478,10 +547,29 @@
     if (!prefs.showGdz || !hwText) return '';
     const g = API.resolveHomeworkGdz(subjectName, hwText, data.profile, prefs.gdzGrade);
     if (!g) return '';
+    const payload = esc(JSON.stringify({ subjectName, hwText }));
     const links = g.tasks.length
-      ? g.tasks.map((t) => `<a class="gdz-link" href="${esc(safeUrl(g.catalogUrl))}" target="_blank" rel="noopener noreferrer">ГДЗ ${esc(t.label)}</a>`).join('')
+      ? g.tasks.map((t) => `<a class="gdz-link" href="${esc(safeUrl(g.catalogUrl))}" target="_blank" rel="noopener noreferrer" data-gdz-kind="${esc(t.kind)}" data-gdz-num="${esc(t.number)}" data-gdz-part="${esc(t.partHint || '')}" data-gdz-subj="${esc(subjectName)}" data-gdz-hw="${esc(hwText)}">ГДЗ ${esc(t.label)}</a>`).join('')
       : `<a class="gdz-link" href="${esc(safeUrl(g.catalogUrl))}" target="_blank" rel="noopener noreferrer">GDZ.ru · ${esc(g.canonical)}</a>`;
-    return `<div class="gdz-row">${links}</div>`;
+    return `<div class="gdz-row" data-gdz-ctx="${payload}">${links}</div>`;
+  }
+
+  async function handleGdzClick(e) {
+    const a = e.target.closest('a.gdz-link[data-gdz-num]');
+    if (!a || API.getBridgeUrl() === null) return;
+    e.preventDefault();
+    const origText = a.textContent;
+    a.textContent = 'Открываю...';
+    try {
+      const match = API.resolveHomeworkGdz(a.dataset.gdzSubj, a.dataset.gdzHw, data.profile, prefs.gdzGrade);
+      const task = { kind: a.dataset.gdzKind, number: a.dataset.gdzNum, partHint: a.dataset.gdzPart ? Number(a.dataset.gdzPart) : null };
+      const url = await API.resolveDirectGdzUrl(match, task);
+      window.open(safeUrl(url), '_blank', 'noopener,noreferrer');
+    } catch {
+      window.open(safeUrl(a.href), '_blank', 'noopener,noreferrer');
+    } finally {
+      a.textContent = origText;
+    }
   }
 
   function calcNeeded(marks, target, addVal, weight) {
@@ -1053,6 +1141,8 @@
   function resolveRankName(r) {
     if (r.isSelf) return (data.profile && data.profile.name) || 'Вы';
     if (r.demoName) return r.demoName;
+    const cm = (data.classMembers || []).find((m) => m.personId && m.personId.toLowerCase() === String(r.personId || '').toLowerCase());
+    if (cm && cm.fio) return cm.fio;
     return aliases[String(r.personId || '').toLowerCase()] || null;
   }
 
@@ -1289,16 +1379,12 @@
       b.onclick = () => {
         authDiaryChoice = b.dataset.diary;
         document.querySelectorAll('#auth-platform-seg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        updateAuthModalUi();
       };
     });
-    document.getElementById('bookmarklet-link').onclick = (e) => {
-      e.preventDefault();
-      document.getElementById('bookmarklet-click-hint').classList.remove('hidden');
-      toast('Перетащите чип на панель закладок (Ctrl+Shift+B)');
-    };
-    document.getElementById('btn-open-portal').onclick = () => {
-      window.open(authDiaryChoice === 'mes' ? 'https://school.mos.ru/' : 'https://myschool.mosreg.ru/', '_blank', 'noopener,noreferrer');
-    };
+    document.getElementById('btn-oauth-esia').onclick = () => startOAuth('esia');
+    document.getElementById('btn-oauth-password').onclick = () => startOAuth('password');
+    document.addEventListener('click', handleGdzClick);
     document.getElementById('btn-copy-console').onclick = async () => {
       const snippet = `(()=>{const re=/eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/;let t=((document.cookie.match(/(?:aupd_token|auth_token|access_token)=([^;]+)/)||[])[1]||'');if(t)t=decodeURIComponent(t);if(!t)t=(document.cookie.match(re)||[])[0]||'';for(const st of [localStorage,sessionStorage]){if(t)break;try{for(let i=0;i<st.length;i++){const m=(st.getItem(st.key(i))||'').match(re);if(m){t=m[0];break;}}}catch{}}console.log(t||'ТОКЕН НЕ НАЙДЕН');if(t&&typeof copy==='function')copy(t);})();`;
       try {
@@ -1437,13 +1523,15 @@
   /* =========================
      INIT
      ========================= */
-  (function init() {
+  (async function init() {
     applyPrefs();
     bindEvents();
     initCursorLight();
     renderFocusClock();
-    const gotHashAuth = intakeAuthFromHash();
+    await API.detectBridge(true);
+    const gotHashAuth = intakeAuthFromUrl();
     updateAccountUi();
+    updateAuthModalUi();
     renderAll();
     updateNavPill();
     setTimeout(updateNavPill, 160);
