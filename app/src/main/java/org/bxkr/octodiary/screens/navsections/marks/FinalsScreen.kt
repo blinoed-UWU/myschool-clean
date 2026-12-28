@@ -317,10 +317,11 @@ fun FinalsScreen(
 
                     if (periodValues.isNotEmpty()) {
                         Spacer(Modifier.height(if (metrics.isWatch) 5.dp else 8.dp))
+                        val rowScrollState = rememberScrollState()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(scrollState),
+                                .horizontalScroll(rowScrollState),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             periodValues.forEachIndexed { idx, (_, fixed, avg) ->

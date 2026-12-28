@@ -81,6 +81,42 @@ function applyCors(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   res.setHeader('Access-Control-Max-Age', '600');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+}
+
+function isOriginAllowed(req) {
+  const origin = req.headers.origin;
+  return !origin || ALLOWED_ORIGINS.has(origin);
+}
+
+async function readResponseTextCapped(res, maxBytes) {
+  const cl = Number(res.headers.get('content-length') || 0);
+  if (cl > maxBytes) throw new Error('Response too large');
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const txt = await res.text();
+    if (Buffer.byteLength(txt, 'utf8') > maxBytes) throw new Error('Response too large');
+    return txt;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Response too large');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 function sendJson(res, status, obj) {
@@ -124,7 +160,13 @@ function captureCookies(headers) {
     if (eq > 0) {
       const k = pair.slice(0, eq).trim();
       const v = pair.slice(eq + 1).trim();
-      if (k) gdzCookies.set(k, v);
+      if (k) {
+        if (gdzCookies.size >= 64 && !gdzCookies.has(k)) {
+          const oldest = gdzCookies.keys().next().value;
+          if (oldest) gdzCookies.delete(oldest);
+        }
+        gdzCookies.set(k, v);
+      }
     }
   }
 }
@@ -307,6 +349,9 @@ async function handleAuthCallback(reqUrl, res) {
 }
 
 async function handleApiProxy(req, res) {
+  if (!isOriginAllowed(req)) {
+    return sendJson(res, 403, { ok: false, status: 403, error: 'Disallowed origin' });
+  }
   let payload;
   try {
     const raw = await readBody(req);
@@ -334,16 +379,42 @@ async function handleApiProxy(req, res) {
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), 14000);
   try {
-    const opts = {
-      method,
-      headers: sanitizeHeaders(payload.headers),
-      signal: ctrl.signal
-    };
-    if (payload.body != null && method !== 'GET' && method !== 'HEAD') {
-      opts.body = typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body);
+    let curUrl = target.toString();
+    let reqHeaders = sanitizeHeaders(payload.headers);
+    let upstream = null;
+    for (let hop = 0; hop <= 5; hop++) {
+      const curParsed = new URL(curUrl);
+      const opts = {
+        method,
+        redirect: 'manual',
+        headers: reqHeaders,
+        signal: ctrl.signal
+      };
+      if (payload.body != null && method !== 'GET' && method !== 'HEAD') {
+        opts.body = typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body);
+      }
+      upstream = await fetch(curUrl, opts);
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const loc = upstream.headers.get('location');
+        if (!loc || hop === 5) return sendJson(res, 403, { ok: false, status: 403, error: 'Redirect blocked' });
+        const next = new URL(loc, curUrl);
+        if (next.protocol !== 'https:' || !ALLOWED_PROXY_HOSTS.has(next.hostname.toLowerCase())) {
+          return sendJson(res, 403, { ok: false, status: 403, error: 'Blocked redirect host' });
+        }
+        if (next.hostname.toLowerCase() !== curParsed.hostname.toLowerCase()) {
+          const stripped = {};
+          for (const [hk, hv] of Object.entries(reqHeaders)) {
+            const lhk = hk.toLowerCase();
+            if (lhk !== 'authorization' && lhk !== 'auth-token') stripped[hk] = hv;
+          }
+          reqHeaders = stripped;
+        }
+        curUrl = next.toString();
+        continue;
+      }
+      break;
     }
-    const upstream = await fetch(target.toString(), opts);
-    const text = await upstream.text();
+    const text = await readResponseTextCapped(upstream, 10 * 1024 * 1024);
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch {}
     return sendJson(res, 200, { ok: upstream.ok, status: upstream.status, json, text });
@@ -354,7 +425,13 @@ async function handleApiProxy(req, res) {
   }
 }
 
-async function handleGdzPage(reqUrl, res) {
+const GDZ_CACHE_TTL_MS = 30 * 60 * 1000;
+const ALLOWED_GDZ_HOSTS = new Set(['gdz.ru', 'www.gdz.ru']);
+
+async function handleGdzPage(req, reqUrl, res) {
+  if (!isOriginAllowed(req)) {
+    return sendJson(res, 403, { ok: false, status: 403, error: 'Disallowed origin' });
+  }
   const clean = String(reqUrl.searchParams.get('path') || '').trim();
   if (!clean || clean.includes('..') || clean.includes('?') || clean.includes('#') || !GDZ_PATH_RE.test(clean)) {
     return sendJson(res, 403, { ok: false, status: 403, error: 'Invalid GDZ path' });
@@ -363,42 +440,57 @@ async function handleGdzPage(reqUrl, res) {
   const cacheKey = clean.toLowerCase();
   if (gdzPageCache.has(cacheKey)) {
     const hit = gdzPageCache.get(cacheKey);
-    return sendJson(res, 200, { ok: true, status: 200, html: hit.html, finalPath: hit.finalPath });
+    if (hit && (Date.now() - hit.ts) < GDZ_CACHE_TTL_MS) {
+      return sendJson(res, 200, { ok: true, status: 200, html: hit.html, finalPath: hit.finalPath });
+    }
+    gdzPageCache.delete(cacheKey);
   }
 
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), 7500);
   try {
-    const headers = {
-      'Accept': 'text/html,application/xhtml+xml',
-      'Accept-Language': 'ru-RU,ru;q=0.9',
-      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
-    };
-    const ck = cookieHeader();
-    if (ck) headers.Cookie = ck;
-
-    const upstream = await fetch(`https://gdz.ru${clean}`, {
-      method: 'GET',
-      redirect: 'follow',
-      headers,
-      signal: ctrl.signal
-    });
-    captureCookies(upstream.headers);
-    if (!upstream.ok) {
-      return sendJson(res, 200, { ok: false, status: upstream.status });
-    }
+    let curUrl = `https://gdz.ru${clean}`;
     let finalPath = clean;
-    try {
-      const p = new URL(upstream.url).pathname;
-      if (p && GDZ_PATH_RE.test(p)) finalPath = p;
-    } catch {}
-    const html = await upstream.text();
-    if (html && html.length <= 2 * 1024 * 1024) {
+    let upstream = null;
+    for (let hop = 0; hop <= 3; hop++) {
+      const headers = {
+        'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Language': 'ru-RU,ru;q=0.9',
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
+      };
+      const ck = cookieHeader();
+      if (ck) headers.Cookie = ck;
+
+      upstream = await fetch(curUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        headers,
+        signal: ctrl.signal
+      });
+      captureCookies(upstream.headers);
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const loc = upstream.headers.get('location');
+        if (!loc || hop === 3) return sendJson(res, 403, { ok: false, status: 403, error: 'Redirect blocked' });
+        const next = new URL(loc, curUrl);
+        if (next.protocol !== 'https:' || !ALLOWED_GDZ_HOSTS.has(next.hostname.toLowerCase())) {
+          return sendJson(res, 403, { ok: false, status: 403, error: 'Blocked redirect host' });
+        }
+        curUrl = next.toString();
+        if (GDZ_PATH_RE.test(next.pathname)) finalPath = next.pathname;
+        continue;
+      }
+      break;
+    }
+    if (!upstream || !upstream.ok) {
+      return sendJson(res, 200, { ok: false, status: upstream ? upstream.status : 0 });
+    }
+    const html = await readResponseTextCapped(upstream, 2 * 1024 * 1024);
+    if (html) {
       if (gdzPageCache.size >= 64) {
         const firstKey = gdzPageCache.keys().next().value;
         if (firstKey) gdzPageCache.delete(firstKey);
       }
-      gdzPageCache.set(cacheKey, { html, finalPath });
+      gdzPageCache.set(cacheKey, { html, finalPath, ts: Date.now() });
     }
     return sendJson(res, 200, { ok: true, status: upstream.status, html, finalPath });
   } catch (err) {
@@ -409,7 +501,14 @@ async function handleGdzPage(reqUrl, res) {
 }
 
 function serveStatic(reqUrl, res) {
-  let reqPath = decodeURIComponent(reqUrl.pathname);
+  let reqPath;
+  try {
+    reqPath = decodeURIComponent(reqUrl.pathname);
+  } catch {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
   if (reqPath === '/') reqPath = '/index.html';
   const resolved = path.resolve(STATIC_DIR, `.${reqPath}`);
   if (!resolved.startsWith(STATIC_DIR + path.sep)) {
@@ -432,7 +531,7 @@ function serveStatic(reqUrl, res) {
     const ext = path.extname(resolved).toLowerCase();
     res.writeHead(200, {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=300'
+      'Cache-Control': (ext === '.html' || baseName === 'sw.js') ? 'no-store' : 'public, max-age=300'
     });
     res.end(data);
   });
@@ -456,7 +555,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (reqUrl.pathname === '/health' && req.method === 'GET') {
-    return sendJson(res, 200, { ok: true, service: 'myschool-web', version: '9.2.0' });
+    return sendJson(res, 200, { ok: true, service: 'myschool-web', version: '9.3.0' });
   }
   if (reqUrl.pathname === '/auth/start' && req.method === 'GET') {
     return handleAuthStart(reqUrl, res);
@@ -468,7 +567,7 @@ const server = http.createServer(async (req, res) => {
     return handleApiProxy(req, res);
   }
   if (reqUrl.pathname === '/api/gdz-page' && req.method === 'GET') {
-    return handleGdzPage(reqUrl, res);
+    return handleGdzPage(req, reqUrl, res);
   }
   if (req.method === 'GET' || req.method === 'HEAD') {
     return serveStatic(reqUrl, res);

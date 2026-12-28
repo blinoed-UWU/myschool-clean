@@ -329,7 +329,9 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                             coroutineScope.launch {
                                 progress = progressParam
                             }
-                            DiaryCacheManager.saveField(cachePrefs, DataService, name, gson)
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                DiaryCacheManager.saveField(cachePrefs, DataService, name, gson)
+                            }
                         }
                         DataService.tokenExpirationHandler = {
                             DataService.loadingStarted = false
@@ -344,8 +346,8 @@ fun NavScreen(modifier: Modifier, pinFinished: MutableState<Boolean>) {
                                 DataService.run { loadDemoCache() }
                                 DataService.loadedEverything.value = true
                             } else if (cacheValid && DataService.loadFromCache { cachePrefs.get<String>(it) ?: "" }) {
-                                DataService.loadingStarted = true
                                 DataService.loadedEverything.value = true
+                                DataService.markLoadFinished()
                             } else {
                                 DataService.updateAll(activity)
                             }

@@ -99,6 +99,8 @@ object DiaryCacheManager {
         gson: Gson = Gson(),
     ): Boolean {
         return runCatching {
+            val savedVersion = get(KEY_SCHEMA_VERSION).toIntOrNull()
+            if (savedVersion != null && savedVersion != SCHEMA_VERSION) return false
             val userIdRaw = get("userId").takeIf { it.isNotBlank() } ?: return false
             val sessionUserRaw = get("sessionUser").takeIf { it.isNotBlank() } ?: return false
             val profileRaw = get("profile").takeIf { it.isNotBlank() } ?: return false

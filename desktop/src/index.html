@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none';" />
   <title>MySchool Clean</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -17,7 +18,7 @@
         <circle cx="8" cy="8" r="2.2" fill="currentColor"/>
       </svg>
       <span class="brand-title">MySchool Clean</span>
-      <span class="brand-ver">v9.2.0</span>
+      <span class="brand-ver">v9.3.0</span>
       <span id="offline-badge" class="badge badge-warn hidden">Офлайн · кэш</span>
     </div>
 
@@ -30,8 +31,8 @@
     <div class="titlebar-actions">
       <button id="btn-focus-mini" class="mini-pill hidden" title="Открыть фокус-таймер"></button>
       <span id="sync-status" class="sync-label"></span>
-      <button id="btn-shortcuts" class="icon-btn mono" title="Горячие клавиши (?)">?</button>
-      <button id="btn-sync" class="icon-btn" title="Обновить данные (R)">
+      <button id="btn-shortcuts" class="icon-btn mono" title="Горячие клавиши (?)" aria-label="Горячие клавиши">?</button>
+      <button id="btn-sync" class="icon-btn" title="Обновить данные (R)" aria-label="Обновить данные">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
       </button>
       <button id="btn-min" class="win-btn" title="Свернуть">

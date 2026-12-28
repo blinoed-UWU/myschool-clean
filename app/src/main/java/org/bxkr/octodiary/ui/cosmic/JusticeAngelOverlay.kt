@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -342,11 +343,23 @@ fun JusticeAngelRoamingOverlay(
             }
         }
 
-        // Physics & autonomous bottom-edge patrol loop (paused when dragging or ECO)
-        LaunchedEffect(isEco, maxX, floorY, minY) {
-            if (isEco) {
-                posY = floorY
-                mood = AngelMood.IDLE
+        // Physics & autonomous bottom-edge patrol loop (paused when dragging, ECO, or backgrounded)
+        val angelLifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+        var angelResumed by remember { mutableStateOf(true) }
+        DisposableEffect(angelLifecycleOwner) {
+            angelResumed = angelLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+                angelResumed = angelLifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            }
+            angelLifecycleOwner.lifecycle.addObserver(obs)
+            onDispose { angelLifecycleOwner.lifecycle.removeObserver(obs) }
+        }
+        LaunchedEffect(isEco, angelResumed, maxX, floorY, minY) {
+            if (isEco || !angelResumed) {
+                if (isEco) {
+                    posY = floorY
+                    mood = AngelMood.IDLE
+                }
                 return@LaunchedEffect
             }
             var lastNanos = 0L
@@ -482,30 +495,29 @@ fun JusticeAngelRoamingOverlay(
             }
         }
 
-        // Bob & squash-stretch transforms
-        val bobOffsetY = when {
-            isDragging || isAirborne || isEco -> 0f
-            mood == AngelMood.WALK -> -abs(sin(bobPhase)) * with(density) { 6.dp.toPx() }
-            else -> sin(bobPhase) * with(density) { 1.8.dp.toPx() }
-        }
-        val tiltDeg = when {
-            isDragging -> (velX * 0.018f).coerceIn(-18f, 18f)
-            isAirborne -> (velX * 0.012f).coerceIn(-14f, 14f)
-            mood == AngelMood.DIZZY -> sin(bobPhase * 1.4f) * 6f
-            else -> 0f
-        }
-        val squashX = 1f + lastImpactSquash * 0.24f
-        val squashY = 1f - lastImpactSquash * 0.20f
+        val densityRef = density
 
         // ONLY the mascot sprite box consumes pointer input — everything else passes straight through!
         Box(
             modifier = Modifier
-                .offset { IntOffset(posX.roundToInt(), (posY + bobOffsetY).roundToInt()) }
+                .offset {
+                    val bobOffsetY = when {
+                        isDragging || isAirborne || isEco -> 0f
+                        mood == AngelMood.WALK -> -abs(sin(bobPhase)) * with(densityRef) { 6.dp.toPx() }
+                        else -> sin(bobPhase) * with(densityRef) { 1.8.dp.toPx() }
+                    }
+                    IntOffset(posX.roundToInt(), (posY + bobOffsetY).roundToInt())
+                }
                 .size(spriteSizeDp)
                 .graphicsLayer {
-                    rotationZ = tiltDeg
-                    scaleX = squashX
-                    scaleY = squashY
+                    rotationZ = when {
+                        isDragging -> (velX * 0.018f).coerceIn(-18f, 18f)
+                        isAirborne -> (velX * 0.012f).coerceIn(-14f, 14f)
+                        mood == AngelMood.DIZZY -> sin(bobPhase * 1.4f) * 6f
+                        else -> 0f
+                    }
+                    scaleX = 1f + lastImpactSquash * 0.24f
+                    scaleY = 1f - lastImpactSquash * 0.20f
                 }
                 .pointerInput(maxX, minX, minY, floorY) {
                     awaitEachGesture {
@@ -521,52 +533,56 @@ fun JusticeAngelRoamingOverlay(
                         velX = 0f
                         velY = 0f
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull() ?: break
-                            if (!change.pressed) {
-                                val velocity = tracker.calculateVelocity()
-                                change.consume()
-                                isDragging = false
-                                if (totalMove < 14f) {
-                                    // Crisp tap interaction: cheerful hop + contextual phrase
-                                    soundPlayer.play(CosmicSound.StarChime)
-                                    velY = -520f
-                                    velX = 0f
-                                    isAirborne = true
-                                    mood = AngelMood.HAPPY
-                                    happyUntilMs = System.currentTimeMillis() + 1800L
-                                    say(PHRASES_TAP[Random.nextInt(PHRASES_TAP.size)])
-                                } else {
-                                    velX = velocity.x.coerceIn(-2200f, 2200f)
-                                    velY = velocity.y.coerceIn(-2200f, 1600f)
-                                    if (abs(velX) > 90f) facingLeft = velX < 0f
-                                    isAirborne = true
-                                    if (hypot(velX, velY) > 1300f) {
-                                        dizzyUntilMs = System.currentTimeMillis() + 2400L
-                                        mood = AngelMood.DIZZY
-                                        say(PHRASES_DIZZY[Random.nextInt(PHRASES_DIZZY.size)])
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull() ?: break
+                                if (!change.pressed) {
+                                    val velocity = tracker.calculateVelocity()
+                                    change.consume()
+                                    isDragging = false
+                                    if (totalMove < 14f) {
+                                        // Crisp tap interaction: cheerful hop + contextual phrase
+                                        soundPlayer.play(CosmicSound.StarChime)
+                                        velY = -520f
+                                        velX = 0f
+                                        isAirborne = true
+                                        mood = AngelMood.HAPPY
+                                        happyUntilMs = System.currentTimeMillis() + 1800L
+                                        say(PHRASES_TAP[Random.nextInt(PHRASES_TAP.size)])
+                                    } else {
+                                        velX = velocity.x.coerceIn(-2200f, 2200f)
+                                        velY = velocity.y.coerceIn(-2200f, 1600f)
+                                        if (abs(velX) > 90f) facingLeft = velX < 0f
+                                        isAirborne = true
+                                        if (hypot(velX, velY) > 1300f) {
+                                            dizzyUntilMs = System.currentTimeMillis() + 2400L
+                                            mood = AngelMood.DIZZY
+                                            say(PHRASES_DIZZY[Random.nextInt(PHRASES_DIZZY.size)])
+                                        }
                                     }
+                                    break
                                 }
-                                break
+                                val dragDx = change.position.x - startPointer.x
+                                val dragDy = change.position.y - startPointer.y
+                                totalMove += hypot(dragDx, dragDy)
+                                posX = (posX + dragDx).coerceIn(minX, maxX)
+                                posY = (posY + dragDy).coerceIn(minY, floorY)
+                                val frameVelX = dragDx * 45f
+                                velX = frameVelX
+                                if (abs(dragDx) > 1.5f) {
+                                    facingLeft = dragDx < 0f
+                                }
+                                if (!saidDrag && totalMove > 26f) {
+                                    saidDrag = true
+                                    mood = AngelMood.DRAGGED
+                                    say(PHRASES_DRAGGED[Random.nextInt(PHRASES_DRAGGED.size)])
+                                }
+                                tracker.addPosition(change.uptimeMillis, Offset(posX, posY))
+                                change.consume()
                             }
-                            val dragDx = change.position.x - startPointer.x
-                            val dragDy = change.position.y - startPointer.y
-                            totalMove += hypot(dragDx, dragDy)
-                            posX = (posX + dragDx).coerceIn(minX, maxX)
-                            posY = (posY + dragDy).coerceIn(minY, floorY)
-                            val frameVelX = dragDx * 45f
-                            velX = frameVelX
-                            if (abs(dragDx) > 1.5f) {
-                                facingLeft = dragDx < 0f
-                            }
-                            if (!saidDrag && totalMove > 26f) {
-                                saidDrag = true
-                                mood = AngelMood.DRAGGED
-                                say(PHRASES_DRAGGED[Random.nextInt(PHRASES_DRAGGED.size)])
-                            }
-                            tracker.addPosition(change.uptimeMillis, Offset(posX, posY))
-                            change.consume()
+                        } finally {
+                            isDragging = false
                         }
                     }
                 },
@@ -581,16 +597,24 @@ fun JusticeAngelRoamingOverlay(
 
         // Floating monochrome speech bubble clamped horizontally so it never clips off-screen
         val bubbleWidthPx = with(density) { 210.dp.toPx() }
-        val bubbleX = (posX + sizePx * 0.5f - bubbleWidthPx * 0.5f)
-            .coerceIn(minX, (widthPx - bubbleWidthPx - minX).coerceAtLeast(minX))
-        val bubbleY = (posY + bobOffsetY - with(density) { 54.dp.toPx() })
-            .coerceAtLeast(with(density) { 64.dp.toPx() })
+        val bubbleOffsetTopPx = with(density) { 54.dp.toPx() }
+        val bubbleMinYPx = with(density) { 64.dp.toPx() }
 
         AnimatedVisibility(
             visible = speechText != null && custom.mascotSpeechEnabled,
             enter = fadeIn(tween(170, easing = EaseOutStrong)) + scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)),
             exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.90f, animationSpec = tween(140)),
-            modifier = Modifier.offset { IntOffset(bubbleX.roundToInt(), bubbleY.roundToInt()) }
+            modifier = Modifier.offset {
+                val bobOffsetY = when {
+                    isDragging || isAirborne || isEco -> 0f
+                    mood == AngelMood.WALK -> -abs(sin(bobPhase)) * with(densityRef) { 6.dp.toPx() }
+                    else -> sin(bobPhase) * with(densityRef) { 1.8.dp.toPx() }
+                }
+                val bx = (posX + sizePx * 0.5f - bubbleWidthPx * 0.5f)
+                    .coerceIn(minX, (widthPx - bubbleWidthPx - minX).coerceAtLeast(minX))
+                val by = (posY + bobOffsetY - bubbleOffsetTopPx).coerceAtLeast(bubbleMinYPx)
+                IntOffset(bx.roundToInt(), by.roundToInt())
+            }
         ) {
             val shown = speechText.orEmpty()
             val bubbleShape = RoundedCornerShape(14.dp)

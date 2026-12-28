@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.Keep
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -111,15 +112,15 @@ object GdzResolver {
     private val PART_HINT_BEFORE_REGEX = Regex("""(?iu)(?:част[ьи]|ч\.?|part)\s*([1-4])(?![а-яёa-z0-9])""")
     private val PART_HINT_AFTER_REGEX = Regex("""(?iu)(?<![0-9])([1-4])\s*(?:часть|ч\.)""")
 
-    // Supports: "№ 412", "№ 412-415", "№ 412, 415", "№ 412 и 415", "№ 412а", "упр. 412(а,б)"
+    // Supports: "№ 412", "№ 14.3", "№ 412-415", "№ 412, 415", "№ 412 и 415", "№ 412а", "упр. 412(а,б)"
     private val EXERCISE_PREFIX_REGEX = Regex(
-        """(?iu)(?:№+|номер(?:а|ов)?|упр(?:ажнени[еяй])?\.?|зад(?:ач[аи]|ани[еяй])?\.?|ex\.?|task)\s*([0-9]{1,4}[а-яa-z]?(?:\s*\([а-яa-z,\s]+\))?(?:\s*(?:[-–—]|[,;]|(?<![а-яёa-z])и(?![а-яёa-z]))\s*[0-9]{1,4}[а-яa-z]?(?:\s*\([а-яa-z,\s]+\))?)*)"""
+        """(?iu)(?:№+|номер(?:а|ов)?|упр(?:ажнени[еяй])?\.?|зад(?:ач[аи]|ани[еяй])?\.?|ex\.?|task)\s*([0-9]{1,4}(?:\.[0-9]{1,3})?[а-яa-z]?(?:\s*\([а-яa-z,\s]+\))?(?:\s*(?:[-–—]|[,;]|(?<![а-яёa-z])и(?![а-яёa-z]))\s*[0-9]{1,4}(?:\.[0-9]{1,3})?[а-яa-z]?(?:\s*\([а-яa-z,\s]+\))?)*)"""
     )
     private val PAGE_PREFIX_REGEX = Regex(
         """(?iu)(?:стр(?:аниц[аы])?\.?|(?:^|[\s,(])с\.|(?:^|[\s,(])p\.)\s*([0-9]{1,4}(?:\s*(?:[-–—]|[,;]|(?<![а-яёa-z])и(?![а-яёa-z]))\s*[0-9]{1,4})*)"""
     )
     private val PARAGRAPH_PREFIX_REGEX = Regex(
-        """(?iu)(?:§+|пар(?:аграф)?\.?|(?:^|[\s,(])п\.)\s*([0-9]{1,3}(?:\s*(?:[-–—]|[,;]|(?<![а-яёa-z])и(?![а-яёa-z]))\s*[0-9]{1,3})*)"""
+        """(?iu)(?:§+|пар(?:аграф)?\.?|(?:^|[\s,(])п\.)\s*([0-9]{1,3}(?:\.[0-9]{1,3})?(?:\s*(?:[-–—]|[,;]|(?<![а-яёa-z])и(?![а-яёa-z]))\s*[0-9]{1,3}(?:\.[0-9]{1,3})?)*)"""
     )
     private val STANDALONE_NUMBER_REGEX = Regex("""\b(\d{1,4})\b""")
     private val COUNT_UNIT_FOLLOW_REGEX = Regex(
@@ -215,10 +216,16 @@ object GdzResolver {
         for (part in parts) {
             val clean = part.trim()
             if (clean.isEmpty()) continue
-            val rangeParts = clean.split(Regex("[-–—]"))
+            val stripped = clean.replace(Regex("""[а-яА-Яa-zA-Z]+$"""), "").trim()
+            // Preserve dotted numbers like "14.3"
+            if (Regex("""^\d{1,4}\.\d{1,3}$""").matches(stripped)) {
+                out.add(stripped)
+                continue
+            }
+            val rangeParts = stripped.split(Regex("[-–—]")).map { it.trim() }.filter { it.isNotEmpty() }
             if (rangeParts.size == 2) {
-                val start = rangeParts[0].trim().replace(Regex("""[а-яА-Яa-zA-Z]+$"""), "").toIntOrNull()
-                val end = rangeParts[1].trim().replace(Regex("""[а-яА-Яa-zA-Z]+$"""), "").toIntOrNull()
+                val start = rangeParts[0].toIntOrNull()
+                val end = rangeParts[1].toIntOrNull()
                 if (start != null && end != null && start > 0 && end >= start) {
                     if (end - start in 1..5) {
                         for (n in start..end) out.add(n.toString())
@@ -228,8 +235,11 @@ object GdzResolver {
                     }
                     continue
                 }
+            } else if (rangeParts.size == 3 && rangeParts.all { it.toIntOrNull() != null && it.toInt() > 0 }) {
+                out.add(rangeParts.joinToString("-"))
+                continue
             }
-            val single = clean.replace(Regex("""[а-яА-Яa-zA-Z]+$"""), "").toIntOrNull()
+            val single = stripped.toIntOrNull()
             if (single != null && single > 0) {
                 out.add(single.toString())
             }
@@ -477,6 +487,7 @@ object GdzResolver {
         var bestTail: String? = null
         var bestScore = Int.MAX_VALUE
 
+        val nDash = n.replace('.', '-')
         for (tail in tails) {
             val lower = tail.lowercase()
             val score: Int? = when (task.kind) {
@@ -485,13 +496,13 @@ object GdzResolver {
                     val chPrefix = chapterMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
                     val chNum = chapterMatch?.groupValues?.getOrNull(2)
                     when {
-                        lower == "task-$n" || lower == "$n-nom" || lower == n -> 1
-                        lower == "$n-task" || lower == "$n-item" || lower == "item-$n" ||
+                        lower == "task-$n" || lower == "task-$nDash" || lower == "$n-nom" || lower == "$nDash-nom" || lower == n || lower == nDash -> 1
+                        lower == "$n-task" || lower == "$nDash-task" || lower == "$n-item" || lower == "item-$n" ||
                             lower == "upr-$n" || lower == "$n-upr" || lower == "nom-$n" ||
-                            lower == "z-$n" || lower == "$n-z" -> 2
+                            lower == "z-$n" || lower == "$n-z" || lower == "${nDash}_nom" || lower == "nom-$nDash" -> 2
                         chNum == n && partHint != null && chPrefix == partHint -> 2
                         chNum == n -> 3
-                        chapterMatch == null && lower.endsWith("-$n") && !lower.contains("-str") && !lower.contains("-page") && !lower.endsWith("-s") -> 5
+                        chapterMatch == null && (lower.endsWith("-$n") || lower.endsWith("-$nDash")) && !lower.contains("-str") && !lower.contains("-page") && !lower.endsWith("-s") -> 5
                         chapterMatch == null && lower.startsWith("$n-") && !lower.contains("-chapter-") && !lower.contains("-prt-") && !lower.contains("-str") && !lower.contains("-par") && !lower.contains("-page") && lower != "$n-s" -> 6
                         else -> null
                     }
@@ -508,10 +519,10 @@ object GdzResolver {
                 }
                 GdzTaskKind.PARAGRAPH -> {
                     when {
-                        lower == "$n-par" || lower == "par-$n" || lower == "p-$n" ||
-                            lower == "$n-p" || lower == "paragraph-$n" -> 1
-                        Regex("""^\d+-$n-1$""").matches(lower) -> 2
-                        Regex("""^$n-1$""").matches(lower) -> 3
+                        lower == "$n-par" || lower == "$nDash-par" || lower == "par-$n" || lower == "par-$nDash" ||
+                            lower == "p-$n" || lower == "$n-p" || lower == "paragraph-$n" -> 1
+                        Regex("""^\d+-${Regex.escape(nDash)}-1$""").matches(lower) -> 2
+                        Regex("""^${Regex.escape(nDash)}-1$""").matches(lower) -> 3
                         else -> null
                     }
                 }
@@ -576,23 +587,79 @@ object GdzDirectNavigator {
         }
     }
 
-    private val gdzClient by lazy {
-        NetworkService.activeClient()
-            .newBuilder()
-            .cookieJar(inMemoryCookieJar)
-            .connectTimeout(6500, TimeUnit.MILLISECONDS)
-            .readTimeout(8000, TimeUnit.MILLISECONDS)
-            .followRedirects(true)
-            .build()
+    @Volatile
+    private var lastBaseClientRef: okhttp3.OkHttpClient? = null
+    @Volatile
+    private var cachedGdzClient: okhttp3.OkHttpClient? = null
+
+    private fun currentGdzClient(): okhttp3.OkHttpClient {
+        val base = NetworkService.activeClient()
+        val existing = cachedGdzClient
+        if (existing != null && lastBaseClientRef === base) return existing
+        synchronized(this) {
+            val recheck = cachedGdzClient
+            if (recheck != null && lastBaseClientRef === base) return recheck
+            val built = base.newBuilder()
+                .cookieJar(inMemoryCookieJar)
+                .connectTimeout(6500, TimeUnit.MILLISECONDS)
+                .readTimeout(8000, TimeUnit.MILLISECONDS)
+                .followRedirects(true)
+                .build()
+            lastBaseClientRef = base
+            cachedGdzClient = built
+            return built
+        }
     }
 
+    private const val MAX_BOOK_CACHE_ENTRIES = 16
+    private val navScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     private val fetchSemaphore = Semaphore(2)
     private val catalogCache = ConcurrentHashMap<String, List<GdzBookOption>>()
-    private val bookPageCache = ConcurrentHashMap<String, GdzFetchedPage>()
+    private val bookPageCacheLock = Any()
+    private val bookPageCache = object : LinkedHashMap<String, GdzFetchedPage>(MAX_BOOK_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GdzFetchedPage>?): Boolean =
+            size > MAX_BOOK_CACHE_ENTRIES
+    }
     private val inFlightCatalogs = ConcurrentHashMap<String, CompletableDeferred<List<GdzBookOption>>>()
     private val inFlightBooks = ConcurrentHashMap<String, CompletableDeferred<GdzFetchedPage?>>()
 
-    private fun fetchGdzPageSync(url: String): GdzFetchedPage? {
+    private fun getCachedBookPage(norm: String): GdzFetchedPage? =
+        synchronized(bookPageCacheLock) { bookPageCache[norm] }
+
+    private fun putCachedBookPage(norm: String, page: GdzFetchedPage) {
+        synchronized(bookPageCacheLock) { bookPageCache[norm] = page }
+    }
+
+    private suspend fun executeCancellable(req: Request): GdzFetchedPage? =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            val call = currentGdzClient().newCall(req)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: okhttp3.Call, resp: okhttp3.Response) {
+                    resp.use { r ->
+                        if (!cont.isActive) return
+                        if (!r.isSuccessful) {
+                            cont.resumeWith(Result.failure(IllegalStateException("HTTP_${r.code()}")))
+                            return
+                        }
+                        val body = runCatching { r.body()?.string().orEmpty() }.getOrDefault("")
+                        val finalPath = GdzResolver.normalizeBookPath(r.request().url().encodedPath())
+                            ?: r.request().url().encodedPath()
+                        if (body.isBlank()) {
+                            cont.resumeWith(Result.success(null))
+                        } else {
+                            cont.resumeWith(Result.success(GdzFetchedPage(finalPath, body)))
+                        }
+                    }
+                }
+            })
+        }
+
+    private suspend fun fetchGdzPageSuspend(url: String): GdzFetchedPage? {
         if (!url.startsWith("https://gdz.ru/")) return null
         val req = Request.Builder()
             .url(url)
@@ -601,24 +668,18 @@ object GdzDirectNavigator {
             .header("Accept-Language", "ru-RU,ru;q=0.9")
             .build()
         for (attempt in 0..1) {
-            val res = runCatching {
-                gdzClient.newCall(req).execute().use { resp ->
-                    val code = resp.code()
-                    if (!resp.isSuccessful) {
-                        if ((code == 503 || code == 403 || code == 429) && attempt == 0) {
-                            return@use null to true
-                        }
-                        return@use null to false
-                    }
-                    val body = resp.body()?.string().orEmpty()
-                    val finalPath = GdzResolver.normalizeBookPath(resp.request().url().encodedPath())
-                        ?: resp.request().url().encodedPath()
-                    if (body.isBlank()) (null to (attempt == 0)) else (GdzFetchedPage(finalPath, body) to false)
-                }
-            }.getOrDefault(null to (attempt == 0))
+            val res = try {
+                executeCancellable(req) to false
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                val msg = t.message.orEmpty()
+                val retryable = attempt == 0 && (msg == "HTTP_503" || msg == "HTTP_403" || msg == "HTTP_429" || !msg.startsWith("HTTP_"))
+                null to retryable
+            }
             if (res.first != null) return res.first
             if (!res.second) break
-            runCatching { Thread.sleep(350L) }
+            kotlinx.coroutines.delay(350L)
         }
         return null
     }
@@ -633,53 +694,51 @@ object GdzDirectNavigator {
         val existing = inFlightCatalogs.putIfAbsent(key, deferred)
         if (existing != null) return existing.await()
 
-        return try {
-            val url = GdzResolver.buildCatalogUrl(slug, grade)
-            val page = withTimeoutOrNull(8500L) {
-                fetchSemaphore.withPermit {
-                    withContext(Dispatchers.IO) { fetchGdzPageSync(url) }
+        navScope.launch {
+            try {
+                val url = GdzResolver.buildCatalogUrl(slug, grade)
+                val page = withTimeoutOrNull(8500L) {
+                    fetchSemaphore.withPermit { fetchGdzPageSuspend(url) }
                 }
+                val parsed = if (page != null) GdzResolver.parseBooksFromCatalogHtml(page.html, slug) else emptyList()
+                if (parsed.isNotEmpty()) {
+                    catalogCache[key] = parsed
+                }
+                deferred.complete(parsed)
+            } catch (_: Throwable) {
+                deferred.complete(emptyList())
+            } finally {
+                inFlightCatalogs.remove(key)
             }
-            val parsed = if (page != null) GdzResolver.parseBooksFromCatalogHtml(page.html, slug) else emptyList()
-            if (parsed.isNotEmpty()) {
-                catalogCache[key] = parsed
-            }
-            deferred.complete(parsed)
-            parsed
-        } catch (t: Throwable) {
-            deferred.complete(emptyList())
-            emptyList()
-        } finally {
-            inFlightCatalogs.remove(key)
         }
+        return deferred.await()
     }
 
     private suspend fun fetchBookPage(bookPath: String): GdzFetchedPage? {
         val norm = GdzResolver.normalizeBookPath(bookPath) ?: return null
-        bookPageCache[norm]?.let { return it }
+        getCachedBookPage(norm)?.let { return it }
         inFlightBooks[norm]?.let { return it.await() }
 
         val deferred = CompletableDeferred<GdzFetchedPage?>()
         val existing = inFlightBooks.putIfAbsent(norm, deferred)
         if (existing != null) return existing.await()
 
-        return try {
-            val page = withTimeoutOrNull(8500L) {
-                fetchSemaphore.withPermit {
-                    withContext(Dispatchers.IO) { fetchGdzPageSync("https://gdz.ru$norm") }
+        navScope.launch {
+            try {
+                val page = withTimeoutOrNull(8500L) {
+                    fetchSemaphore.withPermit { fetchGdzPageSuspend("https://gdz.ru$norm") }
                 }
+                if (page != null && page.html.isNotBlank()) {
+                    putCachedBookPage(norm, page)
+                }
+                deferred.complete(page)
+            } catch (_: Throwable) {
+                deferred.complete(null)
+            } finally {
+                inFlightBooks.remove(norm)
             }
-            if (page != null && page.html.isNotBlank()) {
-                bookPageCache[norm] = page
-            }
-            deferred.complete(page)
-            page
-        } catch (t: Throwable) {
-            deferred.complete(null)
-            null
-        } finally {
-            inFlightBooks.remove(norm)
         }
+        return deferred.await()
     }
 
     suspend fun prefetchForMatch(match: GdzHomeworkMatch) {

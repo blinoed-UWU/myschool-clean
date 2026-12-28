@@ -32,6 +32,7 @@ jobs:
           roots = [
               "app/src",
               "desktop",
+              "web",
               "docs",
               "scripts",
               ".github",
@@ -80,6 +81,33 @@ jobs:
       - name: Check Electron JS syntax
         working-directory: desktop
         run: npm run check
+
+  web-check:
+    name: Web Syntax, Manifest & CSS Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check Web JS syntax, manifest.json, and CSS transitions
+        run: |
+          node --check web/api.js && node --check web/app.js && node --check web/server.js && node --check web/sw.js
+          python3 -c 'import json; json.load(open("web/manifest.json", encoding="utf-8"))'
+          python3 - <<'PY'
+          import re, sys
+          bad = []
+          for fp in ("web/styles.css", "desktop/src/styles.css"):
+              with open(fp, "r", encoding="utf-8") as f:
+                  for i, line in enumerate(f, 1):
+                      if re.search(r"transition\s*:\s*all\b", line):
+                          bad.append(f"{fp}:{i}: {line.strip()}")
+          if bad:
+              print("Disallowed 'transition: all' found:\n" + "\n".join(bad))
+              sys.exit(1)
+          print("Web check passed.")
+          PY
 
   android-check:
     name: Android Unit Tests & Dual-Flavor APKs

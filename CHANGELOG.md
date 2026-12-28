@@ -1,5 +1,34 @@
 # Changelog
 
+## v9.3.0 (2026-12-28)
+
+### Web SPA, PWA и локальный помощник (`web/`)
+- Добавлен офлайн-готовый Service Worker (`web/sw.js`) для статики с полным запретом кэширования `/api/*`, `/auth/*`, `/health` и сторонних доменов.
+- Добавлены сортировка предметов в «Оценках» (`А–Я / Ниже / Выше`), выбор и запоминание учебника GDZ.ru (`#gdz-modal`), окно горячих клавиш (`?`), клавиши `[` / `]` / `T` / `Space` (вне кнопок и полей ввода), живой счётчик `#rail-hw-count`, отметка времени последней синхронизации, очистка заметок при выходе и автообновление токена Моей школы МО при `401/403` в `fetchWeekEvents` и `toggleHomeworkDone`.
+- Расширен `web/api.js`: поддержка дробных и трёхчастных номеров ГДЗ (`14.3`, `§ 2.1`, `1-15-3`), ограниченные кэши `gdzBooksCache`/`gdzBookHtmlCache`, сворачивание строк `.ics` по 72 символа и `PRODID 9.3.0`.
+- Усилена защита `web/server.js`: строгая проверка `Origin` (`403`) на `/api/proxy` и `/api/gdz-page`, ручные проверки хостов при редиректах, потоковое ограничение размера ответов, заголовки `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, обработка битых URI (`400`), TTL и лимит cookie-хранилища GDZ, `Cache-Control: no-store` для `sw.js`.
+- Добавлена таблица стилей `@media print` в `web/styles.css`.
+
+### Desktop Electron (`desktop/`)
+- Включён `sandbox: true` для основного окна и окна входа, добавлен строгий `<meta http-equiv="Content-Security-Policy">`, проверка отправителя IPC (`assertSenderIsMain`), белый список `ALLOWED_STORES` и атомарная запись с правами `0o600`.
+- Добавлена проверка `state` в OAuth, ручной контроль редиректов и лимиты размера для `api:request` (10 МБ, срез токенов при смене хоста) и `gdz:fetch-page` (2 МБ, TTL 30 мин), строгая не-восьмеричная проверка IPv4 и приоритет `192.168.*` в сопряжении часов.
+- Исправлены smoke-test для Electron 31/35, контраст `--text-3` (WCAG AA), специфичность Liquid Glass, `transition: all`, вёрстка узких окон, фильтрация будущих каникул, сравнение уведомлений об оценках по ID, очистка заметок при выходе, пауза погоды и маскота в фоне и защита `auth` при временных сбоях сети.
+
+### Android и Wear OS (`app/`)
+- Обновлена версия до `9.3.0` / `9.3.0-watch` (`versionCode = 194`).
+- Добавлена полная очистка кэша (`cachePrefs.clear()` + `DataService.reset()`) при входе в другой аккаунт; исправлен зависающий флаг `loadingStarted` при попадании в кэш в `NavScreen` и вынесена запись кэша на `Dispatchers.IO`.
+- Переписаны сетевые запросы `GdzResolver`: выделенный `navScope`, неблокирующий `suspendCancellableCoroutine` с `call.cancel()` и `delay(350L)`, LRU-кэш страниц на 16 записей, динамический клиент под текущий прокси и поддержка номеров `14.3` / `1-15-3`.
+- Оптимизированы `CosmicSolarMarks`, `JusticeAngelOverlay`, `WeatherOverlay` и `GravityChaos` (пауза циклов в фоне, отложенное чтение состояния внутри `Canvas`/`offset`/`graphicsLayer`, `SENSOR_DELAY_UI` в простое, `try/finally` вокруг флагов перетаскивания).
+- Исправлены сброс привязки в `RankingMemberCard`, авторизованная загрузка аватарок в `ProfileChooser`, `BackHandler` в `SettingsDialog`, запрос текущего ПИН-кода перед отключением в `Security`, сброс `Keystore` после смены биометрии, DST-округление в `AcademicInsightsEngine`, троттлинг прогресса `AppUpdater` и тихий первичный снимок `mark_ids` в `DiarySyncWorker`.
+- Улучшены Wear OS-модули: подсказка при пустых оценках в `WatchGradeSimulator`, пауза по жизненному циклу и надёжная вибрация в `WatchLessonChronograph`, `Semaphore(4)` и 60-секундная блокировка после 5 неверных ПИН-кодов в `WatchPairingServer`.
+- Расширены модульные тесты в `CoreLogicTest.kt` и `WatchLogicTest.kt`.
+
+### GitHub, CI и документация
+- Удалён устаревший `NEXT_AI_REBUILD_PROMPT.md`.
+- Исправлен `.github/workflows/deploy-web.yml`: на GitHub Pages теперь выгружается только статический набор файлов (без `web/server.js`).
+- В `.github/workflows/android-ci.yml` добавлена папка `web` в `zero-emoji-gate` и новая задача `web-check`.
+- Обновлены `desktop/arch/PKGBUILD` (реальный `sha256sum`, лицензия MIT, иконка `512x512`), `scripts/sync-watch-login.sh` (очистка `logcat` до и после запуска, поддержка `TOKEN`), шаблоны issue/PR, `docs/banner.svg`, `docs/architecture.svg` и вся документация.
+
 ## v9.2.0 (2026-12-22)
 
 ### Нарисованный маскот «Ангел справедливости» (Android и Desktop)

@@ -346,7 +346,7 @@
     const lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//MySchool Clean//Desktop 9.0.0//RU',
+      'PRODID:-//MySchool Clean//Desktop 9.3.0//RU',
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
       `X-WR-CALNAME:MySchool Clean ${startKey}`
@@ -679,8 +679,8 @@
       ? hwRes.json.payload.map((h) => ({
           id: h.homework_entry_student_id || h.homework_entry_id || Math.random(),
           subjectName: h.subject_name || 'Предмет',
-          homework: h.homework || '',
-          date: h.date || isoDay(now),
+          homework: h.homework || h.description || '',
+          date: String(h.date || isoDay(now)).slice(0, 10),
           isDone: Boolean(h.is_done)
         }))
       : (prev.homeworks || []);
@@ -694,7 +694,7 @@
           weight: Math.max(1, Number(m.weight || 1)),
           date: String(m.date || m.lesson_date || isoDay(now)).slice(0, 10),
           comment: [m.control_form_name, m.comment].filter(Boolean).join(' · ')
-        }))
+        })).sort((a, b) => String(b.date).localeCompare(String(a.date)))
       : (prev.marks || []);
 
     const subjRaw = subjRes && subjRes.ok

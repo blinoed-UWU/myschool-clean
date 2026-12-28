@@ -1,6 +1,6 @@
 # Architecture Overview
 
-MySchool Clean is a direct, zero-middleware client suite for Moscow Electronic School (`school.mos.ru`) and MySchool Moscow Region (`authedu.mosreg.ru`). All three platforms — **Android Phone/Tablet**, **Wear OS Smart Watch**, and **Electron Desktop** — communicate directly with official portal HTTPS endpoints and store tokens encrypted locally on device.
+MySchool Clean is a direct, zero-middleware client suite for Moscow Electronic School (`school.mos.ru`) and MySchool Moscow Region (`authedu.mosreg.ru`). All four platforms — **Android Phone/Tablet**, **Wear OS Smart Watch**, **Electron Desktop**, and **Web SPA + Local Bridge** — communicate directly with official portal HTTPS endpoints and store tokens encrypted or locally scoped on device.
 
 ![MySchool Clean Architecture](architecture.svg)
 
@@ -12,8 +12,8 @@ The Android module compiles two isolated product flavors from a shared core:
 
 | Flavor | Application ID | Version Name | Target Form Factor | Specific Manifest / Constraints |
 | --- | --- | --- | --- | --- |
-| `phone` | `ru.myschool.clean` | `9.0.0` | Phones, compact screens, tablets | Includes `FileProvider` (for `.ics` export sharing and APK updates) and `REQUEST_INSTALL_PACKAGES` |
-| `watch` | `ru.myschool.clean.wear` | `9.0.0-watch` | Round Wear OS 4+ AMOLED watches | Declares `android.hardware.type.watch` (required), standalone metadata, `myschoolwatch://auth` deep link; strips `REQUEST_INSTALL_PACKAGES` and `FileProvider` |
+| `phone` | `ru.myschool.clean` | `9.3.0` | Phones, compact screens, tablets | Includes `FileProvider` (for `.ics` export sharing and APK updates) and `REQUEST_INSTALL_PACKAGES` |
+| `watch` | `ru.myschool.clean.wear` | `9.3.0-watch` | Round Wear OS 4+ AMOLED watches | Declares `android.hardware.type.watch` (required), standalone metadata, `myschoolwatch://auth` deep link; strips `REQUEST_INSTALL_PACKAGES` and `FileProvider` |
 
 ### Core Layers (`app/src/main/java/org/bxkr/octodiary/`)
 
@@ -45,19 +45,30 @@ The Android module compiles two isolated product flavors from a shared core:
 
 The Desktop client packages a strict-isolation Electron shell (`desktop/main.js`, `desktop/preload.js`) around a lightweight monochrome renderer (`desktop/src/`):
 
-- **Process Boundary**: `contextIsolation: true`, `nodeIntegration: false`, external navigation blocked to `file://`, and popups denied.
-- **IPC Bridge (`preload.js`)**: Exposes minimal scoped channels for encrypted store I/O, OAuth/refresh, allowlisted HTTPS requests (`api:request`), validated proxy routing (`net:set-proxy`), native `.ics` save dialog (`export:save-ics`), native notifications, and LAN watch discovery/pairing (`watch:discover` / `watch:pair`).
+- **Process Boundary**: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP meta tag, external navigation blocked to `file://`, and popups denied.
+- **IPC Bridge (`preload.js`)**: Exposes minimal scoped channels for allowlisted atomic store I/O (`0o600`), OAuth/refresh with `state` enforcement, allowlisted HTTPS requests (`api:request` with manual 5-hop redirect checks and 10 MiB cap), GDZ textbook fetching (`gdz:fetch-page` with 2 MiB cap and 30m TTL), validated proxy routing (`net:set-proxy`), native `.ics` save dialog (`export:save-ics`), native notifications, and LAN watch discovery/pairing (`watch:discover` / `watch:pair`).
 - **SSRF & Proxy Hardening**: `api:request` rejects any URL outside HTTPS on five allowlisted hosts (`school.mos.ru`, `dnevnik.mos.ru`, `login.mos.ru`, `authedu.mosreg.ru`, `myschool.mosreg.ru`) with HTTP `403`, and `net:set-proxy` validates host inputs against Chromium proxy-rule injection.
-- **Credential Encryption**: Uses OS-native Electron `safeStorage` before persisting tokens to `auth.json`.
+- **Credential Encryption**: Uses OS-native Electron `safeStorage` before persisting tokens to `auth.json` (fails closed when unavailable).
 - **Packaging**: Electron Builder targets Linux (`AppImage`, `.deb`), Windows (`portable .exe`, `NSIS Setup .exe`), macOS (`arm64 .dmg`), plus Arch Linux (`desktop/arch/PKGBUILD` using system `electron`).
 
 ---
 
-## 3. Quality & CI Gates
+## 3. Web SPA & Optional Local Bridge (`web/`)
+
+- **Static PWA (`index.html`, `styles.css`, `app.js`, `api.js`, `manifest.json`, `sw.js`, `favicon.svg`)**: Published to GitHub Pages via `.github/workflows/deploy-web.yml` using an explicit `_site/` staging step so `web/server.js` is never uploaded publicly.
+- **Offline Service Worker (`sw.js`)**: Caches only static shell assets; explicitly bypasses `/api/*`, `/auth/*`, `/health`, and cross-origin requests.
+- **Optional Loopback Bridge (`web/server.js`, `127.0.0.1:4173`)**: Enables seamless OAuth login and direct `gdz.ru` resolution on PC with strict `Origin` checks (`403`), security response headers (`nosniff`, `DENY`, `no-referrer`), manual redirect host allowlists, capped streaming reads, and 30m GDZ cache TTL.
+
+---
+
+## 4. Quality & CI Gates
 
 - `.github/workflows/android-ci.yml`:
-  - **Zero-Emoji Gate**: Python scanner across Kotlin, XML, JS, HTML, CSS, Markdown, YAML, SVG, Shell scripts, and `PKGBUILD`.
+  - **Zero-Emoji Gate**: Python scanner across Kotlin, XML, JS, HTML, CSS, Markdown, YAML, SVG, Shell scripts, `web/`, and `PKGBUILD`.
   - **Desktop Syntax Check**: `npm run check` (`node --check` on all desktop JS files).
+  - **Web Syntax, Manifest & CSS Check**: `node --check web/*.js`, JSON validation for `web/manifest.json`, and disallow `transition: all` in `web/styles.css` and `desktop/src/styles.css`.
   - **Android Verification**: JVM unit tests for both `phone` and `watch` flavors, dual-flavor APK assembly, and `aapt2 dump badging` verification confirming Watch flavor isolation.
+- `.github/workflows/deploy-web.yml`:
+  - Stages strictly static web assets into `_site/` and publishes to GitHub Pages (verifying `server.js` is absent).
 - `.github/workflows/desktop-release.yml`:
   - Cross-platform Linux (with headless `xvfb-run` Electron smoke test), Windows, and macOS release builders with per-platform dispatch support and release artifact upload.

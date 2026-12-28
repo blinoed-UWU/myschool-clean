@@ -185,17 +185,21 @@
     actor.onpointerup = endDrag;
     actor.onpointercancel = endDrag;
 
+    let lastSpriteSize = 0;
     function tick(now) {
       const dt = Math.min(0.05, (now - lastFrame) / 1000);
       lastFrame = now;
       const c = getCfg();
-      const visible = Boolean(c && c.showMascot && c.mascotRoamingEnabled && document.getElementById('view-main').classList.contains('active'));
+      const visible = Boolean(!document.hidden && c && c.showMascot && c.mascotRoamingEnabled && document.getElementById('view-main').classList.contains('active'));
       actor.style.display = visible ? 'flex' : 'none';
       if (visible) {
         const scale = Math.max(0.75, Math.min(1.35, Number(c.mascotScale) || 1));
         const size = Math.round(78 * scale);
-        sprite.style.width = `${size}px`;
-        sprite.style.height = `${size}px`;
+        if (size !== lastSpriteSize) {
+          lastSpriteSize = size;
+          sprite.style.width = `${size}px`;
+          sprite.style.height = `${size}px`;
+        }
         const maxX = Math.max(0, window.innerWidth - size - 8);
         const minX = 64;
 

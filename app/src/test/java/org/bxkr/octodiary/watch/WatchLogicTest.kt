@@ -287,4 +287,17 @@ class WatchLogicTest {
         assertNull(parseWatchHostAndPort("192.168.0.74:99999"))
         assertNull(parseWatchHostAndPort("   "))
     }
+
+    @Test
+    fun watchGradeSimulator_emptyMarksReturnsZeroProjectedAverage() {
+        val sim = simulateWeightedAverageWeighted(
+            existingMarks = emptyList(),
+            hypotheticalWeightedMarks = emptyList(),
+            fiveThreshold = 4.65,
+            fallbackAverage = null
+        )
+        assertEquals(0.0, sim.currentAvg, 0.001)
+        assertEquals(0.0, sim.projectedAvg, 0.001)
+        assertEquals(0, sim.neededFivesForTarget)
+    }
 }

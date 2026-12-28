@@ -73,7 +73,7 @@ class DiarySyncWorker(
 
         try {
             var marksResp = api.subjectMarksShort(accessToken = token, studentId = studentId).execute()
-            if (marksResp.code() == 401) {
+            if (marksResp.code() == 401 || marksResp.code() == 403) {
                 val refreshed = TokenRefreshCoordinator.refreshSuspend(ctx, force = true)
                 if (!refreshed.isNullOrBlank() && refreshed != token) {
                     token = refreshed
@@ -81,10 +81,12 @@ class DiarySyncWorker(
                 }
             }
 
+            var shouldRetry = marksResp.code() >= 500
             var hasNewMarks = false
             if (marksResp.isSuccessful) {
                 val currentMarks = marksResp.body()?.payload.orEmpty()
                 val rawPastIds = ctx.notificationPrefs.get<String>("mark_ids")
+                val isInitialSeed = rawPastIds == null
                 val pastMarkIds: MutableSet<Long> = if (!rawPastIds.isNullOrBlank()) {
                     runCatching {
                         gson.fromJson<List<Long>>(
@@ -97,17 +99,23 @@ class DiarySyncWorker(
                 }
 
                 val activeIds = HashSet<Long>()
+                var notifiedCount = 0
                 currentMarks.forEach { subject ->
                     subject.marks?.forEach { mark ->
                         activeIds.add(mark.id)
-                        if (mark.id !in pastMarkIds) {
+                        if (!isInitialSeed && mark.id !in pastMarkIds) {
                             hasNewMarks = true
-                            ctx.sendMarkNotification(
-                                value = mark.value,
-                                weight = mark.weight,
-                                subjectName = subject.subjectName,
-                                controlFormName = mark.controlFormName
-                            )
+                            if (notifiedCount < 4) {
+                                ctx.sendMarkNotification(
+                                    value = mark.value,
+                                    weight = mark.weight,
+                                    subjectName = subject.subjectName,
+                                    controlFormName = mark.controlFormName
+                                )
+                            }
+                            notifiedCount += 1
+                            pastMarkIds.add(mark.id)
+                        } else if (isInitialSeed) {
                             pastMarkIds.add(mark.id)
                         }
                     }
@@ -238,7 +246,7 @@ class DiarySyncWorker(
             }
 
             WidgetUpdater.updateAllWidgets(ctx)
-            Result.success()
+            if (shouldRetry) Result.retry() else Result.success()
         } catch (t: Throwable) {
             Log.w(TAG, "Background sync failed: ${t.message}")
             Result.retry()

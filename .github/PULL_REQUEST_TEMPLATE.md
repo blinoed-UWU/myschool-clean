@@ -2,6 +2,7 @@
 
 - What changed and why:
 - Affected platforms:
+  - [ ] Web SPA / Local Bridge (`web/`)
   - [ ] Android Phone / Tablet (`phone` flavor)
   - [ ] Wear OS Smart Watch (`watch` flavor)
   - [ ] Electron Desktop (`desktop/`)
@@ -19,6 +20,7 @@
 - [ ] Android unit tests: `./gradlew testPhoneDebugUnitTest testWatchDebugUnitTest`
 - [ ] Android builds: `assemblePhoneDebug` / `assembleWatchDebug` (or release builds)
 - [ ] Desktop check: `cd desktop && npm run check`
+- [ ] Web check: `node --check web/api.js web/app.js web/server.js web/sw.js`
 - [ ] Desktop smoke test: `electron . --smoke-test --no-sandbox`
 - [ ] Documentation updated (`README.md` / `CHANGELOG.md` / `docs/`) where user-facing behavior changed.
 

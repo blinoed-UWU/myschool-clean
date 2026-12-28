@@ -236,16 +236,20 @@ fun CosmicSolarMarks(
         else -> 260
     }
     val starSphere = remember(starCount) { generateStarSphere3D(starCount) }
-    val spinTransition = rememberInfiniteTransition(label = "planet_3d_spin")
-    val planetSpinDeg by spinTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 48_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spin_deg"
-    )
+    val planetSpinState: androidx.compose.runtime.State<Float> = if (isResumed && effects.animationsEnabled && metrics.effectiveTier != PerformanceProfile.ECO) {
+        val spinTransition = rememberInfiniteTransition(label = "planet_3d_spin")
+        spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 48_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "spin_deg"
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
 
     val planetDrags = remember { mutableStateMapOf<SolarPlanet, Offset>() }
 
@@ -377,6 +381,9 @@ fun CosmicSolarMarks(
         val wellRadiusPx = with(density) { 210.dp.toPx() }
 
         val currentSystemRadius by rememberUpdatedState(systemRadius)
+        val currentHitBodies by rememberUpdatedState(hitBodies)
+        val currentRealTimeAngles by rememberUpdatedState(realTimeAngles)
+        val currentClusterByPlanet by rememberUpdatedState(clusterByPlanet)
 
         // Unified 3D Deep-Space Canvas: Stars + Black Hole + Orbits + Unified Z-sorted Sun & Planets
         Box(
@@ -388,13 +395,16 @@ fun CosmicSolarMarks(
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         blackHolePos = down.position
                         blackHoleActive = true
-                        while (true) {
-                            val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
-                            if (ch == null || !ch.pressed) break
-                            blackHolePos = ch.position
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
+                                if (ch == null || !ch.pressed) break
+                                blackHolePos = ch.position
+                            }
+                        } finally {
+                            blackHoleActive = false
                         }
-                        blackHoleActive = false
                     }
                 }
                 .pointerInput(Unit) {
@@ -412,24 +422,24 @@ fun CosmicSolarMarks(
                         }
                     }
                 }
-                .pointerInput(hitBodies, realTimeAngles, clusterByPlanet) {
+                .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { tap ->
                             val hit = hitTestSolarBodiesFrontToBack(
                                 tapX = tap.x,
                                 tapY = tap.y,
-                                bodies = hitBodies,
+                                bodies = currentHitBodies,
                                 minHitRadiusPx = with(density) { 24.dp.toPx() }
                             )
                             if (hit != null && hit.id != "SUN") {
                                 val planet = SolarPlanet.values().firstOrNull { it.name == hit.id }
                                 if (planet != null) {
                                     soundPlayer.play(CosmicSound.PlanetWhoosh)
-                                    val cluster = clusterByPlanet[planet]
+                                    val cluster = currentClusterByPlanet[planet]
                                     if (cluster != null) {
                                         selectedCluster = cluster
                                     } else {
-                                        inspectedEmptyPlanet = planet to (realTimeAngles[planet] ?: 0.0)
+                                        inspectedEmptyPlanet = planet to (currentRealTimeAngles[planet] ?: 0.0)
                                     }
                                 }
                             }
@@ -445,6 +455,7 @@ fun CosmicSolarMarks(
                 }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val planetSpinDeg = planetSpinState.value
                 val w = size.width
                 val h = size.height
                 if (w <= 1f || h <= 1f) return@Canvas

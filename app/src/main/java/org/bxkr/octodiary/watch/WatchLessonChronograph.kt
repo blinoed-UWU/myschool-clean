@@ -453,8 +453,19 @@ fun WatchLessonChronographModal(
         }
     }
 
-    // Battery-friendly refresh cadence: 5s in ambient wall-clock mode, 1s during active countdown
-    LaunchedEffect(isAmbient, showWallClock) {
+    // Battery-friendly refresh cadence: pauses in background, 5s in ambient wall-clock mode, 1s active
+    val chronoLifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var chronoResumed by remember { mutableStateOf(true) }
+    DisposableEffect(chronoLifecycle) {
+        chronoResumed = chronoLifecycle.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            chronoResumed = chronoLifecycle.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        chronoLifecycle.lifecycle.addObserver(obs)
+        onDispose { chronoLifecycle.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(isAmbient, showWallClock, chronoResumed) {
+        if (!chronoResumed) return@LaunchedEffect
         while (true) {
             wallNowMs = System.currentTimeMillis()
             delay(if (isAmbient && showWallClock) 5000L else 1000L)
@@ -487,16 +498,22 @@ fun WatchLessonChronographModal(
         )
     }
 
+    var previousBoundaryId by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(state.remainingSec, state.eventBoundaryId, hapticsEnabled) {
         if (!hapticsEnabled || state.eventBoundaryId <= 0L) return@LaunchedEffect
         val isActiveSchoolPhase =
             state.phase == WristChronographPhase.IN_LESSON || state.phase == WristChronographPhase.BREAK
+        if (previousBoundaryId > 0L && state.eventBoundaryId != previousBoundaryId && lastEndPulseBoundary != previousBoundaryId) {
+            lastEndPulseBoundary = previousBoundaryId
+            triggerSilentWristBellPulse(context, doublePulse = false)
+        }
+        previousBoundaryId = state.eventBoundaryId
         if (!isActiveSchoolPhase) return@LaunchedEffect
 
-        if (state.eventBoundaryId != lastTwoMinPulseBoundary && state.remainingSec in 118L..120L) {
+        if (state.eventBoundaryId != lastTwoMinPulseBoundary && state.remainingSec in 6L..120L) {
             lastTwoMinPulseBoundary = state.eventBoundaryId
             triggerSilentWristBellPulse(context, doublePulse = true)
-        } else if (state.eventBoundaryId != lastEndPulseBoundary && state.remainingSec in 0L..1L) {
+        } else if (state.eventBoundaryId != lastEndPulseBoundary && state.remainingSec in 0L..5L) {
             lastEndPulseBoundary = state.eventBoundaryId
             triggerSilentWristBellPulse(context, doublePulse = false)
         }

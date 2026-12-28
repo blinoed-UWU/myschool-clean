@@ -29,6 +29,9 @@ object SecurityPrefs {
 fun Security() {
     val activity = LocalActivity.current
     var setPin by remember { mutableStateOf(false) }
+    var confirmDisablePin by remember { mutableStateOf(false) }
+    var disablePinInput by remember { mutableStateOf("") }
+    var disablePinError by remember { mutableStateOf<String?>(null) }
     val pinEnabled =
         remember { mutableStateOf(activity.mainPrefs.get<Boolean>("has_pin") ?: false) }
     SwitchPreference(
@@ -38,14 +41,59 @@ fun Security() {
         if (it) {
             setPin = true
         } else {
-            activity.mainPrefs.save(
-                "has_pin" to false,
-                "pin" to null
-            )
-            pinEnabled.value = false
+            disablePinInput = ""
+            disablePinError = null
+            confirmDisablePin = true
         }
     }
     SecurityPrefs.biometric.BasicSwitchPreference(pinEnabled.value)
+
+    if (confirmDisablePin) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDisablePin = false },
+            title = { androidx.compose.material3.Text("Отключить PIN-код") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    androidx.compose.material3.Text("Введите текущий PIN-код для подтверждения.")
+                    androidx.compose.material3.OutlinedTextField(
+                        value = disablePinInput,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) disablePinInput = it },
+                        singleLine = true,
+                        label = { androidx.compose.material3.Text("Текущий PIN") },
+                        isError = disablePinError != null
+                    )
+                    if (disablePinError != null) {
+                        androidx.compose.material3.Text(
+                            disablePinError.orEmpty(),
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    if (PinSecurity.verifyPin(activity.mainPrefs, disablePinInput)) {
+                        activity.mainPrefs.saveSync(
+                            "has_pin" to false,
+                            "pin" to null,
+                            "pin_salt" to null
+                        )
+                        pinEnabled.value = false
+                        confirmDisablePin = false
+                    } else {
+                        disablePinError = "Неверный PIN-код"
+                    }
+                }) {
+                    androidx.compose.material3.Text("Отключить")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmDisablePin = false }) {
+                    androidx.compose.material3.Text(stringResource(id = R.string.cancel))
+                }
+            }
+        )
+    }
 
     AnimatedVisibility(setPin) {
         val ctx = LocalContext.current
@@ -63,6 +111,7 @@ fun Security() {
         LaunchedEffect(pinFinished.value) {
             if (pinFinished.value) {
                 setPin = false
+                pinEnabled.value = ctx.mainPrefs.get<Boolean>("has_pin") ?: false
             }
         }
 

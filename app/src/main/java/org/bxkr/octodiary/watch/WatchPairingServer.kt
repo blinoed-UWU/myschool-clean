@@ -199,6 +199,11 @@ class WatchPairingServer {
     var boundPort: Int = 8788
         private set
 
+    @Volatile
+    private var failedPinAttempts: Int = 0
+    @Volatile
+    private var pairLockoutUntilMs: Long = 0L
+
     fun start(
         scope: CoroutineScope,
         selectedDiary: () -> Diary,
@@ -220,6 +225,7 @@ class WatchPairingServer {
             val ip = findLocalWifiIp()
             onStarted(ip, boundPort)
 
+            val connSem = java.util.concurrent.Semaphore(4)
             while (isActive && !socket.isClosed) {
                 val client = try {
                     socket.accept()
@@ -228,8 +234,16 @@ class WatchPairingServer {
                 } catch (_: Throwable) {
                     continue
                 }
+                if (!connSem.tryAcquire()) {
+                    runCatching { client.close() }
+                    continue
+                }
                 launch(Dispatchers.IO) {
-                    handleClient(client, selectedDiary(), onPaired, onClientEvent)
+                    try {
+                        handleClient(client, selectedDiary(), onPaired, onClientEvent)
+                    } finally {
+                        connSem.release()
+                    }
                 }
             }
         }
@@ -299,6 +313,14 @@ class WatchPairingServer {
                     sendHtml(client, 200, "OK", buildPairingHtml(defaultDiary, esiaUrl, null, false))
                 }
                 method == "POST" && path == "/pair" -> {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs < pairLockoutUntilMs) {
+                        val waitSec = ((pairLockoutUntilMs - nowMs) / 1000L).coerceAtLeast(1L)
+                        val msg = "Слишком много неверных PIN. Повторите через $waitSec с."
+                        if (wantsJson) sendResponse(client, 429, "Too Many Requests", "application/json; charset=utf-8", """{"ok":false,"error":"${escapeJson(msg)}"}""")
+                        else sendHtml(client, 429, "Too Many Requests", buildPairingHtml(defaultDiary, esiaUrl, msg, false))
+                        return
+                    }
                     val form = parseFormBody(bodyPart)
                     val submission = parsePairingSubmission(
                         pinInput = form["pin"],
@@ -308,6 +330,13 @@ class WatchPairingServer {
                     )
                     when (submission) {
                         is WatchPairingSubmission.Invalid -> {
+                            if (submission.message.contains("PIN", ignoreCase = true)) {
+                                failedPinAttempts += 1
+                                if (failedPinAttempts >= 5) {
+                                    pairLockoutUntilMs = System.currentTimeMillis() + 60_000L
+                                    failedPinAttempts = 0
+                                }
+                            }
                             onClientEvent?.invoke("Отклонено: ${submission.message}")
                             if (wantsJson) {
                                 val json = """{"ok":false,"error":"${escapeJson(submission.message)}"}"""
@@ -323,6 +352,8 @@ class WatchPairingServer {
                         }
                         is WatchPairingSubmission.DirectToken,
                         is WatchPairingSubmission.AuthCode -> {
+                            failedPinAttempts = 0
+                            pairLockoutUntilMs = 0L
                             val okMsg = "Данные переданы на часы Wear OS. Можно закрыть эту вкладку."
                             onClientEvent?.invoke("Сессия получена от устройства")
                             if (wantsJson) {

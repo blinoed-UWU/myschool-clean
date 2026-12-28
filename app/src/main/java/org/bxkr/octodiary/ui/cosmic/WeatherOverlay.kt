@@ -3,9 +3,11 @@ package org.bxkr.octodiary.ui.cosmic
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -77,8 +79,20 @@ fun WeatherOverlay(
         }
     }
 
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var isWeatherResumed by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner) {
+        isWeatherResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            isWeatherResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
     var tickNanos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(config.type, count, config.speed, config.wind, config.reactToGyro) {
+    LaunchedEffect(config.type, count, config.speed, config.wind, config.reactToGyro, isWeatherResumed) {
+        if (!isWeatherResumed) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { now ->

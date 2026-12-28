@@ -8,7 +8,8 @@
     cache: 'msw_cache_v1',
     prefs: 'msw_prefs_v1',
     notes: 'msw_notes_v1',
-    aliases: 'msw_aliases_v1'
+    aliases: 'msw_aliases_v1',
+    gdzBooks: 'msw_gdz_books_v1'
   };
 
   const TAB_ORDER = ['diary', 'homeworks', 'marks', 'finals', 'visits', 'ranking'];
@@ -205,6 +206,7 @@
   let prefs = Object.assign({}, DEFAULT_PREFS, loadJson(STORAGE.prefs, {}));
   let notes = loadJson(STORAGE.notes, {});
   let aliases = loadJson(STORAGE.aliases, {});
+  let gdzBooks = loadJson(STORAGE.gdzBooks, {});
   let auth = loadJson(STORAGE.auth, null);
   let data = loadJson(STORAGE.cache, null) || API.buildDemoData();
 
@@ -220,12 +222,15 @@
   let hwUserPicked = false;
 
   let finalsFilter = 'all';
+  let marksSort = 'alpha';
   let marksPeriodChoice = 'current';
   const simMarks = new Map();
   const simWeights = new Map();
   let expandedSubjId = null;
   let authDiaryChoice = 'mosreg';
   let aliasTargetId = null;
+  let gdzPickerCtx = null;
+  let lastSyncAt = null;
   let isSyncing = false;
   const fetchedWeeks = new Set();
 
@@ -508,6 +513,31 @@
     logoutBtn.classList.toggle('hidden', !isLive);
   }
 
+  function onTokenRefreshed(newToken) {
+    auth = Object.assign({}, auth, { token: newToken });
+    saveJson(STORAGE.auth, auth);
+  }
+
+  function updateSyncFreshness() {
+    const note = document.getElementById('settings-sync-note');
+    const syncBtn = document.getElementById('btn-sync');
+    if (lastSyncAt instanceof Date && !Number.isNaN(lastSyncAt.getTime())) {
+      const hhmm = `${String(lastSyncAt.getHours()).padStart(2, '0')}:${String(lastSyncAt.getMinutes()).padStart(2, '0')}`;
+      if (note) note.textContent = `MySchool Web 9.3.0 · обновлено ${hhmm}`;
+      if (syncBtn) syncBtn.title = `Обновить данные (R) · обновлено ${hhmm}`;
+    } else {
+      if (note) note.textContent = 'MySchool Web 9.3.0 · прямое HTTPS-соединение';
+      if (syncBtn) syncBtn.title = 'Обновить данные (R)';
+    }
+  }
+
+  function updateRailHwCount() {
+    const el = document.getElementById('rail-hw-count');
+    if (!el) return;
+    const activeHw = (data.homeworks || []).filter((h) => !h.isDone).length;
+    el.textContent = activeHw ? `${activeHw} акт. ДЗ` : 'Все ДЗ готовы';
+  }
+
   async function syncData(silent = false) {
     if (!auth || !auth.token || auth.demo) {
       if (!silent) toast('Войдите в аккаунт для обновления данных');
@@ -517,12 +547,11 @@
     isSyncing = true;
     document.getElementById('btn-sync').classList.add('is-syncing');
     try {
-      const next = await API.fetchLiveData(auth, data, (newToken) => {
-        auth = Object.assign({}, auth, { token: newToken });
-        saveJson(STORAGE.auth, auth);
-      });
+      const next = await API.fetchLiveData(auth, data, onTokenRefreshed);
       data = next;
+      lastSyncAt = new Date();
       saveJson(STORAGE.cache, data);
+      updateSyncFreshness();
       updateAccountUi();
       renderAll();
       if (!silent) toast('Дневник обновлён');
@@ -754,6 +783,10 @@
     return dayKeys.find((k) => k >= preferred) || dayKeys[dayKeys.length - 1];
   }
 
+  function gdzBookKey(match) {
+    return `${match.grade}:${match.slug}`;
+  }
+
   function buildGdzHtml(subjectName, hwText) {
     if (!prefs.showGdz || !hwText) return '';
     const g = API.resolveHomeworkGdz(subjectName, hwText, data.profile, prefs.gdzGrade);
@@ -762,10 +795,52 @@
     const links = g.tasks.length
       ? g.tasks.map((t) => `<a class="gdz-link" href="${esc(safeUrl(g.catalogUrl))}" target="_blank" rel="noopener noreferrer" data-gdz-kind="${esc(t.kind)}" data-gdz-num="${esc(t.number)}" data-gdz-part="${esc(t.partHint || '')}" data-gdz-subj="${esc(subjectName)}" data-gdz-hw="${esc(hwText)}">ГДЗ ${esc(t.label)}</a>`).join('')
       : `<a class="gdz-link" href="${esc(safeUrl(g.catalogUrl))}" target="_blank" rel="noopener noreferrer">GDZ.ru · ${esc(g.canonical)}</a>`;
-    return `<div class="gdz-row" data-gdz-ctx="${payload}">${links}</div>`;
+    const pickBtn = (API.getBridgeUrl() !== null && g.grade)
+      ? `<button class="gdz-book-pick" type="button" data-gdz-pick-subj="${esc(subjectName)}" data-gdz-pick-hw="${esc(hwText)}" title="Выбрать учебник GDZ.ru">Учебник</button>`
+      : '';
+    return `<div class="gdz-row" data-gdz-ctx="${payload}">${links}${pickBtn}</div>`;
+  }
+
+  async function openGdzPicker(subjectName, hwText) {
+    const match = API.resolveHomeworkGdz(subjectName, hwText, data.profile, prefs.gdzGrade);
+    if (!match || !match.grade) {
+      toast('Не удалось определить класс или предмет для GDZ.ru', true);
+      return;
+    }
+    gdzPickerCtx = match;
+    const sub = document.getElementById('gdz-modal-sub');
+    const list = document.getElementById('gdz-book-list');
+    if (sub) sub.textContent = `${match.canonical} · ${match.grade} класс`;
+    if (list) list.innerHTML = '<div class="subtle-text" style="padding:14px 4px;text-align:center;">Загрузка списка учебников…</div>';
+    openOverlay(document.getElementById('gdz-modal'), null, document.getElementById('gdz-close'));
+
+    const books = await API.fetchGdzBooks(match);
+    if (!list || gdzPickerCtx !== match) return;
+    if (!books.length) {
+      list.innerHTML = '<div class="subtle-text" style="padding:14px 4px;text-align:center;">Не удалось загрузить учебники. Попробуйте позже.</div>';
+      return;
+    }
+    const key = gdzBookKey(match);
+    const saved = gdzBooks[key] || '';
+    list.innerHTML = books.map((b) => `<button type="button" class="gdz-book-opt${saved === b.path ? ' active' : ''}" data-path="${esc(b.path)}"><span>${esc(b.title)}</span>${b.isSupplemental ? '<span class="status-tag">Пособие</span>' : ''}</button>`).join('');
+    list.querySelectorAll('.gdz-book-opt').forEach((btn) => {
+      btn.onclick = () => {
+        const path = btn.dataset.path;
+        gdzBooks[key] = path;
+        saveJson(STORAGE.gdzBooks, gdzBooks);
+        list.querySelectorAll('.gdz-book-opt').forEach((x) => x.classList.toggle('active', x === btn));
+        toast('Учебник сохранён');
+      };
+    });
   }
 
   async function handleGdzClick(e) {
+    const pickBtn = e.target.closest('button.gdz-book-pick');
+    if (pickBtn) {
+      e.preventDefault();
+      openGdzPicker(pickBtn.dataset.gdzPickSubj, pickBtn.dataset.gdzPickHw);
+      return;
+    }
     const a = e.target.closest('a.gdz-link[data-gdz-num]');
     if (!a || API.getBridgeUrl() === null) return;
     e.preventDefault();
@@ -774,7 +849,8 @@
     try {
       const match = API.resolveHomeworkGdz(a.dataset.gdzSubj, a.dataset.gdzHw, data.profile, prefs.gdzGrade);
       const task = { kind: a.dataset.gdzKind, number: a.dataset.gdzNum, partHint: a.dataset.gdzPart ? Number(a.dataset.gdzPart) : null };
-      const url = await API.resolveDirectGdzUrl(match, task);
+      const savedPath = (match && match.grade) ? (gdzBooks[gdzBookKey(match)] || null) : null;
+      const url = await API.resolveDirectGdzUrl(match, task, savedPath);
       window.open(safeUrl(url), '_blank', 'noopener,noreferrer');
     } catch {
       window.open(safeUrl(a.href), '_blank', 'noopener,noreferrer');
@@ -821,7 +897,7 @@
     const key = API.isoDay(API.getMonday(anchor));
     if (fetchedWeeks.has(key)) return;
     fetchedWeeks.add(key);
-    const res = await API.fetchWeekEvents(auth, data.profile, anchor);
+    const res = await API.fetchWeekEvents(auth, data.profile, anchor, onTokenRefreshed);
     if (res && res.lessons) {
       const keep = (data.lessons || []).filter((l) => {
         const dk = String(l.start || '').slice(0, 10);
@@ -985,13 +1061,14 @@
           const prev = hw.isDone;
           hw.isDone = !prev;
           renderDiary({ animate: false });
-          const ok = await API.toggleHomeworkDone(auth, hw.id, hw.isDone);
+          const ok = await API.toggleHomeworkDone(auth, hw.id, hw.isDone, onTokenRefreshed);
           if (!ok) {
             hw.isDone = prev;
             renderDiary({ animate: false });
             toast('Не удалось сохранить статус на портале', true);
           } else {
             saveJson(STORAGE.cache, data);
+            updateRailHwCount();
           }
         };
       });
@@ -1021,8 +1098,7 @@
       if (gpaDeltaEl) gpaDeltaEl.textContent = '';
     }
 
-    const activeHw = (data.homeworks || []).filter((h) => !h.isDone).length;
-    document.getElementById('rail-hw-count').textContent = activeHw ? `${activeHw} акт. ДЗ` : 'Все ДЗ готовы';
+    updateRailHwCount();
 
     const sortedMarks = (data.marks || []).slice().sort((a, b) => a.date.localeCompare(b.date));
     let cs = 0, cw = 0;
@@ -1148,13 +1224,14 @@
         const prev = h.isDone;
         h.isDone = !prev;
         renderHomeworks({ animate: false });
-        const ok = await API.toggleHomeworkDone(auth, h.id, h.isDone);
+        const ok = await API.toggleHomeworkDone(auth, h.id, h.isDone, onTokenRefreshed);
         if (!ok) {
           h.isDone = prev;
           renderHomeworks({ animate: false });
           toast('Не удалось сохранить статус на портале', true);
         } else {
           saveJson(STORAGE.cache, data);
+          updateRailHwCount();
         }
       };
       list.appendChild(card);
@@ -1278,7 +1355,11 @@
   }
 
   function renderMarks({ animate = false } = {}) {
-    const subjects = data.subjectMarks || [];
+    const subjects = (data.subjectMarks || []).slice().sort((a, b) => {
+      if (marksSort === 'asc') return (Number(a.avg) || 99) - (Number(b.avg) || 99);
+      if (marksSort === 'desc') return (Number(b.avg) || -1) - (Number(a.avg) || -1);
+      return String(a.subjectName || '').localeCompare(String(b.subjectName || ''), 'ru');
+    });
     const periodNames = new Set();
     subjects.forEach((s) => (s.periods || []).forEach((p) => periodNames.add(p.title)));
     const pSeg = document.getElementById('marks-period-seg');
@@ -1427,7 +1508,11 @@
      VIEW 4: FINALS
      ========================= */
   function renderFinals() {
-    const subjects = data.subjectMarks || [];
+    const subjects = (data.subjectMarks || []).slice().sort((a, b) => {
+      if (marksSort === 'asc') return (Number(a.avg) || 99) - (Number(b.avg) || 99);
+      if (marksSort === 'desc') return (Number(b.avg) || -1) - (Number(a.avg) || -1);
+      return String(a.subjectName || '').localeCompare(String(b.subjectName || ''), 'ru');
+    });
     const periodTitles = [];
     subjects.forEach((s) => (s.periods || []).forEach((p) => { if (!periodTitles.includes(p.title)) periodTitles.push(p.title); }));
 
@@ -1757,6 +1842,14 @@
       };
     });
 
+    document.querySelectorAll('#marks-sort-seg .seg-btn').forEach((b) => {
+      b.onclick = () => {
+        marksSort = b.dataset.msort;
+        document.querySelectorAll('#marks-sort-seg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+        renderMarks({ animate: false });
+      };
+    });
+
     // Focus popover (smooth enter & exit)
     const fp = document.getElementById('focus-pill');
     const pop = document.getElementById('focus-popover');
@@ -1866,9 +1959,13 @@
     };
     document.getElementById('btn-auth-logout').onclick = () => {
       auth = null;
+      notes = {};
+      lastSyncAt = null;
       localStorage.removeItem(STORAGE.auth);
       localStorage.removeItem(STORAGE.cache);
+      localStorage.removeItem(STORAGE.notes);
       data = API.buildDemoData();
+      updateSyncFreshness();
       closeAuthModal();
       updateAccountUi();
       renderAll();
@@ -1937,6 +2034,31 @@
       renderHomeworks({ animate: false });
     };
 
+    // GDZ textbook picker modal
+    const gdzModal = document.getElementById('gdz-modal');
+    if (gdzModal) {
+      document.getElementById('gdz-close').onclick = () => closeOverlay(gdzModal, null);
+      document.getElementById('gdz-done').onclick = () => closeOverlay(gdzModal, null);
+      gdzModal.onclick = (e) => { if (e.target.id === 'gdz-modal') closeOverlay(gdzModal, null); };
+      document.getElementById('gdz-reset-book').onclick = () => {
+        if (!gdzPickerCtx) return;
+        const key = gdzBookKey(gdzPickerCtx);
+        delete gdzBooks[key];
+        saveJson(STORAGE.gdzBooks, gdzBooks);
+        document.querySelectorAll('#gdz-book-list .gdz-book-opt').forEach((x) => x.classList.remove('active'));
+        toast('Включён автовыбор учебника');
+      };
+    }
+
+    // Shortcuts modal
+    const shortcutsModal = document.getElementById('shortcuts-modal');
+    const shortcutsBtn = document.getElementById('btn-shortcuts');
+    if (shortcutsModal && shortcutsBtn) {
+      shortcutsBtn.onclick = () => openOverlay(shortcutsModal, null, document.getElementById('shortcuts-close'));
+      document.getElementById('shortcuts-close').onclick = () => closeOverlay(shortcutsModal, null);
+      shortcutsModal.onclick = (e) => { if (e.target.id === 'shortcuts-modal') closeOverlay(shortcutsModal, null); };
+    }
+
     // Sync & Command Palette
     document.getElementById('btn-sync').onclick = () => syncData(false);
     document.getElementById('btn-cmd').onclick = openCmd;
@@ -1983,14 +2105,31 @@
         closeAuthModal();
         closeSettingsDrawer();
         closeOverlay(document.getElementById('alias-modal'), null);
+        closeOverlay(document.getElementById('gdz-modal'), null);
+        closeOverlay(document.getElementById('shortcuts-modal'), null);
         closeOverlay(document.getElementById('focus-popover'), null, false);
         document.getElementById('focus-pill').setAttribute('aria-expanded', 'false');
         return;
       }
-      if (inInput) return;
+      if (inInput || e.ctrlKey || e.metaKey || e.altKey) return;
       const tabMap = { '1': 'diary', '2': 'homeworks', '3': 'marks', '4': 'finals', '5': 'visits', '6': 'ranking' };
       if (tabMap[e.key]) switchTab(tabMap[e.key]);
       else if (e.key === 'r' || e.key === 'R') syncData(false);
+      else if ((e.key === '[' || e.key === 'х' || e.key === 'Х') && activeTab === 'diary') document.getElementById('week-prev').click();
+      else if ((e.key === ']' || e.key === 'ъ' || e.key === 'Ъ') && activeTab === 'diary') document.getElementById('week-next').click();
+      else if (e.key === 't' || e.key === 'T' || e.key === 'е' || e.key === 'Е') {
+        if (activeTab !== 'diary') switchTab('diary');
+        document.getElementById('btn-today').click();
+      } else if (e.key === ' ' && (document.activeElement === document.body || document.activeElement === document.documentElement)) {
+        e.preventDefault();
+        document.getElementById('focus-toggle').click();
+      } else if (e.key === '?') {
+        const sm = document.getElementById('shortcuts-modal');
+        if (sm) {
+          if (sm.classList.contains('is-open')) closeOverlay(sm, null);
+          else openOverlay(sm, null, document.getElementById('shortcuts-close'));
+        }
+      }
     });
 
     window.addEventListener('resize', updateNavPill, { passive: true });
@@ -2025,9 +2164,13 @@
     updateAccountUi();
     updateAuthModalUi();
     renderAll({ animate: true });
+    updateSyncFreshness();
     updateNavPill();
     setTimeout(updateNavPill, 160);
     setInterval(updateBellWidget, 30000);
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
     if (gotHashAuth || (auth && auth.token && !auth.demo)) {
       syncData(true);
     }

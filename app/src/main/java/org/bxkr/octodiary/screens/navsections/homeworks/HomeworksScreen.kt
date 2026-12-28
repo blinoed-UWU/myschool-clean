@@ -712,6 +712,8 @@ fun HomeworksScreen() {
                 val minSlotPx = with(density) { 64.dp.toPx() }
                 val slotPx = (maxHeightPx / count).coerceIn(minSlotPx, with(density) { 148.dp.toPx() })
                 val slotDp = with(density) { slotPx.toDp() }
+                val totalConstellationHeight = maxOf(maxHeight, slotDp * count)
+                val constellationScroll = rememberScrollState()
                 val gyroX = gyroTilt.x * with(density) { 8.dp.toPx() }
                 val gyroY = gyroTilt.y * with(density) { 6.dp.toPx() }
 
@@ -720,6 +722,17 @@ fun HomeworksScreen() {
                     gyroTilt = gyroTilt,
                     enabled = effects.constellationThreadsEnabled
                 )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(constellationScroll)
+                ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(totalConstellationHeight)
+                ) {
 
                 if (dayHomeworks.size > 1) {
                     Canvas(
@@ -832,25 +845,28 @@ fun HomeworksScreen() {
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         var totalDrag = Offset.Zero
                                         var moved = false
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                                            if (change == null || !change.pressed) break
-                                            val delta = change.position - change.previousPosition
-                                            totalDrag += delta
-                                            if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
-                                                moved = true
-                                                if (effects.rubberPhysicsEnabled) {
-                                                    isDraggingStar = true
+                                        try {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                                if (change == null || !change.pressed) break
+                                                val delta = change.position - change.previousPosition
+                                                totalDrag += delta
+                                                if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
+                                                    moved = true
+                                                    if (effects.rubberPhysicsEnabled) {
+                                                        isDraggingStar = true
+                                                    }
+                                                }
+                                                if (moved && effects.rubberPhysicsEnabled) {
+                                                    rawStarDrag = totalDrag
+                                                    change.consume()
                                                 }
                                             }
-                                            if (moved && effects.rubberPhysicsEnabled) {
-                                                rawStarDrag = totalDrag
-                                                change.consume()
-                                            }
+                                        } finally {
+                                            isDraggingStar = false
+                                            rawStarDrag = Offset.Zero
                                         }
-                                        isDraggingStar = false
-                                        rawStarDrag = Offset.Zero
                                         if (!moved) {
                                             soundPlayer.play(CosmicSound.StarChime)
                                             selectedHomework = hw
@@ -859,6 +875,8 @@ fun HomeworksScreen() {
                                 }
                         )
                     }
+                }
+                }
                 }
             }
         }

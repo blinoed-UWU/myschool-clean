@@ -194,7 +194,8 @@ fun ProvideGravityChaos(
                 fun register() {
                     lastNanos = 0L
                     runCatching {
-                        sensorManager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_GAME)
+                        val rate = if (state.isChaosActive) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_UI
+                        sensorManager.registerListener(listener, accel, rate)
                     }
                 }
 

@@ -194,8 +194,10 @@ object GradeRadarEngine {
         val sorted = marks.mapNotNull { m ->
             val value = m.value.trim().toDoubleOrNull()?.takeIf { it in 1.0..5.0 } ?: return@mapNotNull null
             val weight = m.weight.coerceAtLeast(1).toDouble()
-            val ts = m.date.parseFromDayOrNull()?.time ?: 0L
-            Triple(ts, m.id, value to weight)
+            val isSimulated = m.controlFormName == "CALC"
+            val ts = if (isSimulated) Long.MAX_VALUE else (m.date.parseFromDayOrNull()?.time ?: 0L)
+            val orderKey = if (isSimulated) -m.id else m.id
+            Triple(ts, orderKey, value to weight)
         }.sortedWith(compareBy<Triple<Long, Long, Pair<Double, Double>>>({ it.first }, { it.second }))
 
         if (sorted.isEmpty()) return emptyList()

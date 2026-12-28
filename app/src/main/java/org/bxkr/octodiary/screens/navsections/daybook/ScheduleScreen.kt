@@ -205,12 +205,13 @@ fun ScheduleScreen() {
     val weekStartsAlwaysMonday =
         context.mainPrefs.get(CommonPrefs.weekStartsAlwaysMonday.prefKey) ?: false
     val selectedDate by daySelectedLive.observeAsState(todayDate)
+    val dataVersion = DataService.dataVersion.intValue
 
     key(updateTick) {
         val personalEvents = remember(updateTick) {
             LocalEventsStore.load(context).map { it.toScheduleEvent() }
         }
-        val initialEvents = remember(DataService.eventCalendar, personalEvents, showOnlyPlan) {
+        val initialEvents = remember(DataService.eventCalendar, dataVersion, personalEvents, showOnlyPlan) {
             val combined = (DataService.eventCalendar + personalEvents).sortedBy {
                 it.startAt.parseLongDateOrNull()?.time ?: 0L
             }

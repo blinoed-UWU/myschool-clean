@@ -15,7 +15,7 @@ Key design properties of the Watch edition:
    - Open **Settings -> About watch -> Software version / Build number** and tap 7 times.
 2. Enable **Developer options -> Wireless debugging** (and **ADB debugging**).
 3. Ensure your computer (or Android ADB tool) and watch are on the **same Wi-Fi network**.
-4. Pair and install `myschool-clean-watch-9.0.0.apk` from [GitHub Releases](https://github.com/blinoed-UWU/myschool-clean/releases):
+4. Pair and install `myschool-clean-watch-9.3.0.apk` from [GitHub Releases](https://github.com/blinoed-UWU/myschool-clean/releases):
 
 ```bash
 # Step A: Pair once using the IP:port and 6-digit pairing code shown on the watch
@@ -25,7 +25,7 @@ adb pair <WATCH_IP>:<PAIRING_PORT>
 adb connect <WATCH_IP>:<DEBUG_PORT>
 
 # Step C: Install the signed watch APK
-adb install -r myschool-clean-watch-9.0.0.apk
+adb install -r myschool-clean-watch-9.3.0.apk
 ```
 
 Verify the installed package:

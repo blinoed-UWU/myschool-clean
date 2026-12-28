@@ -89,6 +89,8 @@
           <kbd class="kbd top-kbd" aria-hidden="true">Ctrl&nbsp;K</kbd>
         </button>
 
+        <button id="btn-shortcuts" class="icon-btn mono" type="button" title="Горячие клавиши (?)" aria-label="Горячие клавиши">?</button>
+
         <button id="btn-sync" class="icon-btn" type="button" title="Обновить данные (R)" aria-label="Обновить данные">
           <svg class="sync-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20.5 11.5a8.5 8.5 0 1 0-2.1 5.6" />
@@ -251,6 +253,11 @@
           <p class="subtitle-text">Динамика среднего балла и расчёт цели</p>
         </div>
         <div class="header-controls">
+          <div class="segmented" id="marks-sort-seg" role="group" aria-label="Сортировка предметов">
+            <button class="seg-btn active" type="button" data-msort="alpha">А–Я</button>
+            <button class="seg-btn" type="button" data-msort="asc">Ниже</button>
+            <button class="seg-btn" type="button" data-msort="desc">Выше</button>
+          </div>
           <div class="segmented" id="marks-period-seg" role="group" aria-label="Период оценок"></div>
         </div>
       </div>
@@ -495,7 +502,7 @@
           <button id="drawer-open-auth" class="btn-secondary" type="button">Управление входом</button>
           <button id="drawer-clear-cache" class="btn-quiet danger-text" type="button">Очистить локальный кэш</button>
         </div>
-        <p class="subtle-text version-note">MySchool Web · прямое HTTPS-соединение без посредников</p>
+        <p id="settings-sync-note" class="subtle-text version-note">MySchool Web 9.3.0 · прямое HTTPS-соединение</p>
       </div>
     </div>
   </aside>
@@ -516,6 +523,47 @@
         <span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> выбор</span>
         <span><kbd class="kbd">Enter</kbd> открыть</span>
         <span><kbd class="kbd">1–6</kbd> разделы</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- GDZ Textbook Picker Modal -->
+  <div id="gdz-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gdz-modal-title" aria-hidden="true">
+    <div class="modal-panel small-panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="gdz-modal-title" class="modal-title">Выбор учебника</h2>
+          <p id="gdz-modal-sub" class="subtle-text">Сохранится для этого предмета в браузере</p>
+        </div>
+        <button id="gdz-close" class="icon-btn icon-btn-sm" type="button" aria-label="Закрыть">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      </div>
+      <div id="gdz-book-list" class="gdz-picker-list"></div>
+      <div class="modal-foot">
+        <button id="gdz-reset-book" class="btn-quiet" type="button">Автовыбор</button>
+        <button id="gdz-done" class="btn-secondary" type="button">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <div id="shortcuts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" aria-hidden="true">
+    <div class="modal-panel small-panel">
+      <div class="modal-head">
+        <h2 id="shortcuts-modal-title" class="modal-title">Клавиши</h2>
+        <button id="shortcuts-close" class="icon-btn icon-btn-sm" type="button" aria-label="Закрыть">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      </div>
+      <div class="shortcuts-list">
+        <div class="shortcut-row"><span>Разделы 1–6</span><span class="kbd">1–6</span></div>
+        <div class="shortcut-row"><span>Быстрый поиск</span><span class="kbd">Ctrl K</span></div>
+        <div class="shortcut-row"><span>Предыдущая / следующая неделя</span><span class="kbd">[ / ]</span></div>
+        <div class="shortcut-row"><span>Сегодня</span><span class="kbd">T</span></div>
+        <div class="shortcut-row"><span>Старт / пауза фокуса</span><span class="kbd">Space</span></div>
+        <div class="shortcut-row"><span>Обновить дневник</span><span class="kbd">R</span></div>
+        <div class="shortcut-row"><span>Эта справка</span><span class="kbd">?</span></div>
       </div>
     </div>
   </div>

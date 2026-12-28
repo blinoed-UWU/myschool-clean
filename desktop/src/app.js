@@ -642,7 +642,9 @@
         <strong class="mono" style="${Number(m.value) <= 3 ? 'color:var(--red);' : ''}">${escapeHtml(m.value)}</strong>
       </div>`).join('') || '<div class="muted">Оценок нет</div>';
 
-    const hol = (storeData.holidays || [])[0];
+    const hol = (storeData.holidays || [])
+      .filter((h) => h && h.date && String(h.date).slice(0, 10) >= todayKey)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
     const holCard = document.getElementById('home-holiday-card');
     if (hol) {
       holCard.classList.remove('hidden');
@@ -883,6 +885,7 @@
 
   function renderLessons() {
     const stage = document.getElementById('lessons-stage');
+    stage.onclick = null;
     stage.innerHTML = '';
     const key = window.MySchoolAPI.isoDay(selectedDate);
     const dayLessons = storeData.lessons.filter((l) => lessonDayKey(l.start) === key);
@@ -1933,8 +1936,9 @@
   let weatherDrops = null;
 
   function shouldRunWeather() {
-    return cfg.weather.type !== 'off' && cfg.effects.animationsEnabled && cfg.performance !== 'ECO';
+    return !document.hidden && cfg.weather.type !== 'off' && cfg.effects.animationsEnabled && cfg.performance !== 'ECO';
   }
+  document.addEventListener('visibilitychange', () => syncWeatherLoop());
 
   function syncWeatherLoop() {
     if (!weatherCanvas || !weatherCtx) return;
@@ -2006,8 +2010,12 @@
       const fresh = sessionAuth.demo
         ? window.MySchoolAPI.buildDemoData()
         : await window.MySchoolAPI.fetchLiveData(sessionAuth, { data: storeData });
-      if (!sessionAuth.demo && fresh.marks.length > storeData.marks.length) {
-        window.myschool.notify('Новые оценки', `Получено оценок: ${fresh.marks.length - storeData.marks.length}`);
+      if (!sessionAuth.demo) {
+        const oldMarkIds = new Set((storeData.marks || []).map((m) => String(m.id)));
+        const addedMarks = (fresh.marks || []).filter((m) => !oldMarkIds.has(String(m.id)));
+        if (oldMarkIds.size > 0 && addedMarks.length > 0) {
+          window.myschool.notify('Новые оценки', `Получено оценок: ${addedMarks.length}`);
+        }
       }
       storeData = fresh;
       fetchedWeekKeys.clear();
@@ -2102,11 +2110,14 @@
         document.getElementById('offline-badge').classList.remove('hidden');
       } else {
         clearInterval(dotTimer);
-        sessionAuth = null;
-        await window.myschool.writeStore('auth', null);
+        const errMsg = err && err.message ? String(err.message) : 'ошибка сети';
+        if (/401|403|сессия|истек|токен/i.test(errMsg)) {
+          sessionAuth = null;
+          await window.myschool.writeStore('auth', null);
+        }
         showView('view-login');
         const errEl = document.getElementById('login-error');
-        errEl.textContent = `Не удалось войти: ${err && err.message ? err.message : 'ошибка сети'}`;
+        errEl.textContent = `Не удалось войти: ${errMsg}`;
         errEl.classList.remove('hidden');
         return;
       }
@@ -2197,8 +2208,10 @@
     document.getElementById('solar-drawer').classList.add('hidden');
     switchTab('home');
     if (solarHandle) solarHandle.setActive(false);
+    notesMap = {};
     await window.myschool.writeStore('auth', null);
     await window.myschool.writeStore('cache', null);
+    await window.myschool.writeStore('notes', null);
     await window.myschool.writeStore('focus_stats', null);
     showView('view-login');
   };
@@ -2407,13 +2420,15 @@
 
   // Command palette + keyboard shortcuts + resize relayout
   let lessonsResizeTimer = null;
+  let marksResizeTimer = null;
   window.addEventListener('resize', () => {
     if (document.getElementById('tab-lessons').classList.contains('active')) {
       clearTimeout(lessonsResizeTimer);
-      lessonsResizeTimer = setTimeout(renderLessons, 100);
+      lessonsResizeTimer = setTimeout(renderLessons, 120);
     }
     if (document.getElementById('tab-marks').classList.contains('active') && document.getElementById('marks-sub-subjects').classList.contains('active')) {
-      renderMarksDynamicsChart();
+      clearTimeout(marksResizeTimer);
+      marksResizeTimer = setTimeout(renderMarksDynamicsChart, 120);
     }
   });
   document.getElementById('btn-cmd-palette').onclick = () => {

@@ -218,6 +218,10 @@ fun SettingsDialog(onDismissRequest: () -> Unit) {
         val activeModule = modules.getOrElse(selectedIdx) { modules.first() }
         val currentTitle = if (selectScreen && !metrics.twoPane) defaultTitle else activeModule.title
 
+        androidx.activity.compose.BackHandler(enabled = !selectScreen && !metrics.twoPane) {
+            selectScreen = true
+        }
+
         CosmicWaterBackdrop {
             org.bxkr.octodiary.ui.cosmic.AnimatedModalSurface(
                 modifier = Modifier.fillMaxSize()

@@ -71,7 +71,27 @@ object SecureTokenStore {
             return raw
         }
         val secretKey = getOrCreateAndroidKeystoreKey() ?: return null
-        return runCatching { decryptWithKey(raw, secretKey) }.getOrNull()
+        return try {
+            decryptWithKey(raw, secretKey)
+        } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
+            resetInvalidatedKeystoreKey()
+            null
+        } catch (_: java.security.UnrecoverableKeyException) {
+            resetInvalidatedKeystoreKey()
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun resetInvalidatedKeystoreKey() {
+        synchronized(lock) {
+            cachedKeystoreKey = null
+            runCatching {
+                val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS)
+            }
+        }
     }
 
     fun clearSecrets(context: Context) {

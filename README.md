@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="MySchool Clean v9.2.0 — Monochrome Diary Client for Android, Wear OS and Desktop" width="100%" />
+  <img src="docs/banner.svg" alt="MySchool Clean v9.3.0 — Monochrome Diary Client for Web, Android, Wear OS and Desktop" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/blinoed-UWU/myschool-clean/releases/latest"><img src="https://img.shields.io/badge/release-v9.2.0-000000?style=flat-square&labelColor=1A1A1A" alt="Release v9.2.0" /></a>
+  <a href="https://github.com/blinoed-UWU/myschool-clean/releases/latest"><img src="https://img.shields.io/badge/release-v9.3.0-000000?style=flat-square&labelColor=1A1A1A" alt="Release v9.3.0" /></a>
   <a href="https://github.com/blinoed-UWU/myschool-clean/actions/workflows/android-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/blinoed-UWU/myschool-clean/android-ci.yml?style=flat-square&label=CI&color=000000&labelColor=1A1A1A" alt="Android CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-000000?style=flat-square&labelColor=1A1A1A" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/palette-%23000000%20%2F%20%23FFFFFF-000000?style=flat-square&labelColor=1A1A1A" alt="Pure AMOLED Monochrome" />
@@ -11,42 +11,49 @@
 
 <p align="center">
   <a href="#платформы-и-релизы">Платформы</a> ·
-  <a href="#возможности-v920">Возможности</a> ·
+  <a href="#возможности-v930">Возможности</a> ·
+  <a href="#веб-версия-и-локальный-помощник">Веб-версия</a> ·
   <a href="#установка">Установка</a> ·
   <a href="#вход-на-часы-wear-os-в-1-клик">Часы Wear OS</a> ·
-  <a href="#горячие-клавиши-desktop">Клавиши</a> ·
+  <a href="#горячие-клавиши-desktop-и-web">Клавиши</a> ·
   <a href="#архитектура-и-безопасность">Архитектура</a> ·
   <a href="#сборка-и-проверка">Сборка</a>
 </p>
 
 ---
 
-**MySchool Clean** — быстрый монохромный клиент электронного дневника **МЭШ** (`school.mos.ru`) и **Моей школы МО** (`authedu.mosreg.ru`) для **Android**, **Wear OS (смарт-часы)**, **Linux**, **Windows** и **macOS**.
+**MySchool Clean** — быстрый монохромный клиент электронного дневника **МЭШ** (`school.mos.ru`) и **Моей школы МО** (`authedu.mosreg.ru`) для **Web (PWA)**, **Android**, **Wear OS (смарт-часы)**, **Linux**, **Windows** и **macOS**.
 
-- Чистая AMOLED-палитра `#000000` / `#FFFFFF` в эстетике Nothing OS с точечным акцентом `#E55353` исключительно для выходных, просроченных заданий, рисков снижения балла и ошибок.
+- Чистая AMOLED-палитра `#000000` / `#FFFFFF` с точечным акцентом `#E55353` исключительно для выходных, просроченных заданий, рисков снижения балла и ошибок.
 - Без рекламы, без трекеров, без посреднических серверов — прямое HTTPS-подключение к официальным порталам и локальное шифрование токенов.
-- Актуальный релиз: **v9.2.0** (`versionCode = 193`).
+- Актуальный релиз: **v9.3.0** (`versionCode = 194`).
 
 ---
 
 ## Платформы и релизы
 
-| Платформа | Идентификатор / Тип | Файл релиза (`v9.2.0`) | Требования |
+| Платформа | Идентификатор / Тип | Файл релиза (`v9.3.0`) | Требования |
 | --- | --- | --- | --- |
-| **Web (Браузер ПК / PWA)** | Статический SPA | [blinoed-uwu.github.io/myschool-clean](https://blinoed-uwu.github.io/myschool-clean/) | Любой современный браузер |
-| **Android (Смартфоны и планшеты)** | `ru.myschool.clean` (`phone`) | `myschool-clean-9.2.0.apk` | Android 8.0+ (API 26+) |
-| **Wear OS (Смарт-часы)** | `ru.myschool.clean.wear` (`watch`) | `myschool-clean-watch-9.2.0.apk` (`9.2.0-watch`) | Wear OS 4+ / API 26+, круглый AMOLED |
-| **Linux — AppImage** | Портативный образ | `MySchool-Clean-9.2.0.AppImage` | x86_64 Linux |
-| **Linux — Debian / Ubuntu** | Пакет `.deb` | `myschool-clean_9.2.0_amd64.deb` | Debian / Ubuntu amd64 |
+| **Web (Браузер ПК / PWA)** | Статический SPA + `sw.js` | [blinoed-uwu.github.io/myschool-clean](https://blinoed-uwu.github.io/myschool-clean/) | Любой современный браузер |
+| **Android (Смартфоны и планшеты)** | `ru.myschool.clean` (`phone`) | `myschool-clean-9.3.0.apk` | Android 8.0+ (API 26+) |
+| **Wear OS (Смарт-часы)** | `ru.myschool.clean.wear` (`watch`) | `myschool-clean-watch-9.3.0.apk` (`9.3.0-watch`) | Wear OS 4+ / API 26+, круглый AMOLED |
+| **Linux — AppImage** | Портативный образ | `MySchool-Clean-9.3.0.AppImage` | x86_64 Linux |
+| **Linux — Debian / Ubuntu** | Пакет `.deb` | `myschool-clean_9.3.0_amd64.deb` | Debian / Ubuntu amd64 |
 | **Linux — Arch Linux** | `desktop/arch/PKGBUILD` | Сборка через `makepkg -si` | Системный пакет `electron` |
-| **Windows** | Portable / Установщик NSIS | `MySchool-Clean-9.2.0.exe`, `MySchool-Clean-Setup-9.2.0.exe` | Windows 10 / 11 x64 |
-| **macOS** | Образ `.dmg` | `MySchool-Clean-9.2.0.dmg` | macOS (Apple Silicon) |
+| **Windows** | Portable / Установщик NSIS | `MySchool-Clean-9.3.0.exe`, `MySchool-Clean-Setup-9.3.0.exe` | Windows 10 / 11 x64 |
+| **macOS** | Образ `.dmg` | `MySchool-Clean-9.3.0.dmg` | macOS (Apple Silicon) |
 
 Все подписанные сборки доступны на странице [GitHub Releases](https://github.com/blinoed-UWU/myschool-clean/releases).
 
 ---
 
-## Возможности v9.2.0
+## Возможности v9.3.0
+
+### Новое в v9.3.0
+- **Web SPA + PWA (`web/`):** полный редизайн в минималистичном стиле с мягким чёрным светом, офлайн Service Worker (`sw.js`, без кэширования `/api/*` и `/auth/*`), сортировка предметов в «Оценках» (`А–Я / Ниже / Выше`), выбор и запоминание учебника GDZ.ru, окно горячих клавиш (`?`), живой счётчик активных ДЗ, отметка свежести синхронизации, автообновление токена при `401/403`, печатный стиль и защита `web/server.js` (проверка `Origin`, лимит размера ответов, заголовки безопасности; на GitHub Pages выгружается только статика).
+- **Android и Wear OS (`app/`):** чистая очистка кэша при смене аккаунта, неблокирующий `GdzResolver` с поддержкой номеров вида `14.3` и `1-15-3`, оптимизация энергопотребления (`SolarMarks`, `JusticeAngelOverlay`, `WeatherOverlay`, `GravityChaos` ставят циклы на паузу в фоне), проверка старого ПИН-кода перед отключением, исправление `Keystore` после смены биометрии, лимит подключений и блокировка перебора ПИН-кода в `WatchPairingServer`, надёжная вибрация на часах.
+- **Desktop Electron (`desktop/`):** включён `sandbox: true` и строгий CSP, ручная проверка редиректов и лимиты ответов для `api:request` и `gdz:fetch-page`, усилена проверка `state` в OAuth и защита `auth.json` (`0o600`), доработан WCAG AA контраст и вёрстка узких окон, исправлены дифф уведомлений об оценках и очистка заметок при выходе.
+- **CI и документация:** в `android-ci.yml` добавлена проверка `web/` (`node --check`, `manifest.json`, запрет `transition: all`, проверка отсутствия эмодзи), в `deploy-web.yml` выгрузка ограничена статическими файлами без `server.js`, обновлены `PKGBUILD`, `scripts/sync-watch-login.sh` и SVG-схемы.
 
 ### Новое в v9.2.0
 - **Нарисованный чиби-маскот «Ангел справедливости» (Android и Desktop):** 6 прозрачных монохромных спрайтов (покой, ходьба, радость, перетаскивание, головокружение, учёба), свободная прогулка по нижней границе экрана, захват и бросок с физикой гравитации и отскоков, реакция на встряхивание, контекстные реплики под каждый экран и настройки размера/реплик/выключения (включён по умолчанию).
@@ -71,7 +78,7 @@
   - **Три монохромных Glance-виджета рабочего стола:** `StatusWidget` (текущий урок, таймер и кнопка ручного обновления `ОБН`), `ScheduleWidget` (расписание на день) и `GpaWidget` (средний балл, активные ДЗ и Радар четверти).
   - **Фоновый фокус-таймер (`FocusTimerController`):** работает после закрытия окна, живая капсула `MM:SS`, пресеты `15 / 25 / 45 / 60 мин`, дневная статистика и серия дней.
   - **3D Солнечная система оценок с машиной времени:** `-30д / -7д / Сегодня / +7д / +30д`, кольца Сатурна с делением Кассини, 3D-Луна, полярные шапки Марса, зум до 10x.
-  - **Гибкая кастомизация и режимы:** 4 режима расписания («Пузыри», «Список», «Лента», «Конструктор»), 4 чистые категории настроек, маскот Люм, JSON-конфиги, адаптивный интерфейс под планшеты, маршрутизация VPN/прокси, честные интервалы WorkManager (`15 / 30 / 60 / 120 мин`).
+  - **Гибкая кастомизация и режимы:** 4 режима расписания («Пузыри», «Список», «Лента», «Конструктор»), 4 чистые категории настроек, маскот «Ангел справедливости», JSON-конфиги, адаптивный интерфейс под планшеты, маршрутизация VPN/прокси, честные интервалы WorkManager (`15 / 30 / 60 / 120 мин`).
 
 ### Wear OS — Смарт-часы (`ru.myschool.clean.wear`)
 Отдельная standalone-сборка для круглых AMOLED-экранов 466x466 (протестирована на Xiaomi Watch 2, Wear OS 4 / API 34) без WebView, без навязчивых автообновлений и без `REQUEST_INSTALL_PACKAGES`:
@@ -82,41 +89,53 @@
 - **Устойчивый DNS:** автоматический wake-backoff повтор после сна часов и резервные IPv4-адреса порталов с сохранением TLS SNI.
 
 ### Desktop — Linux, Windows, macOS (`desktop/`)
-- **Официальные разделы и паритет v9.2.0:**
+- **Официальные разделы и паритет v9.3.0:**
   - **Прямой Авто-ГДЗ в заданиях и инспекторе уроков:** автоопределение предмета, класса и номеров задач, выбор реального учебника с `GDZ.ru` (через защищённый IPC `gdz:fetch-page`) и прямое открытие страницы решения в системном браузере (`ALLOWED_EXTERNAL_HOSTS`: только `gdz.ru` / `www.gdz.ru`).
   - Полная загрузка периодов, итоговых и годовых оценок (`family/mobile/v1/subject_marks` с фолбэком `/short`), рейтинг класса, новая подвкладка **«Итоги»** с дельтами между периодами, интерактивный полноширинный монохромный **SVG-график динамики оценок** с пунктиром целевого порога и мини-спарклайны в карточках предметов.
   - Панель **Посещаемости** (турникет + пропуски уроков) во вкладке **«Фокус и визиты»** и компактная сводка на главной, **Радар контрольных и тестов** на главной, бейджи `КР`/`Н`/`Замена` в уроках и инспекторе.
   - Улучшенный **взвешенный калькулятор** (`x1/x2/x3/x5`, `+5/+4/+3/+2`, «Сброс», настраиваемый порог `4.50 / 4.60 / 4.65 / 4.70` + произвольный ввод).
   - **Пресеты расписания звонков** (`08:30`, `08:00`, `35 мин`, `2-я смена`) и **экспорт недели в `.ics`** через нативный диалог сохранения (в Уроках, Профиле и `Ctrl+K`).
   - **Плотность интерфейса** (`Стандартная / Компактная`), модалка горячих клавиш (`?`), подгрузка отсутствующих недель по требованию и исправленный `GET` refresh токена Моей школы МО.
-- **Режимы и 3D-визуализация:** 3 режима расписания («Пузыри» со связями Безье и волной Liquid Glass, «Лента», «Список»), правый инспектор с заметками, улучшенная 3D Солнечная система (пояс астероидов, плавный зум с инерцией, кнопки `Pause`/`Mono`, HUD симулированной даты и антиналожение подписей), фокус-таймер (`1-180 мин`), трей, нативные уведомления и маскот Люм.
+- **Режимы и 3D-визуализация:** 3 режима расписания («Пузыри» со связями Безье и волной Liquid Glass, «Лента», «Список»), правый инспектор с заметками, улучшенная 3D Солнечная система (пояс астероидов, плавный зум с инерцией, кнопки `Pause`/`Mono`, HUD симулированной даты и антиналожение подписей), фокус-таймер (`1-180 мин`), трей, нативные уведомления и маскот «Ангел справедливости».
 - **Подключение часов Wear OS в 1 клик:** автопоиск часов в локальной сети Wi-Fi и передача сессии по 4-значному PIN прямо из настроек ПК.
+
+---
+
+## Веб-версия и локальный помощник
+
+- **Публичный адрес (GitHub Pages):** [https://blinoed-uwu.github.io/myschool-clean/](https://blinoed-uwu.github.io/myschool-clean/) — работает как устанавливаемый PWA с офлайн-кэшированием статики (`sw.js`). Серверный файл `web/server.js` на GitHub Pages **не публикуется**.
+- **Локальный помощник для ПК (`web/server.js`):** запускается только на `127.0.0.1:4173` и даёт прямой вход через Госуслуги / логин и пароль (OAuth) и прямые ссылки на упражнения `gdz.ru`:
+  ```bash
+  node web/server.js
+  # Откройте http://127.0.0.1:4173/ в браузере
+  ```
+- Помощник проверяет заголовок `Origin` (`403` для чужих доменов), валидирует хосты при каждом редиректе, ограничивает размер ответов и выставляет `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` и `Referrer-Policy: no-referrer`.
 
 ---
 
 ## Установка
 
 ### Android (смартфоны и планшеты)
-Скачайте подписанный `myschool-clean-9.2.0.apk` из [GitHub Releases](https://github.com/blinoed-UWU/myschool-clean/releases) и установите на устройство (Android 8.0+).
+Скачайте подписанный `myschool-clean-9.3.0.apk` из [GitHub Releases](https://github.com/blinoed-UWU/myschool-clean/releases) и установите на устройство (Android 8.0+).
 
 ### Wear OS (Xiaomi Watch 2, Galaxy Watch, Pixel Watch)
 1. На часах откройте **Настройки -> О часах -> Версия ПО** (нажмите 7 раз) -> **Для разработчиков -> Отладка по Wi-Fi** (включите).
-2. Скачайте `myschool-clean-watch-9.2.0.apk` и установите по ADB:
+2. Скачайте `myschool-clean-watch-9.3.0.apk` и установите по ADB:
    ```bash
    adb pair <IP_ЧАСОВ>:<ПОРТ_СОПРЯЖЕНИЯ>
    adb connect <IP_ЧАСОВ>:<ПОРТ_ОТЛАДКИ>
-   adb install -r myschool-clean-watch-9.2.0.apk
+   adb install -r myschool-clean-watch-9.3.0.apk
    ```
 
 ### Linux (Arch / Debian / Ubuntu)
 - **AppImage:**
   ```bash
-  chmod +x MySchool-Clean-9.2.0.AppImage
-  ./MySchool-Clean-9.2.0.AppImage
+  chmod +x MySchool-Clean-9.3.0.AppImage
+  ./MySchool-Clean-9.3.0.AppImage
   ```
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./myschool-clean_9.2.0_amd64.deb
+  sudo apt install ./myschool-clean_9.3.0_amd64.deb
   ```
 - **Arch Linux (`PKGBUILD`, системный пакет `electron`):**
   ```bash
@@ -125,8 +144,8 @@
   ```
 
 ### Windows и macOS
-- **Windows:** портативный `MySchool-Clean-9.2.0.exe` (без установки) или установщик `MySchool-Clean-Setup-9.2.0.exe`.
-- **macOS:** образ `MySchool-Clean-9.2.0.dmg`.
+- **Windows:** портативный `MySchool-Clean-9.3.0.exe` (без установки) или установщик `MySchool-Clean-Setup-9.3.0.exe`.
+- **macOS:** образ `MySchool-Clean-9.3.0.dmg`.
 
 ---
 
@@ -143,7 +162,7 @@
 
 ---
 
-## Горячие клавиши Desktop
+## Горячие клавиши Desktop и Web
 
 | Комбинация | Действие |
 | --- | --- |

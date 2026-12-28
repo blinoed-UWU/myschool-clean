@@ -5,11 +5,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.platform.LocalContext
+import org.bxkr.octodiary.DataService
 import org.bxkr.octodiary.Diary
 import org.bxkr.octodiary.Screen
 import org.bxkr.octodiary.authPrefs
 import org.bxkr.octodiary.authWebViewRequestLive
 import org.bxkr.octodiary.baseEnqueue
+import org.bxkr.octodiary.cachePrefs
+import org.bxkr.octodiary.clear
 import org.bxkr.octodiary.components.AuthWebViewRequest
 import org.bxkr.octodiary.get
 import org.bxkr.octodiary.mainPrefs
@@ -81,6 +84,10 @@ object MySchoolLoginService {
                     onError("Сервер вернул пустой токен авторизации")
                     return@baseEnqueue
                 }
+                context.cachePrefs.clear()
+                DataService.reset()
+                DataService.token = jwt
+                DataService.subsystem = resolvedDiary
                 context.authPrefs.saveSync(
                     "auth" to true,
                     "subsystem" to resolvedDiary.ordinal,
@@ -108,6 +115,10 @@ object MySchoolLoginService {
             screenLive.value = Screen.Login
             return
         }
+        context.cachePrefs.clear()
+        DataService.reset()
+        DataService.token = cleanToken
+        DataService.subsystem = diary
         context.authPrefs.saveSync(
             "auth" to true,
             "subsystem" to diary.ordinal,

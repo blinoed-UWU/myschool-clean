@@ -867,14 +867,16 @@ operator fun <T> Iterable<T>.times(count: Int): List<T> {
     return List(safeCount) { this }.flatten()
 }
 
+private val simpleMarkIdSeq = java.util.concurrent.atomic.AtomicLong(-1L)
+
 fun simpleMark(value: Int, weight: Int = 1) = Mark(
     comment = null,
     commentExists = false,
     controlFormName = "CALC",
     createdAt = null,
     criteria = null,
-    date = "01-01-1970",
-    id = (-100000..0).random().toLong(),
+    date = Date().formatToDay(),
+    id = simpleMarkIdSeq.getAndDecrement(),
     isExam = false,
     isPoint = false,
     originalGradeSystemType = "5",

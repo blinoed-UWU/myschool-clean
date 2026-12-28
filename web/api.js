@@ -456,35 +456,50 @@
     };
   }
 
-  async function fetchWeekEvents(auth, profile, anchorDate) {
+  async function fetchWeekEvents(auth, profile, anchorDate, onTokenRefreshed) {
     if (!auth || auth.demo || !profile || !profile.personId) return null;
     const base = portalBase(auth.diary);
     const mon = getMonday(anchorDate);
     const sun = shiftDays(mon, 6);
-    const headers = makeWebHeaders(auth.token, {
+    let token = sanitizeToken(auth.token);
+    const reqUrl = `${base}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(profile.personId)}&begin_date=${isoDay(mon)}&end_date=${isoDay(sun)}&expand=homework,marks`;
+    const makeHdrs = (tok) => makeWebHeaders(tok, {
       'profile-id': String(profile.profileId || profile.studentId || ''),
       'x-mes-role': profile.mesRole || 'student'
     });
-    const res = await apiRequest(
-      `${base}api/eventcalendar/v1/api/events?person_ids=${encodeURIComponent(profile.personId)}&begin_date=${isoDay(mon)}&end_date=${isoDay(sun)}&expand=homework,marks`,
-      { headers }
-    );
+    let res = await apiRequest(reqUrl, { headers: makeHdrs(token) });
+    if ((res.status === 401 || res.status === 403) && auth.diary === 'mosreg') {
+      const nextTok = await tryRefreshMosregToken({ diary: auth.diary, token });
+      if (nextTok && nextTok !== token) {
+        token = nextTok;
+        if (typeof onTokenRefreshed === 'function') onTokenRefreshed(token);
+        res = await apiRequest(reqUrl, { headers: makeHdrs(token) });
+      }
+    }
     if (!res.ok || !res.json) return null;
     const raw = res.json.response || res.json.events || res.json;
     if (!Array.isArray(raw)) return null;
     return { from: isoDay(mon), to: isoDay(sun), lessons: raw.map(mapRawEvent) };
   }
 
-  async function toggleHomeworkDone(auth, homeworkId, makeDone) {
+  async function toggleHomeworkDone(auth, homeworkId, makeDone, onTokenRefreshed) {
     if (!auth || auth.demo) return true;
     const numId = Number(homeworkId);
     if (!Number.isInteger(numId) || numId <= 0) return false;
     const base = portalBase(auth.diary);
     const ver = bridgeUrl !== null ? 'mobile' : 'web';
-    const res = await apiRequest(`${base}api/family/${ver}/v1/homeworks/${numId}/done`, {
-      method: makeDone ? 'POST' : 'DELETE',
-      headers: makeWebHeaders(auth.token)
-    });
+    let token = sanitizeToken(auth.token);
+    const reqUrl = `${base}api/family/${ver}/v1/homeworks/${numId}/done`;
+    const method = makeDone ? 'POST' : 'DELETE';
+    let res = await apiRequest(reqUrl, { method, headers: makeWebHeaders(token) });
+    if ((res.status === 401 || res.status === 403) && auth.diary === 'mosreg') {
+      const nextTok = await tryRefreshMosregToken({ diary: auth.diary, token });
+      if (nextTok && nextTok !== token) {
+        token = nextTok;
+        if (typeof onTokenRefreshed === 'function') onTokenRefreshed(token);
+        res = await apiRequest(reqUrl, { method, headers: makeWebHeaders(token) });
+      }
+    }
     return Boolean(res && res.ok);
   }
 
@@ -539,10 +554,11 @@
     for (const part of normalized.split(/[,;]/)) {
       const clean = part.trim();
       if (!clean) continue;
-      const r = clean.split(/[-–—]/);
+      if (/^\d{1,4}\.\d{1,3}$/.test(clean)) { out.push(clean); continue; }
+      const r = clean.split(/[-–—]/).map((x) => x.trim()).filter(Boolean);
       if (r.length === 2) {
-        const s = Number(r[0].trim());
-        const e = Number(r[1].trim());
+        const s = Number(r[0]);
+        const e = Number(r[1]);
         if (Number.isInteger(s) && Number.isInteger(e) && s > 0 && e >= s) {
           if (e - s >= 1 && e - s <= 5) {
             for (let n = s; n <= e; n++) out.push(String(n));
@@ -552,6 +568,9 @@
           }
           continue;
         }
+      } else if (r.length === 3 && r.every((x) => Number.isInteger(Number(x)) && Number(x) > 0)) {
+        out.push(r.join('-'));
+        continue;
       }
       const single = Number(clean);
       if (Number.isInteger(single) && single > 0) out.push(String(single));
@@ -562,15 +581,15 @@
   function extractHomeworkTasks(text) {
     const combined = String(text || '').trim();
     if (!combined) return [];
-    const scrubbed = combined.replace(/\b\d{1,2}\.\d{1,2}(?:\.\d{2,4})?\b/g, ' ').replace(/\b\d{1,2}:\d{2}\b/g, ' ');
+    const scrubbed = combined.replace(/\b\d{1,2}\.\d{1,2}\.\d{2,4}\b/g, ' ').replace(/\b\d{1,2}:\d{2}\b/g, ' ');
     const partM = combined.match(/(?:ч(?:асть)?\.?\s*([1-4])|([1-4])\s*ч(?:асть)?\.?|part\s*([1-4]))/i);
     const partHint = partM ? (Number(partM[1] || partM[2] || partM[3]) || null) : null;
     const tasks = [];
     const seen = new Set();
 
-    const exRe = /(?:№+|номер(?:а|ов)?|упр(?:ажнени[еяй])?\.?|зад(?:ач[аи]|ани[еяй])?\.?|ex\.?|task)\s*([0-9]{1,4}[а-яёa-z]?(?:\([^)]*\))?(?:(?:\s*[-–—,;]|\s+(?<![а-яёa-z])и(?![а-яёa-z]))\s*[0-9]{1,4}[а-яёa-z]?(?:\([^)]*\))?)*)/gi;
+    const exRe = /(?:№+|номер(?:а|ов)?|упр(?:ажнени[еяй])?\.?|зад(?:ач[аи]|ани[еяй])?\.?|ex\.?|task)\s*([0-9]{1,4}(?:\.[0-9]{1,3})?[а-яёa-z]?(?:\([^)]*\))?(?:(?:\s*[-–—,;]|\s+(?<![а-яёa-z])и(?![а-яёa-z]))\s*[0-9]{1,4}(?:\.[0-9]{1,3})?[а-яёa-z]?(?:\([^)]*\))?)*)/gi;
     const pgRe = /(?:стр(?:аниц[аы])?\.?|(?:^|[\s,(])с\.|(?:^|[\s,(])p\.)\s*([0-9]{1,4}(?:\s*[-–—]\s*[0-9]{1,4})?)/gi;
-    const prRe = /(?:§+|пар(?:аграф)?\.?|(?:^|[\s,(])п\.)\s*([0-9]{1,3}(?:\s*[-–—]\s*[0-9]{1,3})?)/gi;
+    const prRe = /(?:§+|пар(?:аграф)?\.?|(?:^|[\s,(])п\.)\s*([0-9]{1,3}(?:\.[0-9]{1,3})?(?:\s*[-–—]\s*[0-9]{1,3}(?:\.[0-9]{1,3})?)?)/gi;
 
     let m;
     while ((m = exRe.exec(scrubbed)) !== null) {
@@ -673,21 +692,22 @@
     const parRe1 = new RegExp(`^\\d+-${n}-1$`);
     const parRe2 = new RegExp(`^${n}-1$`);
 
+    const nDash = n.replace(/\./g, '-');
     for (const tail of tails) {
       const lower = tail.toLowerCase();
       let score = null;
       if (task.kind === 'EXERCISE') {
         const ch = lower.match(GDZ_CHAPTER_EX_RE);
-        if (lower === `task-${n}` || lower === `${n}-nom` || lower === n) score = 1;
-        else if ([`${n}-task`, `${n}-item`, `item-${n}`, `upr-${n}`, `${n}-upr`, `nom-${n}`].includes(lower)) score = 2;
+        if (lower === `task-${n}` || lower === `task-${nDash}` || lower === `${n}-nom` || lower === `${nDash}-nom` || lower === n || lower === nDash) score = 1;
+        else if ([`${n}-task`, `${nDash}-task`, `${n}-item`, `item-${n}`, `upr-${n}`, `${n}-upr`, `nom-${n}`, `nom-${nDash}`].includes(lower)) score = 2;
         else if (ch && ch[2] === n) score = (partHint && ch[1] === partHint) ? 1 : (partHint ? 4 : 3);
-        else if (!ch && lower.endsWith(`-${n}`) && !lower.includes('-str') && !lower.includes('-page')) score = 5;
+        else if (!ch && (lower.endsWith(`-${n}`) || lower.endsWith(`-${nDash}`)) && !lower.includes('-str') && !lower.includes('-page')) score = 5;
       } else if (task.kind === 'PAGE') {
         const pg = lower.match(GDZ_PAGE_COMP_RE);
         if ([`${n}-str`, `str-${n}`, `page-${n}`, `${n}-page`, `s-${n}`, `${n}-s`].includes(lower)) score = 1;
         else if (pg && pg[1] === n) score = 2;
       } else if (task.kind === 'PARAGRAPH') {
-        if ([`${n}-par`, `par-${n}`, `p-${n}`, `${n}-p`, `paragraph-${n}`].includes(lower)) score = 1;
+        if ([`${n}-par`, `${nDash}-par`, `par-${n}`, `par-${nDash}`, `p-${n}`, `${n}-p`, `paragraph-${n}`].includes(lower)) score = 1;
         else if (parRe1.test(lower)) score = 2;
         else if (parRe2.test(lower)) score = 3;
       }
@@ -712,20 +732,34 @@
     }
   }
 
-  async function resolveDirectGdzUrl(match, task) {
+  function setCappedCache(map, key, val, max = 32) {
+    if (map.size >= max && !map.has(key)) {
+      const first = map.keys().next().value;
+      if (first !== undefined) map.delete(first);
+    }
+    map.set(key, val);
+  }
+
+  async function fetchGdzBooks(match) {
+    if (!match || bridgeUrl === null || !match.grade) return [];
+    const key = `${match.grade}:${match.slug}`;
+    if (gdzBooksCache.has(key)) return gdzBooksCache.get(key);
+    const page = await fetchGdzPage(`/class-${match.grade}/${match.slug}/`);
+    if (page && page.html) {
+      const books = parseBooksFromHtml(page.html, match.slug);
+      if (books.length) setCappedCache(gdzBooksCache, key, books, 32);
+      return books;
+    }
+    return [];
+  }
+
+  async function resolveDirectGdzUrl(match, task, preferredPath) {
     if (!match) return 'https://gdz.ru/';
     if (bridgeUrl === null || !match.grade) return match.catalogUrl;
-    const key = `${match.grade}:${match.slug}`;
-    let books = gdzBooksCache.get(key);
-    if (!books) {
-      const page = await fetchGdzPage(`/class-${match.grade}/${match.slug}/`);
-      if (page && page.html) {
-        books = parseBooksFromHtml(page.html, match.slug);
-        if (books.length) gdzBooksCache.set(key, books);
-      }
-    }
-    if (!books || !books.length) return match.catalogUrl;
-    const picked = (match.isWorkbook ? books.find((b) => b.isSupplemental) : null)
+    const books = await fetchGdzBooks(match);
+    const savedNorm = preferredPath ? normalizeBookPath(preferredPath) : null;
+    const picked = (savedNorm ? books.find((b) => b.path === savedNorm) : null)
+      || (match.isWorkbook ? books.find((b) => b.isSupplemental) : null)
       || (match.canonical === 'Вероятность и статистика' ? books.find((b) => b.title.toLowerCase().includes('вероятност')) : null)
       || books.find((b) => !b.isSupplemental)
       || books[0];
@@ -735,7 +769,7 @@
       let bPage = gdzBookHtmlCache.get(picked.path);
       if (!bPage) {
         bPage = await fetchGdzPage(picked.path);
-        if (bPage) gdzBookHtmlCache.set(picked.path, bPage);
+        if (bPage) setCappedCache(gdzBookHtmlCache, picked.path, bPage, 24);
       }
       if (bPage && bPage.html) {
         const eff = bPage.finalPath || picked.path;
@@ -775,7 +809,17 @@
       return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
     };
     const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MySchool Clean//Web//RU', 'CALSCALE:GREGORIAN'];
+    const foldIcs = (line) => {
+      const out = [];
+      let rem = String(line || '');
+      while (rem.length > 72) {
+        out.push(rem.slice(0, 72));
+        rem = ' ' + rem.slice(72);
+      }
+      out.push(rem);
+      return out.join('\r\n');
+    };
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MySchool Clean//Web 9.3.0//RU', 'CALSCALE:GREGORIAN'];
     let count = 0;
     (lessons || []).forEach((l) => {
       if (l.cancelled) return;
@@ -784,7 +828,16 @@
       const s = toUtc(l.start), e = toUtc(l.finish);
       if (!s || !e) return;
       count++;
-      lines.push('BEGIN:VEVENT', `UID:${l.id}-${dayKey}@myschool-web`, `DTSTART:${s}`, `DTEND:${e}`, `SUMMARY:${esc(l.subjectName)}`, `LOCATION:${esc(l.room ? `Каб. ${l.room}` : '')}`, `DESCRIPTION:${esc([l.lessonTheme, l.hw ? `ДЗ: ${l.hw}` : ''].filter(Boolean).join('\n'))}`, 'END:VEVENT');
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${l.id}-${dayKey}@myschool-web`,
+        `DTSTART:${s}`,
+        `DTEND:${e}`,
+        foldIcs(`SUMMARY:${esc(l.subjectName)}`),
+        foldIcs(`LOCATION:${esc(l.room ? `Каб. ${l.room}` : '')}`),
+        foldIcs(`DESCRIPTION:${esc([l.lessonTheme, l.hw ? `ДЗ: ${l.hw}` : ''].filter(Boolean).join('\n'))}`),
+        'END:VEVENT'
+      );
     });
     lines.push('END:VCALENDAR');
     return { content: lines.join('\r\n') + '\r\n', count, filename: `raspisanie-${fromKey}.ics` };
@@ -921,6 +974,7 @@
     fetchWeekEvents,
     toggleHomeworkDone,
     resolveHomeworkGdz,
+    fetchGdzBooks,
     resolveDirectGdzUrl,
     findBestGdzTaskUrl,
     buildWeekIcs,

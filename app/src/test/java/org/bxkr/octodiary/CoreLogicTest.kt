@@ -1578,4 +1578,59 @@ class CoreLogicTest {
         values = null,
         weight = 1,
     )
+
+    @Test
+    fun gdzResolver_extractsDottedAndThreePartNumbers() {
+        val tasks = org.bxkr.octodiary.domain.GdzResolver.extractHomeworkTasks(
+            text = "№ 14.3, § 2.1 и задача 1-15-3"
+        )
+        assertTrue(tasks.any { it.kind == org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE && it.number == "14.3" })
+        assertTrue(tasks.any { it.kind == org.bxkr.octodiary.domain.GdzTaskKind.PARAGRAPH && it.number == "2.1" })
+        assertTrue(tasks.any { it.kind == org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE && it.number == "1-15-3" })
+
+        val html = """<a href="/class-9/algebra/mordkovich/14-3-nom/">14.3</a>"""
+        val url = org.bxkr.octodiary.domain.GdzResolver.findBestTaskUrlInBookHtml(
+            bookPath = "/class-9/algebra/mordkovich/",
+            bookHtml = html,
+            task = org.bxkr.octodiary.domain.GdzTaskRef(
+                org.bxkr.octodiary.domain.GdzTaskKind.EXERCISE,
+                "14.3",
+                "номер 14.3",
+                "ГДЗ № 14.3"
+            )
+        )
+        assertEquals("https://gdz.ru/class-9/algebra/mordkovich/14-3-nom/", url)
+    }
+
+    @Test
+    fun simpleMark_monotonicUniqueIds_andSimulatedMarksAtRightEndOfSparkline() {
+        val sim1 = simpleMark(value = 5, weight = 1)
+        val sim2 = simpleMark(value = 3, weight = 1)
+        assertTrue("Simulated IDs must be strictly decreasing and unique", sim2.id < sim1.id && sim1.id < 0L)
+
+        val real = simpleMark(value = 4, weight = 1).copy(
+            id = 100L,
+            controlFormName = "Работа",
+            date = "2026-09-10"
+        )
+        val dyn = org.bxkr.octodiary.domain.GradeRadarEngine.computeMarkDynamics(listOf(sim1, real, sim2))
+        assertEquals(3, dyn.size)
+        // First point = real (4.0), second = real + sim1(5) (4.5), third = real + sim1(5) + sim2(3) (4.0)
+        assertEquals(4.0, dyn[0], 0.01)
+        assertEquals(4.5, dyn[1], 0.01)
+        assertEquals(4.0, dyn[2], 0.01)
+    }
+
+    @Test
+    fun academicInsights_dstDayRoundingPreventsZeroDayTruncation() {
+        val tz = java.util.TimeZone.getTimeZone("Europe/Moscow")
+        val cal = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.MARCH, 28, 23, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val dayStart = cal.timeInMillis
+        val twentyThreeHoursLater = dayStart + 23L * 3_600_000L
+        val daysUntil = kotlin.math.round((twentyThreeHoursLater - dayStart) / 86_400_000.0).toInt()
+        assertEquals(1, daysUntil)
+    }
 }

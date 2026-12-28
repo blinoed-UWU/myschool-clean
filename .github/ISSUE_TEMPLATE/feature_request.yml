@@ -13,7 +13,8 @@ body:
     attributes:
       label: Target Platform
       options:
-        - All Platforms (Android + Wear OS + Desktop)
+        - All Platforms (Web + Android + Wear OS + Desktop)
+        - Web (Browser / PWA)
         - Android Phone / Tablet
         - Wear OS Smart Watch
         - Electron Desktop (Linux / Windows / macOS)

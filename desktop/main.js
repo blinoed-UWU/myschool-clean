@@ -6,15 +6,31 @@ const crypto = require('crypto');
 const http = require('http');
 const tcpNet = require('net');
 
+const PKG_VERSION = require('./package.json').version;
+const ALLOWED_STORES = new Set(['auth', 'cache', 'config', 'notes', 'bells', 'focus_stats', 'window-state']);
 const IS_SMOKE = process.argv.includes('--smoke-test');
+const SMOKE_USER_DATA = IS_SMOKE ? fs.mkdtempSync(path.join(os.tmpdir(), 'myschool-smoke-')) : null;
+let hasInstanceLock = true;
 if (IS_SMOKE) {
-  app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'myschool-smoke-')));
+  app.setPath('userData', SMOKE_USER_DATA);
 } else {
-  const gotLock = app.requestSingleInstanceLock();
-  if (!gotLock) {
+  hasInstanceLock = app.requestSingleInstanceLock();
+  if (!hasInstanceLock) {
     app.quit();
   }
 }
+
+function cleanupSmokeDir() {
+  if (SMOKE_USER_DATA) {
+    try { fs.rmSync(SMOKE_USER_DATA, { recursive: true, force: true }); } catch {}
+  }
+}
+
+function assertSenderIsMain(event) {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && event && event.sender === mainWindow.webContents);
+}
+
+let activeProxyConfig = { mode: 'system' };
 
 const MES_AUTH_ISSUER = 'Bearer FqzGn1dTJ9BQCHgV0rmMjtYFIgaFf9TrGVEzgtju-zbtIbeJSkIyDcl0e2QMirTNpEqovTT8NvOLZI0XklVEIw';
 const MES_SOFTWARE_STATEMENT = 'eyJ0eXAiOiJKV1QiLCJibGl0ejpraW5kIjoiU09GVF9TVE0iLCJhbGciOiJSUzI1NiJ9.eyJncmFudF90eXBlcyI6WyJhdXRob3JpemF0aW9uX2NvZGUiLCJwYXNzd29yZCIsImNsaWVudF9jcmVkZW50aWFscyIsInJlZnJlc2hfdG9rZW4iXSwic2NvcGUiOiJiaXJ0aGRheSBibGl0el9jaGFuZ2VfcGFzc3dvcmQgYmxpdHpfYXBpX3VzZWNfY2hnIGJsaXR6X3VzZXJfcmlnaHRzIGNvbnRhY3RzIG9wZW5pZCBwcm9maWxlIGJsaXR6X3JtX3JpZ2h0cyBibGl0el9hcGlfc3lzX3VzZXJfY2hnIGJsaXR6X2FwaV9zeXNfdXNlcnMgYmxpdHpfYXBpX3N5c191c2Vyc19jaGcgc25pbHMgYmxpdHpfYXBpX3N5c191c2VjX2NoZyBibGl0el9xcl9hdXRoIiwianRpIjoiYTVlM2NiMGQtYTBmYi00ZjI1LTk3ODctZTllYzRjOTFjM2ZkIiwic29mdHdhcmVfaWQiOiJkbmV2bmlrLm1vcy5ydSIsInNvZnR3YXJlX3ZlcnNpb24iOiIxIiwicmVzcG9uc2VfdHlwZXMiOlsiY29kZSIsInRva2VuIl0sImlhdCI6MTYzNjcyMzQzOSwiaXNzIjoiaHR0cHM6Ly9sb2dpbi5tb3MucnUiLCJyZWRpcmVjdF91cmlzIjpbImh0dHA6Ly9sb2NhbGhvc3QiLCJzaGVsbDovL2F1dGhwb3J0YWwiLCJkbmV2bmlrLW1lczovL29hdXRoMnJlZGlyZWN0IiwiaHR0cHM6Ly9zY2hvb2wubW9zLnJ1L2F1dGgvbWFpbi9jYWxsYmFjayIsImh0dHBzOi8vc2Nob29sLm1vcy5ydS92MS9vYXV0aC9jYWxsYmFjayIsImh0dHBzOi8vZG5ldm5pay5tb3MucnUvc3VkaXIiLCJodHRwczovL3NjaG9vbC5tb3MucnUvYXV0aC9jYWxsYmFjayIsImh0dHA6Ly9kbmV2bmlrLm1vcy5ydS9zdWRpciJdLCJhdWQiOlsiZG5ldm5pay5tb3MucnUiXX0.EERWGw5RGhLQ1vBiGrdG_eJrCyJEyan-H4UWT1gr4B9ZfP58pyJoVw5wTt8YFqzwbvHNQBnvrYfMCzOkHpsU7TxlETJpbWcWbnV5JI-inzXGyKCic2fAVauVCjos3v6AFiP6Uw6ZXIC6b9kQ5WgRVM66B9UwAB2MKTThTohJP7_MNZJ0RiOd8RLlvF4C7yfuqoGU2-KWLwr78ATniTvYFWszl8jAi_SiD9Ai1GWW4mO9-JQ01f4N9umC5Cy2tYiZhxbaz2rOsAQBBjY6rbCCJbCpb1lyGfs2qhhAB-ODGTq7W7r1WBlAm5EXlPpuW_9pi8uxdxiqjkG3d6xy7h7gtQ';
@@ -30,7 +46,8 @@ function storePath(name) {
 
 function decryptSecret(val) {
   if (!val || typeof val !== 'string') return val;
-  if (val.startsWith('enc:') && safeStorage.isEncryptionAvailable()) {
+  if (val.startsWith('enc:')) {
+    if (!safeStorage.isEncryptionAvailable()) return '';
     try {
       return safeStorage.decryptString(Buffer.from(val.slice(4), 'base64'));
     } catch {
@@ -69,6 +86,7 @@ function readJsonStore(name) {
 }
 
 function writeJsonStore(name, data) {
+  if (!ALLOWED_STORES.has(String(name || ''))) return false;
   try {
     const file = storePath(name);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -79,7 +97,11 @@ function writeJsonStore(name, data) {
       if (toWrite.refreshToken) toWrite.refreshToken = encryptSecret(toWrite.refreshToken);
       if (toWrite.clientSecret) toWrite.clientSecret = encryptSecret(toWrite.clientSecret);
     }
-    fs.writeFileSync(file, JSON.stringify(toWrite, null, 2), 'utf8');
+    const serialized = JSON.stringify(toWrite, null, 2);
+    if (serialized.length > 5 * 1024 * 1024) return false;
+    const tmpFile = `${file}.tmp`;
+    fs.writeFileSync(tmpFile, serialized, { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpFile, file);
     return true;
   } catch {
     return false;
@@ -140,7 +162,8 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   });
 
@@ -180,9 +203,9 @@ function createWindow() {
       app.exit(1);
     }, 25000);
 
-    mainWindow.webContents.on('console-message', (ev) => {
-      const lvl = ev && typeof ev.level === 'number' ? ev.level : 0;
-      const text = ev && typeof ev.message === 'string' ? ev.message : '';
+    mainWindow.webContents.on('console-message', (ev, levelArg, msgArg) => {
+      const lvl = typeof levelArg === 'number' ? levelArg : (ev && typeof ev.level === 'number' ? ev.level : 0);
+      const text = typeof msgArg === 'string' ? msgArg : (ev && typeof ev.message === 'string' ? ev.message : '');
       if (lvl >= 3) errors.push(text);
     });
     mainWindow.webContents.on('render-process-gone', () => {
@@ -411,7 +434,7 @@ function createWindow() {
         const summary = Object.assign({}, res1, res2, res2b, res3, res4, res5, res5c, res5b, res6, res7);
         clearTimeout(timer);
         if (
-          summary.verText !== 'v9.2.0' ||
+          summary.verText !== `v${PKG_VERSION}` ||
           !summary.mainActive ||
           summary.radarRows < 1 ||
           summary.testRows < 1 ||
@@ -484,13 +507,29 @@ app.on('second-instance', () => {
   }
 });
 
-app.whenReady().then(() => {
-  if (!IS_SMOKE) setupTray();
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
+app.on('before-quit', () => {
+  isQuitting = true;
+  if (tray) {
+    try { tray.destroy(); } catch {}
+    tray = null;
+  }
+  cleanupSmokeDir();
 });
+
+if (hasInstanceLock) {
+  app.whenReady().then(() => {
+    if (!IS_SMOKE) setupTray();
+    createWindow();
+    app.on('activate', () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.show();
+        mainWindow.focus();
+      } else if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
@@ -510,8 +549,14 @@ ipcMain.on('window:close', () => {
   if (mainWindow) mainWindow.close();
 });
 
-ipcMain.handle('storage:read', async (_, name) => readJsonStore(name));
-ipcMain.handle('storage:write', async (_, name, data) => writeJsonStore(name, data));
+ipcMain.handle('storage:read', async (event, name) => {
+  if (!assertSenderIsMain(event) || !ALLOWED_STORES.has(String(name || ''))) return null;
+  return readJsonStore(name);
+});
+ipcMain.handle('storage:write', async (event, name, data) => {
+  if (!assertSenderIsMain(event) || !ALLOWED_STORES.has(String(name || ''))) return false;
+  return writeJsonStore(name, data);
+});
 
 ipcMain.handle('notify:show', async (_, { title, body }) => {
   try {
@@ -524,21 +569,30 @@ ipcMain.handle('notify:show', async (_, { title, body }) => {
   }
 });
 
-ipcMain.handle('net:set-proxy', async (_, cfg) => {
+ipcMain.handle('net:set-proxy', async (event, cfg) => {
+  if (!assertSenderIsMain(event)) return { ok: false, error: 'Unauthorized sender' };
   try {
-    if (!cfg || cfg.routeMode !== 'CUSTOM_PROXY' || !cfg.proxyHost) {
-      await session.defaultSession.setProxy({ mode: 'direct' });
+    if (!cfg || cfg.routeMode === 'AUTO') {
+      activeProxyConfig = { mode: 'system' };
+      await session.defaultSession.setProxy(activeProxyConfig);
+      return { ok: true, mode: 'system' };
+    }
+    if (cfg.routeMode !== 'CUSTOM_PROXY' || !cfg.proxyHost) {
+      activeProxyConfig = { mode: 'direct' };
+      await session.defaultSession.setProxy(activeProxyConfig);
       return { ok: true, mode: 'direct' };
     }
     const cleanHost = String(cfg.proxyHost).trim();
-    if (!/^[a-zA-Z0-9._:\[\]-]{1,255}$/.test(cleanHost)) {
-      await session.defaultSession.setProxy({ mode: 'direct' });
+    if (!/^(\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]{1,255})$/.test(cleanHost)) {
+      activeProxyConfig = { mode: 'direct' };
+      await session.defaultSession.setProxy(activeProxyConfig);
       return { ok: false, error: 'Некорректный формат хоста прокси' };
     }
     const scheme = cfg.proxyIsSocks ? 'socks5' : 'http';
     const port = Math.max(1, Math.min(65535, Number(cfg.proxyPort) || 8080));
     const proxyRules = `${scheme}://${cleanHost}:${port}`;
-    await session.defaultSession.setProxy({ proxyRules });
+    activeProxyConfig = { proxyRules };
+    await session.defaultSession.setProxy(activeProxyConfig);
     return { ok: true, mode: proxyRules };
   } catch (err) {
     return { ok: false, error: String(err) };
@@ -583,9 +637,66 @@ const ALLOWED_EXTERNAL_HOSTS = new Set([
 ]);
 
 const GDZ_PAGE_PATH_RE = /^\/class-(?:1[01]|[1-9])\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\/$/i;
+const GDZ_CACHE_TTL_MS = 30 * 60 * 1000;
+const GDZ_MAX_BYTES = 2 * 1024 * 1024;
 const gdzPageCache = new Map();
+const gdzCookies = new Map();
 
-ipcMain.handle('gdz:fetch-page', async (_, relPath) => {
+function captureGdzCookies(headers) {
+  const list = headers && typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
+  for (const raw of list) {
+    const pair = String(raw || '').split(';')[0];
+    const eq = pair.indexOf('=');
+    if (eq > 0) {
+      const k = pair.slice(0, eq).trim();
+      const v = pair.slice(eq + 1).trim();
+      if (k) {
+        if (gdzCookies.size >= 64 && !gdzCookies.has(k)) {
+          const oldest = gdzCookies.keys().next().value;
+          if (oldest) gdzCookies.delete(oldest);
+        }
+        gdzCookies.set(k, v);
+      }
+    }
+  }
+}
+
+function gdzCookieHeader() {
+  const parts = [];
+  for (const [k, v] of gdzCookies.entries()) parts.push(`${k}=${v}`);
+  return parts.join('; ');
+}
+
+async function readResponseTextCapped(res, maxBytes) {
+  const cl = Number(res.headers.get('content-length') || 0);
+  if (cl > maxBytes) throw new Error('Response too large');
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const txt = await res.text();
+    if (Buffer.byteLength(txt, 'utf8') > maxBytes) throw new Error('Response too large');
+    return txt;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Response too large');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+ipcMain.handle('gdz:fetch-page', async (event, relPath) => {
+  if (!assertSenderIsMain(event)) return { ok: false, status: 403, error: 'Unauthorized sender' };
   const clean = String(relPath || '').trim();
   if (!clean || clean.includes('..') || clean.includes('?') || clean.includes('#') || !GDZ_PAGE_PATH_RE.test(clean)) {
     return { ok: false, status: 403, error: 'Invalid GDZ page path' };
@@ -593,7 +704,10 @@ ipcMain.handle('gdz:fetch-page', async (_, relPath) => {
   const cacheKey = clean.toLowerCase();
   if (gdzPageCache.has(cacheKey)) {
     const cached = gdzPageCache.get(cacheKey);
-    return { ok: true, status: 200, html: cached.html, finalPath: cached.finalPath };
+    if (cached && (Date.now() - cached.ts) < GDZ_CACHE_TTL_MS) {
+      return { ok: true, status: 200, html: cached.html, finalPath: cached.finalPath };
+    }
+    gdzPageCache.delete(cacheKey);
   }
   if (IS_SMOKE) {
     return { ok: false, status: 0, error: 'Offline smoke mode' };
@@ -601,33 +715,47 @@ ipcMain.handle('gdz:fetch-page', async (_, relPath) => {
   const controller = new AbortController();
   const tid = setTimeout(() => controller.abort(), 7500);
   try {
-    const res = await net.fetch(`https://gdz.ru${clean}`, {
-      method: 'GET',
-      redirect: 'follow',
-      headers: {
+    let curUrl = `https://gdz.ru${clean}`;
+    let finalPath = clean;
+    let res = null;
+    for (let hop = 0; hop <= 3; hop++) {
+      const hdrs = {
         'Accept': 'text/html,application/xhtml+xml',
         'Accept-Language': 'ru-RU,ru;q=0.9',
         'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
-      },
-      signal: controller.signal
-    });
-    if (!res.ok) {
-      return { ok: false, status: res.status };
-    }
-    let finalPath = clean;
-    try {
-      const parsedFinal = new URL(res.url).pathname;
-      if (parsedFinal && GDZ_PAGE_PATH_RE.test(parsedFinal)) {
-        finalPath = parsedFinal;
+      };
+      const ck = gdzCookieHeader();
+      if (ck) hdrs.Cookie = ck;
+      res = await net.fetch(curUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: hdrs,
+        signal: controller.signal
+      });
+      captureGdzCookies(res.headers);
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        if (!loc || hop === 3) return { ok: false, status: 403, error: 'Redirect blocked' };
+        const next = new URL(loc, curUrl);
+        if (next.protocol !== 'https:' || !ALLOWED_EXTERNAL_HOSTS.has(next.hostname.toLowerCase())) {
+          return { ok: false, status: 403, error: 'Disallowed redirect target' };
+        }
+        curUrl = next.toString();
+        if (GDZ_PAGE_PATH_RE.test(next.pathname)) finalPath = next.pathname;
+        continue;
       }
-    } catch {}
-    const html = await res.text();
-    if (html && html.length <= 2 * 1024 * 1024) {
+      break;
+    }
+    if (!res || !res.ok) {
+      return { ok: false, status: res ? res.status : 0 };
+    }
+    const html = await readResponseTextCapped(res, GDZ_MAX_BYTES);
+    if (html) {
       if (gdzPageCache.size >= 64) {
         const firstKey = gdzPageCache.keys().next().value;
         if (firstKey) gdzPageCache.delete(firstKey);
       }
-      gdzPageCache.set(cacheKey, { html, finalPath });
+      gdzPageCache.set(cacheKey, { html, finalPath, ts: Date.now() });
     }
     return { ok: true, status: res.status, html, finalPath };
   } catch (err) {
@@ -669,23 +797,67 @@ function isAllowedApiUrl(rawUrl) {
   }
 }
 
-ipcMain.handle('api:request', async (_, { url, method = 'GET', headers = {}, body = null }) => {
+const ALLOWED_API_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
+const API_MAX_BYTES = 10 * 1024 * 1024;
+
+function sanitizeProxyHeaders(rawHeaders) {
+  const out = {};
+  if (!rawHeaders || typeof rawHeaders !== 'object') return out;
+  for (const [k, v] of Object.entries(rawHeaders)) {
+    const lk = String(k || '').toLowerCase();
+    if (lk === 'host' || lk === 'content-length' || lk === 'connection' || lk === 'transfer-encoding') continue;
+    out[k] = String(v == null ? '' : v).replace(/[\r\n]/g, '');
+  }
+  return out;
+}
+
+ipcMain.handle('api:request', async (event, opts) => {
+  if (!assertSenderIsMain(event)) return { ok: false, status: 403, error: 'Unauthorized sender' };
+  if (!opts || typeof opts !== 'object') return { ok: false, status: 400, error: 'Invalid request' };
+  const { url, method = 'GET', headers = {}, body = null } = opts;
   if (!isAllowedApiUrl(url)) {
     return { ok: false, status: 403, error: 'Blocked disallowed URL host' };
   }
   const upperMethod = String(method || 'GET').toUpperCase();
+  if (!ALLOWED_API_METHODS.has(upperMethod)) {
+    return { ok: false, status: 405, error: 'Method not allowed' };
+  }
   const isIdempotent = upperMethod === 'GET' || upperMethod === 'HEAD';
   const attempt = async () => {
     const controller = new AbortController();
     const tid = setTimeout(() => controller.abort(), 20000);
     try {
-      const res = await net.fetch(url, {
-        method: upperMethod,
-        headers,
-        body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
-        signal: controller.signal
-      });
-      const text = await res.text();
+      let curUrl = String(url);
+      let reqHeaders = sanitizeProxyHeaders(headers);
+      let res = null;
+      for (let hop = 0; hop <= 5; hop++) {
+        const curParsed = new URL(curUrl);
+        res = await net.fetch(curUrl, {
+          method: upperMethod,
+          redirect: 'manual',
+          headers: reqHeaders,
+          body: (body != null && !isIdempotent) ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+          signal: controller.signal
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const loc = res.headers.get('location');
+          if (!loc || hop === 5) return { ok: false, status: 403, error: 'Redirect blocked' };
+          const next = new URL(loc, curUrl);
+          if (!isAllowedApiUrl(next.toString())) return { ok: false, status: 403, error: 'Blocked redirect host' };
+          if (next.hostname.toLowerCase() !== curParsed.hostname.toLowerCase()) {
+            const stripped = {};
+            for (const [hk, hv] of Object.entries(reqHeaders)) {
+              const lhk = hk.toLowerCase();
+              if (lhk !== 'authorization' && lhk !== 'auth-token') stripped[hk] = hv;
+            }
+            reqHeaders = stripped;
+          }
+          curUrl = next.toString();
+          continue;
+        }
+        break;
+      }
+      const text = await readResponseTextCapped(res, API_MAX_BYTES);
       let json = null;
       try { json = JSON.parse(text); } catch {}
       return { ok: res.ok, status: res.status, text, json };
@@ -763,6 +935,7 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
         response_type: 'code',
         client_id: mesClientId,
         redirect_uri: 'dnevnik-mes://oauth2redirect',
+        state,
         prompt: 'login',
         code_challenge: challenge,
         code_challenge_method: 'S256',
@@ -785,13 +958,25 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
+        sandbox: true,
         partition: `oauth-${state}`
       }
     });
 
+    authWin.webContents.session.setProxy(activeProxyConfig).catch(() => {});
+
     authWin.webContents.setWindowOpenHandler(({ url }) => {
       if (url && !authWin.isDestroyed()) {
-        authWin.loadURL(url);
+        if (url.startsWith('dnevnik-mes://')) {
+          inspectUrl(url);
+        } else {
+          try {
+            const parsedPopup = new URL(url);
+            if (parsedPopup.protocol === 'https:') {
+              authWin.loadURL(parsedPopup.toString());
+            }
+          } catch {}
+        }
       }
       return { action: 'deny' };
     });
@@ -800,6 +985,7 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
     const finish = (payload) => {
       if (settled) return;
       settled = true;
+      try { authWin.webContents.session.clearStorageData().catch(() => {}); } catch {}
       if (!authWin.isDestroyed()) authWin.close();
       resolve(payload);
     };
@@ -811,7 +997,14 @@ ipcMain.handle('auth:open-oauth', async (_, opts) => {
           const parsed = new URL(targetUrl.replace('dnevnik-mes://', 'https://local.redirect/'));
           const code = parsed.searchParams.get('code');
           const directToken = parsed.searchParams.get('token') || parsed.searchParams.get('access_token');
-          const retState = parsed.searchParams.get('state') || state;
+          const retState = parsed.searchParams.get('state');
+          if (retState !== state) {
+            if (targetUrl.startsWith('dnevnik-mes://')) {
+              finish({ ok: false, error: 'Неверный state ответа авторизации. Повторите вход.' });
+              return true;
+            }
+            return false;
+          }
 
           if (directToken) {
             finish({ ok: true, token: directToken, diary });
@@ -961,7 +1154,7 @@ ipcMain.handle('auth:refresh', async (_, sessionAuth) => {
 function isPrivateLanIpv4(rawHost) {
   const parts = String(rawHost || '').trim().split('.');
   if (parts.length !== 4) return false;
-  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
+  const nums = parts.map((p) => (/^(0|[1-9]\d{0,2})$/.test(p) ? Number(p) : -1));
   if (nums.some((n) => n < 0 || n > 255)) return false;
   const [a, b] = nums;
   return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
@@ -977,6 +1170,7 @@ function getLocalPrivateIpv4Prefixes() {
       }
     }
   }
+  out.sort((a, b) => (a.startsWith('192.168.') ? 0 : 1) - (b.startsWith('192.168.') ? 0 : 1));
   return out;
 }
 
@@ -998,6 +1192,7 @@ function probeWatchHost(ip, port) {
       sock.write(`GET /ping HTTP/1.1\r\nHost: ${ip}:${port}\r\nConnection: close\r\n\r\n`);
     });
     sock.on('data', (chunk) => {
+      if (buf.length + chunk.length > 4096) { done(false); return; }
       buf += chunk.toString('utf8');
       if (buf.includes('myschool-watch')) done(true);
     });
@@ -1025,14 +1220,18 @@ ipcMain.handle('watch:discover', async (_, opts) => {
   return { ok: false, error: 'Часы не найдены в Wi-Fi. Откройте «Вход по Wi-Fi» на часах или введите IP вручную.' };
 });
 
-ipcMain.handle('watch:pair', async (_, opts) => {
-  const rawHost = String((opts && opts.ip) || '').trim().replace(/^https?:\/\//, '').split(':')[0];
-  const port = Math.max(1, Math.min(65535, Number(opts && opts.port) || 8788));
-  const pin = String((opts && opts.pin) || '').trim();
+ipcMain.handle('watch:pair', async (event, opts) => {
+  if (!assertSenderIsMain(event)) return { ok: false, error: 'Unauthorized sender' };
+  const stripped = String((opts && opts.ip) || '').trim().replace(/^https?:\/\//i, '').split('/')[0];
+  const hostPort = stripped.split(':');
+  const rawHost = hostPort[0];
+  const parsedPort = hostPort.length === 2 ? Number(hostPort[1]) : 0;
+  const port = Math.max(1, Math.min(65535, (parsedPort > 0 && parsedPort <= 65535) ? parsedPort : (Number(opts && opts.port) || 8788)));
+  const pin = String((opts && opts.pin) || '').replace(/\s+/g, '');
   if (!isPrivateLanIpv4(rawHost)) {
     return { ok: false, error: 'Укажите локальный Wi-Fi IP часов (например 192.168.0.74).' };
   }
-  if (pin.length < 4) {
+  if (!/^\d{4,6}$/.test(pin)) {
     return { ok: false, error: 'Введите 4-значный PIN с экрана часов.' };
   }
   const auth = readJsonStore('auth');

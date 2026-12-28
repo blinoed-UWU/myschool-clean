@@ -153,7 +153,7 @@ object AcademicInsightsEngine {
             if (ev.cancelled == true) return@forEach
             val startDate = ev.startAt.parseLongDateOrNull() ?: return@forEach
             val dayStart = startOfDayMillis(startDate.time)
-            val daysUntil = ((dayStart - todayStart) / 86_400_000L).toInt()
+            val daysUntil = kotlin.math.round((dayStart - todayStart) / 86_400_000.0).toInt()
             if (daysUntil !in 0..safeHorizon) return@forEach
 
             val dateIso = startDate.formatToDay()
@@ -209,7 +209,7 @@ object AcademicInsightsEngine {
             val dateRaw = hw.date.takeIf { it.isNotBlank() } ?: hw.datePreparedFor
             val dueDate = dateRaw.parseFromDayOrNull() ?: return@forEach
             val dayStart = startOfDayMillis(dueDate.time)
-            val daysUntil = ((dayStart - todayStart) / 86_400_000L).toInt()
+            val daysUntil = kotlin.math.round((dayStart - todayStart) / 86_400_000.0).toInt()
             if (daysUntil !in 0..safeHorizon) return@forEach
 
             val dateIso = dueDate.formatToDay()

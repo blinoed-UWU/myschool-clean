@@ -1,5 +1,8 @@
 package org.bxkr.octodiary.components
 
+import org.bxkr.octodiary.DataService
+import org.bxkr.octodiary.cachePrefs
+import org.bxkr.octodiary.clear
 import org.bxkr.octodiary.sanitizeHttpHeaderToken
 import org.bxkr.octodiary.saveSync
 
@@ -141,6 +144,10 @@ fun TokenLogin() {
 
 fun Context.logInByToken(token: String, subsystem: Diary) {
     val cleanToken = sanitizeHttpHeaderToken(token)
+    cachePrefs.clear()
+    DataService.reset()
+    DataService.token = cleanToken
+    DataService.subsystem = subsystem
     authPrefs.saveSync(
         "auth" to true,
         "subsystem" to subsystem.ordinal

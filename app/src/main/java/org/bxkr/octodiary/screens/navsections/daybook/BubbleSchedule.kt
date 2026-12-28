@@ -454,23 +454,26 @@ fun BubbleSchedule(
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     var totalDrag = Offset.Zero
                                     var moved = false
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                                        if (change == null || !change.pressed) break
-                                        val delta = change.position - change.previousPosition
-                                        totalDrag += delta
-                                        if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
-                                            moved = true
-                                            if (effects.rubberPhysicsEnabled) isDraggingNode = true
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                            if (change == null || !change.pressed) break
+                                            val delta = change.position - change.previousPosition
+                                            totalDrag += delta
+                                            if (!moved && hypot(totalDrag.x, totalDrag.y) > touchSlopPx) {
+                                                moved = true
+                                                if (effects.rubberPhysicsEnabled) isDraggingNode = true
+                                            }
+                                            if (moved && effects.rubberPhysicsEnabled) {
+                                                rawDrag = totalDrag
+                                                change.consume()
+                                            }
                                         }
-                                        if (moved && effects.rubberPhysicsEnabled) {
-                                            rawDrag = totalDrag
-                                            change.consume()
-                                        }
+                                    } finally {
+                                        isDraggingNode = false
+                                        rawDrag = Offset.Zero
                                     }
-                                    isDraggingNode = false
-                                    rawDrag = Offset.Zero
                                     if (!moved) {
                                         soundPlayer.play(CosmicSound.WaterSpread)
                                         selectedOriginNorm = Offset(

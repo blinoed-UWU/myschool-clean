@@ -757,18 +757,21 @@ object DataService {
         mainSchoolApi.profile(token).baseEnqueue(
             errorFunction = { errorBody, httpCode, className ->
                 if ((httpCode == 401 || httpCode == 403) && allowForceRefresh && context != null) {
+                    val prevTok = token
                     Log.w("DataService", "Profile HTTP $httpCode, attempting forced token refresh")
                     TokenRefreshCoordinator.refreshIfNeeded(context, force = true) { refreshed ->
                         val nextTok = refreshed?.trim().orEmpty()
-                        if (nextTok.isNotBlank()) {
+                        if (nextTok.isNotBlank() && nextTok != prevTok) {
                             token = nextTok
-                        }
-                        updateUserId {
-                            updateProfile(
-                                context = null,
-                                allowForceRefresh = false,
-                                onUpdated = onUpdated
-                            )
+                            updateUserId {
+                                updateProfile(
+                                    context = null,
+                                    allowForceRefresh = false,
+                                    onUpdated = onUpdated
+                                )
+                            }
+                        } else {
+                            baseErrorFunction(errorBody, httpCode, className)
                         }
                     }
                 } else {

@@ -6,9 +6,9 @@ Security fixes are backported to the current release line only.
 
 | Version | Supported |
 | --- | --- |
-| `9.0.x` | Yes |
-| `8.1.x` | Critical fixes only |
-| `< 8.1.0` | No |
+| `9.3.x` | Yes |
+| `9.0.x - 9.2.x` | Critical fixes only |
+| `< 9.0.0` | No |
 
 ---
 
@@ -19,7 +19,7 @@ Security fixes are backported to the current release line only.
 If you discover a flaw affecting token encryption, OAuth handling, Electron IPC/SSRF/XSS boundaries, or Wear OS LAN pairing:
 
 1. Report it privately using [GitHub Security Advisories](https://github.com/blinoed-UWU/myschool-clean/security/advisories/new).
-2. Include the affected platform (`phone`, `watch`, or `desktop`), app version, reproduction steps, and potential impact.
+2. Include the affected platform (`phone`, `watch`, `desktop`, or `web`), app version, reproduction steps, and potential impact.
 3. Redact all real JWT tokens, cookies, refresh tokens, passwords, and personal student data before sending logs.
 
 We aim to acknowledge reports within 72 hours and coordinate a fix before public disclosure.
@@ -36,14 +36,15 @@ MySchool Clean is a direct, zero-middleware client: your device communicates dir
 - **Single-Flight Token Refresh:** Both Android (`TokenRefreshCoordinator`) and Desktop serialize refresh requests to prevent token revocation races.
 
 ### Network & Isolation Boundaries
-- **Desktop Process Isolation:** `BrowserWindow` runs with `contextIsolation: true`, `nodeIntegration: false`, external navigation blocked (`will-navigate` restricted to `file://`), and popup creation denied (`setWindowOpenHandler` returns `deny`).
-- **Desktop HTTPS SSRF Allowlist & Proxy Validation:** The `api:request` IPC bridge strictly permits `https:` requests only to five official portal hosts:
+- **Desktop Process Isolation:** `BrowserWindow` runs with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP, external navigation blocked (`will-navigate` restricted to `file://`), and popup creation denied (`setWindowOpenHandler` returns `deny`).
+- **Desktop HTTPS SSRF Allowlist & Proxy Validation:** The `api:request` IPC bridge strictly permits `https:` requests only to five official portal hosts (with manual redirect validation, auth stripping across hosts, and 10 MiB response cap):
   - `school.mos.ru`
   - `dnevnik.mos.ru`
   - `login.mos.ru`
   - `authedu.mosreg.ru`
   - `myschool.mosreg.ru`
   Custom proxy inputs passed to `net:set-proxy` undergo strict host validation to prevent Chromium proxy-rule injection.
+- **Web Local Bridge (`web/server.js`):** Binds strictly to `127.0.0.1:4173`, enforces `Origin` validation (`403`) on `/api/proxy` and `/api/gdz-page`, adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`, and is excluded from GitHub Pages deployments. `web/sw.js` never caches API or authentication responses.
 - **Wear OS 1-Click LAN Pairing (`WatchPairingServer` / `WatchCompanionClient`):**
   - Runs strictly on demand when the user explicitly opens Wi-Fi login on the watch (local HTTP port `8788`).
   - Requires a freshly generated **4-digit one-time PIN** displayed on the watch screen.

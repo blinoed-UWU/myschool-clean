@@ -3,10 +3,12 @@ set -euo pipefail
 
 if [ -n "${ADB:-}" ]; then
   ADB_BIN="$ADB"
-elif [ -x "/home/mark/Android/Sdk/platform-tools/adb" ]; then
-  ADB_BIN="/home/mark/Android/Sdk/platform-tools/adb"
 elif command -v adb >/dev/null 2>&1; then
   ADB_BIN="$(command -v adb)"
+elif [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/platform-tools/adb" ]; then
+  ADB_BIN="${ANDROID_HOME}/platform-tools/adb"
+elif [ -x "/home/mark/Android/Sdk/platform-tools/adb" ]; then
+  ADB_BIN="/home/mark/Android/Sdk/platform-tools/adb"
 else
   echo "Не найден adb. Укажите путь через ADB=/path/to/adb." >&2
   exit 1
@@ -16,9 +18,9 @@ SERIAL="${1:-}"
 AUTH_FILE="${AUTH_FILE:-${HOME}/.config/myschool-clean-desktop/auth.json}"
 WATCH_PKG="ru.myschool.clean.wear"
 
-if [ ! -f "$AUTH_FILE" ]; then
+if [ -z "${TOKEN:-}" ] && [ ! -f "$AUTH_FILE" ]; then
   echo "Не найден файл сессии ПК-версии: $AUTH_FILE" >&2
-  echo "Сначала войдите в MySchool Clean на ПК." >&2
+  echo "Сначала войдите в MySchool Clean на ПК или передайте TOKEN=<jwt> DIARY=mosreg|mes." >&2
   exit 1
 fi
 
@@ -38,17 +40,24 @@ fi
 
 "$ADB_BIN" -s "$SERIAL" logcat -c || true
 
-python3 - "$ADB_BIN" "$SERIAL" "$AUTH_FILE" "$WATCH_PKG" <<'PY'
-import json, pathlib, re, subprocess, sys, urllib.parse
+RC=0
+python3 - "$ADB_BIN" "$SERIAL" "$AUTH_FILE" "$WATCH_PKG" <<'PY' || RC=$?
+import json, os, pathlib, re, subprocess, sys, urllib.parse
 
 adb, serial, auth_file, watch_pkg = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-data = json.loads(pathlib.Path(auth_file).read_text(encoding="utf-8"))
-token = str(data.get("token") or "").strip()
-raw_diary = str(data.get("diary") or "mosreg").strip().lower()
+env_token = str(os.environ.get("TOKEN") or "").strip()
+if env_token:
+    token = env_token
+    raw_diary = str(os.environ.get("DIARY") or "mosreg").strip().lower()
+else:
+    data = json.loads(pathlib.Path(auth_file).read_text(encoding="utf-8"))
+    token = str(data.get("token") or "").strip()
+    raw_diary = str(data.get("diary") or "mosreg").strip().lower()
+
 diary = "mes" if raw_diary in ("mes", "mos", "mosru") else "myschool"
 
 if not token or token.startswith("enc:") or len(token.split(".")) != 3:
-    print("В auth.json нет открытого JWT-токена (возможно, вход в демо или зашифровано).", file=sys.stderr)
+    print("В auth.json нет открытого JWT-токена (возможно, вход в демо или зашифровано). Передайте TOKEN=<jwt> DIARY=mosreg|mes.", file=sys.stderr)
     sys.exit(1)
 
 uri = f"myschoolwatch://auth?diary={diary}&token={urllib.parse.quote(token, safe='.-_')}"
@@ -59,3 +68,6 @@ out = re.sub(r"token=[^'\"&\s}]+", "token=[REDACTED]", (proc.stdout or "") + (pr
 print(out.strip())
 sys.exit(proc.returncode)
 PY
+
+"$ADB_BIN" -s "$SERIAL" logcat -c || true
+exit "$RC"

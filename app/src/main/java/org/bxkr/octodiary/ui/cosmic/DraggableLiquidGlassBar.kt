@@ -163,37 +163,39 @@ fun DraggableLiquidGlassBar(
                     var lastX = downX
                     var cancelled = false
 
-                    while (true) {
-                        val event = awaitPointerEvent(pass = PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                        if (change == null || !change.pressed) {
-                            if (change == null) cancelled = true
-                            break
-                        }
-
-                        val curX = change.position.x
-                        if (!hasDragged && abs(curX - downX) > touchSlop) {
-                            hasDragged = true
-                            isDragging = true
-                        }
-                        if (hasDragged) {
-                            dragVelocityX = curX - lastX
-                            rawDragCenterX = curX
-                            val nextIdx = computeBarSlotIndex(curX, wPx, padPx, itemCount)
-                            if (nextIdx != hoveredIdx) {
-                                hoveredIdx = nextIdx
-                                if (hapticsEnabled) {
-                                    runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                                }
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                            if (change == null || !change.pressed) {
+                                if (change == null) cancelled = true
+                                break
                             }
-                            change.consume()
-                        }
-                        lastX = curX
-                    }
 
-                    isPressed = false
-                    isDragging = false
-                    dragVelocityX = 0f
+                            val curX = change.position.x
+                            if (!hasDragged && abs(curX - downX) > touchSlop) {
+                                hasDragged = true
+                                isDragging = true
+                            }
+                            if (hasDragged) {
+                                dragVelocityX = curX - lastX
+                                rawDragCenterX = curX
+                                val nextIdx = computeBarSlotIndex(curX, wPx, padPx, itemCount)
+                                if (nextIdx != hoveredIdx) {
+                                    hoveredIdx = nextIdx
+                                    if (hapticsEnabled) {
+                                        runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                    }
+                                }
+                                change.consume()
+                            }
+                            lastX = curX
+                        }
+                    } finally {
+                        isPressed = false
+                        isDragging = false
+                        dragVelocityX = 0f
+                    }
 
                     if (!cancelled) {
                         val finalIdx = if (hasDragged) hoveredIdx else downIdx

@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to **MySchool Clean** (`blinoed-UWU/myschool-clean`).
 
-MySchool Clean is a cross-platform monochrome client for Moscow Electronic School (`school.mos.ru`) and MySchool Moscow Region (`authedu.mosreg.ru`), targeting **Android Phones & Tablets**, **Wear OS Smart Watches**, and **Desktop (Linux, Windows, macOS)**.
+MySchool Clean is a cross-platform monochrome client for Moscow Electronic School (`school.mos.ru`) and MySchool Moscow Region (`authedu.mosreg.ru`), targeting **Web (PWA)**, **Android Phones & Tablets**, **Wear OS Smart Watches**, and **Desktop (Linux, Windows, macOS)**.
 
 ---
 
@@ -47,6 +47,7 @@ app/src/phone/     Phone-flavor manifest (updater permission & FileProvider)
 app/src/watch/     Watch-flavor manifest, theme, and strings
 app/src/test/      JVM JUnit tests across both flavors
 desktop/           Electron app (main.js, preload.js, src/, arch/PKGBUILD)
+web/               Static PWA SPA + optional loopback OAuth/GDZ bridge (server.js)
 docs/              Monochrome SVG assets and technical documentation
 scripts/           Helper scripts (e.g. ADB watch login sync)
 .github/           CI/CD workflows, issue forms, and PR template

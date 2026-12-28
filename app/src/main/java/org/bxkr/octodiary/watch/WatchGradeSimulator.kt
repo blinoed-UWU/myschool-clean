@@ -347,17 +347,19 @@ fun WatchGradeSimulatorModal(
                         )
                     }
                     // Tap target pill to cycle rounding threshold (4.50 / 4.60 / 4.65 / 4.70)
-                    val targetHint = if (result.neededFivesForTarget > 0) {
-                        val weightSuffix = if (selectedWeight > 1) " (x$selectedWeight)" else ""
-                        String.format(
-                            Locale.US,
-                            "До %.2f: +%d пят.%s",
-                            result.nextTarget,
-                            result.neededFivesForTarget,
-                            weightSuffix
-                        )
-                    } else {
-                        String.format(Locale.US, "Цель %.2f+ достигнута", fiveThreshold)
+                    val targetHint = when {
+                        result.projectedAvg <= 0.0 -> "Добавьте оценку"
+                        result.neededFivesForTarget > 0 -> {
+                            val weightSuffix = if (selectedWeight > 1) " (x$selectedWeight)" else ""
+                            String.format(
+                                Locale.US,
+                                "До %.2f: +%d пят.%s",
+                                result.nextTarget,
+                                result.neededFivesForTarget,
+                                weightSuffix
+                            )
+                        }
+                        else -> String.format(Locale.US, "Цель %.2f+ достигнута", fiveThreshold)
                     }
                     Box(
                         modifier = Modifier

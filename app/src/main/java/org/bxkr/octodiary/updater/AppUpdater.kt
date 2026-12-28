@@ -226,6 +226,8 @@ object AppUpdater {
                     val body = resp.body() ?: throw IllegalStateException("Пустой ответ при загрузке APK")
                     val total = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
                     var downloaded = 0L
+                    var lastEmitMs = 0L
+                    var lastEmitPct = -1
                     val buf = ByteArray(16 * 1024)
 
                     body.byteStream().use { input ->
@@ -236,7 +238,13 @@ object AppUpdater {
                                 output.write(buf, 0, read)
                                 downloaded += read
                                 val prog = if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-                                _state.value = UpdateState.Downloading(prog, downloaded, total)
+                                val pct = (prog * 100f).toInt()
+                                val nowMs = System.currentTimeMillis()
+                                if (nowMs - lastEmitMs >= 100L || pct != lastEmitPct || (total > 0L && downloaded >= total)) {
+                                    lastEmitMs = nowMs
+                                    lastEmitPct = pct
+                                    _state.value = UpdateState.Downloading(prog, downloaded, total)
+                                }
                             }
                             output.flush()
                         }

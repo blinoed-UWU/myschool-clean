@@ -14,6 +14,7 @@ import org.bxkr.octodiary.watch.watchRotaryScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,8 +89,23 @@ fun ProfileChooser() {
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val avatarModel = remember(it.contingentGuid, DataService.subsystem, DataService.token) {
+                        val rawUrl = SecondaryAPI.getAvatarUrl(DataService.subsystem, it.contingentGuid).toString()
+                        val tok = DataService.token.trim()
+                        if (tok.isNotBlank()) {
+                            com.bumptech.glide.load.model.GlideUrl(
+                                rawUrl,
+                                com.bumptech.glide.load.model.LazyHeaders.Builder()
+                                    .addHeader("Authorization", "Bearer $tok")
+                                    .addHeader("auth-token", tok)
+                                    .build()
+                            )
+                        } else {
+                            rawUrl
+                        }
+                    }
                     GlideImage(
-                        model = SecondaryAPI.getAvatarUrl(DataService.subsystem, it.contingentGuid),
+                        model = avatarModel,
                         contentDescription = stringResource(id = R.string.image),
                         modifier = Modifier
                             .padding(end = 14.dp)

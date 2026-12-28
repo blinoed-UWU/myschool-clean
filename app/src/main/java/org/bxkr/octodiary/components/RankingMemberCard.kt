@@ -1,6 +1,7 @@
 package org.bxkr.octodiary.components
 
 import android.widget.Toast
+import org.bxkr.octodiary.cachePrefs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -436,6 +437,15 @@ fun RankingAssignDialog(
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     LocalNotesStore.setRankingAlias(context, personId, null)
+                                    val clearedMembers = DataService.classMembers.map { cm ->
+                                        if (cm.personId.equals(personId, ignoreCase = true)) cm.copy(personId = null) else cm
+                                    }
+                                    if (clearedMembers != DataService.classMembers) {
+                                        DataService.classMembers = clearedMembers
+                                        runCatching {
+                                            context.cachePrefs.save("classMembers" to Gson().toJson(clearedMembers))
+                                        }
+                                    }
                                     DataService.dataVersion.intValue += 1
                                     onDismiss()
                                 }

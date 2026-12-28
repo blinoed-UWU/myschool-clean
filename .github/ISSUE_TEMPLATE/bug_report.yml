@@ -15,6 +15,7 @@ body:
       label: Platform
       description: Which build experienced the issue?
       options:
+        - Web (Browser / PWA)
         - Android Phone / Tablet (ru.myschool.clean)
         - Wear OS Smart Watch (ru.myschool.clean.wear)
         - Desktop - Linux (AppImage / .deb / Arch PKGBUILD)
@@ -39,8 +40,8 @@ body:
     id: version
     attributes:
       label: App Version & OS
-      description: App version (e.g. 9.0.0 / 9.0.0-watch) and device / OS version.
-      placeholder: "v9.0.0, Android 14 / Xiaomi Watch 2 Wear OS 4 / Arch Linux"
+      description: App version (e.g. 9.3.0 / 9.3.0-watch) and device / OS version.
+      placeholder: "v9.3.0, Android 14 / Xiaomi Watch 2 Wear OS 4 / Arch Linux / Chrome"
     validations:
       required: true
 
